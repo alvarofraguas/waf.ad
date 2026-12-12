@@ -134,8 +134,9 @@ release signing, after the Windows programs are Authenticode-signed; see
   it copies the programs to `C:\Program Files\wea\` through `install.ps1`
   and `install-agent.ps1`, which keep their hash records and `.prev`
   rollbacks, so repairing the package never puts an older agent back.
-  Windows Installer compares three version fields: `v1.0.0-rc.14` is
-  `1.0.14`, `v1.0.0` is `1.0.999`, `v1.0.1-rc.1` is `1.0.1001`. Each newer
+  Windows Installer compares three version fields: `v1.0.0-beta.1` is
+  `1.0.1`, `v1.0.0-rc.1` is `1.0.501`, `v1.0.0` is `1.0.999`, and
+  `v1.0.1-beta.1` is `1.0.1001`. Each newer
   `.msi` replaces the older one; a full uninstall runs
   `setup.ps1 -Uninstall` first, which detaches and removes the services.
 
