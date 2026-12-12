@@ -20,7 +20,7 @@ WAF.ad deploys two Go binaries on the protected host and opens no new public por
 
 - **Web servers (lab-tested with nginx, Apache httpd, and IIS)**: nginx, Apache httpd, IIS / HTTP.sys, Caddy, Apache Tomcat, and any other Linux HTTP/1.1 or HTTP/2 listener on the mapped web port (including LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, or standalone language runtimes).
 - **Linux (CI-tested)**: Debian 12 (Bookworm), Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, RHEL / AlmaLinux / Rocky Linux 9 (`linux-amd64`, `linux-arm64`).
-- **Windows**: Windows Server 2019 and Windows Server 2022 (build 17763+, `windows-amd64`; HTTPS sites require an English UI language for `netsh` output parsing).
+- **Windows**: Windows Server 2019, 2022 and 2025 (build 17763+, `windows-amd64`; HTTPS sites require an English UI language for `netsh` output parsing).
 
 ## Scope Boundaries
 
