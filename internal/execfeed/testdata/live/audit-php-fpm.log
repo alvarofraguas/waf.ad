@@ -1,0 +1,54 @@
+type=SYSCALL msg=audit(1796561466.699:579): arch=c000003e syscall=59 success=yes exit=0 a0=7f1f5bfb5031 a1=7ffff713c690 a2=5588d5cb8420 a3=8 items=3 ppid=9815 pid=30567 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="sh" exe="/usr/bin/dash" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796561466.699:579): argc=3 a0="sh" a1="-c" a2="id"
+type=CWD msg=audit(1796561466.699:579): cwd="/var/www/honeypot"
+type=PATH msg=audit(1796561466.699:579): item=0 name="/bin/sh" inode=790 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561466.699:579): item=1 name="/bin/sh" inode=801 dev=08:01 mode=0120777 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561466.699:579): item=2 name="/lib64/ld-linux-x86-64.so.2" inode=2074 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561466.699:579): proctitle=7368002D63006964
+type=SYSCALL msg=audit(1796561466.699:580): arch=c000003e syscall=59 success=yes exit=0 a0=557838648888 a1=557838648858 a2=557838648868 a3=8 items=3 ppid=30567 pid=30568 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="id" exe="/usr/bin/id" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796561466.699:580): argc=1 a0="id"
+type=CWD msg=audit(1796561466.699:580): cwd="/var/www/honeypot"
+type=PATH msg=audit(1796561466.699:580): item=0 name="/usr/bin/id" inode=732 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561466.699:580): item=1 name="/usr/bin/id" inode=732 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561466.699:580): item=2 name="/lib64/ld-linux-x86-64.so.2" inode=2074 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561466.699:580): proctitle="id"
+type=SYSCALL msg=audit(1796561592.857:733): arch=c000003e syscall=59 success=yes exit=0 a0=7f1f5bfb5031 a1=7ffff713c690 a2=5588d5cb8570 a3=8 items=3 ppid=9816 pid=30698 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="sh" exe="/usr/bin/dash" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796561592.857:733): argc=3 a0="sh" a1="-c" a2="id"
+type=CWD msg=audit(1796561592.857:733): cwd="/var/www/honeypot"
+type=PATH msg=audit(1796561592.857:733): item=0 name="/bin/sh" inode=790 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561592.857:733): item=1 name="/bin/sh" inode=801 dev=08:01 mode=0120777 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561592.857:733): item=2 name="/lib64/ld-linux-x86-64.so.2" inode=2074 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561592.857:733): proctitle=7368002D63006964
+type=SYSCALL msg=audit(1796561592.857:734): arch=c000003e syscall=59 success=yes exit=0 a0=5606c0714888 a1=5606c0714858 a2=5606c0714868 a3=8 items=3 ppid=30698 pid=30699 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="id" exe="/usr/bin/id" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796561592.857:734): argc=1 a0="id"
+type=CWD msg=audit(1796561592.857:734): cwd="/var/www/honeypot"
+type=PATH msg=audit(1796561592.857:734): item=0 name="/usr/bin/id" inode=732 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561592.857:734): item=1 name="/usr/bin/id" inode=732 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561592.857:734): item=2 name="/lib64/ld-linux-x86-64.so.2" inode=2074 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561592.857:734): proctitle="id"
+type=SYSCALL msg=audit(1796561986.031:849): arch=c000003e syscall=59 success=yes exit=0 a0=55e4def18cd8 a1=55e4def16f90 a2=55e4def21ec0 a3=0 items=3 ppid=30818 pid=30819 auid=1000 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=135 comm="timeout" exe="/usr/bin/timeout" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796561986.031:849): argc=5 a0="timeout" a1="3" a2="bash" a3="-c" a4="</dev/tcp/169.254.169.254/80"
+type=CWD msg=audit(1796561986.031:849): cwd="/home/debian"
+type=PATH msg=audit(1796561986.031:849): item=0 name="/usr/bin/timeout" inode=775 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561986.031:849): item=1 name="/usr/bin/timeout" inode=775 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561986.031:849): item=2 name="/lib64/ld-linux-x86-64.so.2" inode=2074 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561986.031:849): proctitle=74696D656F757400330062617368002D63003C2F6465762F7463702F3136392E3235342E3136392E3235342F3830
+type=SYSCALL msg=audit(1796561986.031:850): arch=c000003e syscall=59 success=no exit=-2 a0=7ffdf6b594b0 a1=7ffdf6b59818 a2=7ffdf6b59838 a3=7ff247d8ae70 items=1 ppid=30819 pid=30820 auid=1000 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=135 comm="timeout" exe="/usr/bin/timeout" subj=unconfined key="wea-exec"
+type=CWD msg=audit(1796561986.031:850): cwd="/home/debian"
+type=PATH msg=audit(1796561986.031:850): item=0 name="/usr/local/sbin/bash" nametype=UNKNOWN cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561986.031:850): proctitle=74696D656F757400330062617368002D63003C2F6465762F7463702F3136392E3235342E3136392E3235342F3830
+type=SYSCALL msg=audit(1796561986.031:851): arch=c000003e syscall=59 success=no exit=-2 a0=7ffdf6b594b0 a1=7ffdf6b59818 a2=7ffdf6b59838 a3=7ff247d8ae70 items=1 ppid=30819 pid=30820 auid=1000 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=135 comm="timeout" exe="/usr/bin/timeout" subj=unconfined key="wea-exec"
+type=CWD msg=audit(1796561986.031:851): cwd="/home/debian"
+type=PATH msg=audit(1796561986.031:851): item=0 name="/usr/local/bin/bash" nametype=UNKNOWN cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561986.031:851): proctitle=74696D656F757400330062617368002D63003C2F6465762F7463702F3136392E3235342E3136392E3235342F3830
+type=SYSCALL msg=audit(1796561986.031:852): arch=c000003e syscall=59 success=no exit=-2 a0=7ffdf6b594b0 a1=7ffdf6b59818 a2=7ffdf6b59838 a3=7ff247d8ae70 items=1 ppid=30819 pid=30820 auid=1000 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=135 comm="timeout" exe="/usr/bin/timeout" subj=unconfined key="wea-exec"
+type=CWD msg=audit(1796561986.031:852): cwd="/home/debian"
+type=PATH msg=audit(1796561986.031:852): item=0 name="/usr/sbin/bash" nametype=UNKNOWN cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561986.031:852): proctitle=74696D656F757400330062617368002D63003C2F6465762F7463702F3136392E3235342E3136392E3235342F3830
+type=SYSCALL msg=audit(1796561986.031:853): arch=c000003e syscall=59 success=yes exit=0 a0=7ffdf6b594b0 a1=7ffdf6b59818 a2=7ffdf6b59838 a3=7ff247d8ae70 items=3 ppid=30819 pid=30820 auid=1000 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=135 comm="bash" exe="/usr/bin/bash" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796561986.031:853): argc=3 a0="bash" a1="-c" a2="</dev/tcp/169.254.169.254/80"
+type=CWD msg=audit(1796561986.031:853): cwd="/home/debian"
+type=PATH msg=audit(1796561986.031:853): item=0 name="/usr/bin/bash" inode=438 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561986.031:853): item=1 name="/usr/bin/bash" inode=438 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796561986.031:853): item=2 name="/lib64/ld-linux-x86-64.so.2" inode=2074 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796561986.031:853): proctitle=74696D656F757400330062617368002D63003C2F6465762F7463702F3136392E3235342E3136392E3235342F3830

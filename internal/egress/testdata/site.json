@@ -1,0 +1,11 @@
+{
+  "host": "web-fixture-01",
+  "allowlists": {
+    "egress:fixture.service": ["127.0.0.1:5432", "198.51.100.20:443"],
+    "egress-admin-ports": ["9000", "2019"],
+    "egress-metadata": ["192.0.2.254"],
+    "profile:fixture.service": ["site-default"],
+    "profile:fixture-worker@blue.service": ["read-only"]
+  },
+  "unit_map": {"fixture-site": ["fixture.service", "fixture-worker@blue.service"]}
+}

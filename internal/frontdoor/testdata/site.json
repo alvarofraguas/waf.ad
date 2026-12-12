@@ -1,0 +1,31 @@
+{
+  "sequence": 7,
+  "expires": "2031-01-01T00:00:00Z",
+  "host": "web-fixture-01",
+  "rule_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "arming": {"login.abuse": "reject_auth"},
+  "thresholds": {
+    "max-body-bytes": 262144,
+    "hold-limit-bytes": 65536,
+    "hold-total-bytes": 131072,
+    "ring-slots": 8,
+    "queue-slots": 4096,
+    "session-source-window-seconds": 600
+  },
+  "allowlists": {
+    "site-hosts": ["www.fixture.example"],
+    "redirect": ["pay.fixture.example"],
+    "session-cookie": ["sid"],
+    "login-account-field": ["username", "ctl00$Main$UserName"],
+    "login-failure-marker": ["Invalid username or password", "The user name or password provided is incorrect."],
+    "login-capture": ["header:X-User-Id"],
+    "base64-fields": ["blob"],
+    "promoted": ["site"]
+  },
+  "path_marks": {
+    "/login": ["login"],
+    "/Members/Login.aspx": ["login"],
+    "/export": ["requires_session"]
+  },
+  "bindings": {"/account/{id}": "account", "/users/{uid}/orders": "captured"}
+}

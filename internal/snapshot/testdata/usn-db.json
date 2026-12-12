@@ -1,0 +1,25 @@
+{
+  "9001-1": {
+    "id": "9001-1",
+    "title": "nginx vulnerability (fixture)",
+    "cves": ["CVE-2023-44487", "https://launchpad.net/bugs/1"],
+    "releases": {
+      "jammy": {
+        "sources": {"nginx": {"version": "1.18.0-6ubuntu14.4", "description": "small, powerful, scalable web/proxy server"}},
+        "binaries": {"nginx-core": {"version": "1.18.0-6ubuntu14.4"}, "nginx-light": {"version": "1.18.0-6ubuntu14.4"}}
+      },
+      "focal": {
+        "sources": {"nginx": {"version": "1.18.0-0ubuntu1.5"}},
+        "binaries": {"nginx-core": {"version": "1.18.0-0ubuntu1.5"}}
+      }
+    }
+  },
+  "9002-1": {
+    "id": "9002-1",
+    "title": "php8.1 vulnerability (fixture, already installed)",
+    "cves": ["CVE-2099-0007"],
+    "releases": {
+      "jammy": {"binaries": {"php8.1-fpm": {"version": "8.1.2-1ubuntu2.19"}}}
+    }
+  }
+}

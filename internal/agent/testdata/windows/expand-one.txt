@@ -1,0 +1,8 @@
+Microsoft (R) File Expansion Utility
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+c:\programdata\wea-agent\updates\kb9900010.msu: WSUSSCAN.cab
+c:\programdata\wea-agent\updates\kb9900010.msu: Windows10.0-KB9900010-x64-NDP48.cab
+c:\programdata\wea-agent\updates\kb9900010.msu: Windows10.0-KB9900010-x64-NDP48-pkgProperties.txt
+c:\programdata\wea-agent\updates\kb9900010.msu: Windows10.0-KB9900010-x64-NDP48.xml
+4 files total.

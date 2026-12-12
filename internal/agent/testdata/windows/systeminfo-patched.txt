@@ -1,0 +1,16 @@
+
+Host Name:                 WEB-FIXTURE-01
+OS Name:                   Microsoft Windows Server 2022 Standard
+OS Version:                10.0.20348 N/A Build 20348
+System Type:               x64-based PC
+Hotfix(s):                 4 Hotfix(s) Installed.
+                           [01]: KB9900001
+                           [02]: KB9900002
+                           [03]: KB9900003
+                           [04]: KB9900010
+Network Card(s):           1 NIC(s) Installed.
+                           [01]: Fixture Ethernet Adapter
+                                 Connection Name: Ethernet
+                                 DHCP Enabled:    No
+                                 IP address(es)
+                                 [01]: 192.0.2.10

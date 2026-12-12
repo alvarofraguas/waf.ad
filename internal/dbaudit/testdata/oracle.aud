@@ -1,0 +1,21 @@
+Tue Dec  1 10:00:00 2026 +00:00
+LENGTH : '160'
+ACTION :[38] 'select id from orders where customer=4'
+DATABASE USER:[3] 'APP'
+PRIVILEGE :[4] 'NONE'
+CLIENT USER:[6] 'oracle'
+CLIENT TERMINAL:[5] 'pts/0'
+STATUS:[1] '0'
+DBID:[10] '1234567890'
+
+Tue Dec  1 10:00:01 2026 +00:00
+LENGTH : '171'
+ACTION :[41] 'select username
+from dba_users
+where 1=1'
+DATABASE USER:[3] 'APP'
+PRIVILEGE :[4] 'NONE'
+CLIENT USER:[6] 'oracle'
+CLIENT TERMINAL:[5] 'pts/0'
+STATUS:[1] '0'
+DBID:[10] '1234567890'

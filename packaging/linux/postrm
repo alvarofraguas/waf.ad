@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Package post-removal script for web-edge-agent (.deb and .rpm).
+set -euo pipefail
+
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+if [ "${1:-}" = "purge" ]; then
+  # Never silently destroy quarantined files or active hold records.
+  held=""
+  if [ -d /var/lib/wea-agent/quarantine ]; then
+    held="$(find /var/lib/wea-agent/quarantine -type f 2>/dev/null || true)"
+  fi
+  if [ -d /var/lib/wea-agent/holds ]; then
+    held="${held}$(find /var/lib/wea-agent/holds -type f -name '*.json' 2>/dev/null || true)"
+  fi
+
+  rm -rf /etc/wea-frontdoor /etc/wea-agent /var/lib/wea-frontdoor /var/lib/wea-attach /var/lib/wea-notify
+  if [ -z "$held" ]; then
+    rm -rf /var/lib/wea-agent
+  else
+    echo "web-edge-agent: preserved /var/lib/wea-agent because quarantine or hold files exist." >&2
+  fi
+fi

@@ -1,0 +1,20 @@
+type=DAEMON_START msg=audit(1796551190.001:1): op=start ver=3.0.9 format=enriched kernel=6.1.0 auid=4294967295 pid=512 uid=0 ses=4294967295 res=success
+approve case 1 and release the hold
+release
+type=SYSCALL msg=audit(1796551200.120:801): arch=c000003e syscall=59 success=yes exit=0 a0=55d0 a1=55d1 a2=55d2 a3=8 items=2 ppid=110 pid=120 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="dash" exe="/usr/bin/dash" subj=unconfined key="wea-exec"
+type=EXECVE msg=audit(1796551200.120:801): argc=3 a0="dash" a1="approve" a2="release"
+type=CWD msg=audit(1796551200.120:801): cwd="/var/www/fixture"
+type=PATH msg=audit(1796551200.120:801): item=0 name="/usr/bin/dash" inode=131 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796551200.120:801): proctitle=64617368002D630069640072656C65617365
+type=SYSCALL msg=audit(1796551201.300:802): arch=c000003e syscall=257 success=yes exit=7 a0=ffffff9c a1=7ffd a2=241 a3=1b6 items=2 ppid=100 pid=110 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="fixture-worker" exe="/usr/sbin/fixture-worker" subj=unconfined key="wea-site"
+type=CWD msg=audit(1796551201.300:802): cwd="/var/www/fixture"
+type=PATH msg=audit(1796551201.300:802): item=0 name="/var/www/fixture/uploads" inode=77 dev=fd:00 mode=040755 ouid=33 ogid=33 rdev=00:00 nametype=PARENT cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796551201.300:802): item=1 name="uploads/approve-release.php" inode=912 dev=fd:00 mode=0100644 ouid=33 ogid=33 rdev=00:00 nametype=CREATE cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796551201.300:802): proctitle=666978747572652D776F726B6572
+type=SYSCALL msg=audit(1796551202.010:803): arch=c000003e syscall=42 success=yes exit=0 a0=9 a1=7ffe a2=10 a3=0 items=0 ppid=100 pid=110 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="fixture-worker" exe="/usr/sbin/fixture-worker" subj=unconfined key="wea-connect"
+type=SOCKADDR msg=audit(1796551202.010:803): saddr=02000050A9FEA9FE0000000000000000
+type=PROCTITLE msg=audit(1796551202.010:803): proctitle=666978747572652D776F726B6572
+type=SYSCALL msg=audit(1796551203.500:804): arch=c000003e syscall=59 success=no exit=-13 a0=55d0 a1=55d1 a2=55d2 a3=8 items=1 ppid=110 pid=130 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="bash" exe="/usr/bin/bash" subj=unconfined key="wea-exec"
+type=PROCTITLE msg=audit(1796551203.500:804): proctitle=62617368
+type=USER_CMD msg=audit(1796551204.000:805): pid=700 uid=1000 auid=1000 ses=3 subj=unconfined msg='cwd="/root" cmd=617070726F76652072656C65617365 exe="/usr/bin/sudo" terminal=pts/0 res=success'
+type=SYSCALL msg=audit(1796551205.700:806): arch=c000003e syscall=59 success=yes exit=0 a0=55d0 a1=55d1 a2=55d2 a3=8 items=2 ppid=110 pid=140 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="release" exe="/usr/local/bin/release-approve" subj=unconfined key="wea-exec"

@@ -1,0 +1,7 @@
+POST /shop/login HTTP/1.1
+Host: www.fixture.example
+Content-Type: application/x-www-form-urlencoded
+Cookie: {cookie}
+Content-Length: {len}
+
+username={user}&password={pw}

@@ -1,0 +1,8 @@
+/usr/sbin/mysqld, Version: 8.0.40 (MySQL Community Server - GPL). started with:
+Tcp port: 3306  Unix socket: /var/run/mysqld/mysqld.sock
+Time                 Id Command    Argument
+2026-12-01T10:00:00.000101Z	   12 Connect	app@localhost on shop using Socket
+2026-12-01T10:00:01.000202Z	   12 Query	SELECT id FROM orders WHERE customer = 4
+2026-12-01T10:00:02.000303Z	   12 Query	SELECT name FROM products
+INTO   OUTFILE "/var/tmp/p.txt"
+2026-12-01T10:00:03.000404Z	   12 Quit	

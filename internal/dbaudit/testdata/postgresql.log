@@ -1,0 +1,13 @@
+2026-12-01 10:00:00.101 UTC [4242] app@shop LOG:  connection authorized: user=app database=shop
+2026-12-01 10:00:01.214 UTC [4242] app@shop LOG:  AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.orders,"SELECT id, total FROM orders WHERE customer = $1",<not logged>
+2026-12-01 10:00:02.007 UTC [4242] app@shop LOG:  AUDIT: SESSION,2,1,READ,SELECT,TABLE,pg_catalog.pg_shadow,"SELECT usename, passwd FROM pg_shadow",<not logged>
+2026-12-01 10:00:03.300 UTC [4243] app@shop LOG:  statement: SELECT name
+	FROM products
+	WHERE id = 7
+2026-12-01 10:00:04.512 UTC [4243] app@shop LOG:  duration: 0.412 ms  statement: UPDATE cart SET qty = 2 WHERE id = 9
+2026-12-01 10:00:05.000 UTC [4244] report@shop LOG:  execute s1: SELECT count(*) FROM orders
+2026-12-01 10:00:06.000 UTC [4243] app@shop ERROR:  permission denied for table pg_authid
+2026-12-01 10:00:06.000 UTC [4243] app@shop STATEMENT:  SELECT rolname FROM pg_authid
+2026-12-01 10:00:07.000 UTC [4245] app@shop LOG:  statement: SELECT 1;
+	DROP
+	TABLE orders

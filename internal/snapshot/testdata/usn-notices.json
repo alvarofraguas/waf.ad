@@ -1,0 +1,18 @@
+{
+  "notices": [
+    {
+      "id": "USN-9001-1",
+      "title": "nginx vulnerability (fixture)",
+      "cves_ids": ["CVE-2023-44487"],
+      "release_packages": {
+        "jammy": [
+          {"name": "nginx", "version": "1.18.0-6ubuntu14.4", "is_source": true},
+          {"name": "nginx-core", "version": "1.18.0-6ubuntu14.4", "is_source": false}
+        ]
+      }
+    }
+  ],
+  "offset": 0,
+  "limit": 20,
+  "total_results": 1
+}

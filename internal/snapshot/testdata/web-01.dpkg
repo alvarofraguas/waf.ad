@@ -1,0 +1,10 @@
+# host=web-01
+nginx	1.22.1-9	nginx	1.22.1-9
+nginx-common	1.22.1-9	nginx	1.22.1-9
+libnginx-mod-http-geoip	1.22.1-9+b1	nginx	1.22.1-9
+php8.2-fpm	8.2.7-1~deb12u1	php8.2	8.2.7-1~deb12u1
+php8.2-cli	8.2.7-1~deb12u1	php8.2	8.2.7-1~deb12u1
+mariadb-server	1:10.11.4-1~deb12u1	mariadb	1:10.11.4-1~deb12u1
+apache2	2.4.62-1~deb12u2	apache2	2.4.62-1~deb12u2
+libssl3:amd64	3.0.15-1~deb12u1	openssl	3.0.15-1~deb12u1
+removed-package	

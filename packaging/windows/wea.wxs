@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WAF.ad .msi, built by scripts/package-windows.sh with wixl (msitools)
+  from the Authenticode-signed programs of a release.
+
+  The package installs the release into C:\Program Files\wea\package\: the
+  three programs, packsign.exe, setup.ps1 and the deploy scripts. It does not
+  start, attach or change anything. The operator then runs setup.ps1 from that
+  folder; it copies the programs to C:\Program Files\wea\ through install.ps1
+  and install-agent.ps1, which keep their hash records and .prev rollbacks, so
+  a repair of this package never puts an older agent back.
+
+  On a full uninstall (not an upgrade) setup.ps1 -Uninstall detaches and
+  removes the services before the files go.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="$(var.ProductCode)"
+           Name="WAF.ad"
+           Language="1033"
+           Version="$(var.MsiVersion)"
+           Manufacturer="WAF.ad"
+           UpgradeCode="7E9C4B3A-8D1F-4E2A-9B6C-3F1A2D4E5C6B">
+
+    <Package Id="$(var.PackageCode)"
+             Description="WAF.ad $(var.DisplayVersion): autonomous front door, attach supervisor and host agent"
+             Comments="Run setup.ps1 in C:\Program Files\wea\package as Administrator to attach and start."
+             Manufacturer="WAF.ad"
+             InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of WAF.ad is already installed." />
+    <Media Id="1" Cabinet="wea.cab" EmbedCab="yes" />
+
+    <Property Id="ARPHELPLINK" Value="https://waf.ad" />
+    <Property Id="ARPCOMMENTS" Value="Run setup.ps1 in C:\Program Files\wea\package as Administrator to attach and start." />
+    <Property Id="WEA_DISPLAY_VERSION" Value="$(var.DisplayVersion)" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="WEAROOT" Name="wea">
+          <Directory Id="INSTALLFOLDER" Name="package">
+            <Directory Id="AGENTDIR" Name="agent" />
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="FrontdoorExe" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405161" Win64="yes">
+        <File Id="FileFrontdoorExe" Name="frontdoor.exe" Source="$(var.BinDir)/frontdoor.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="AttachExe" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405162" Win64="yes">
+        <File Id="FileAttachExe" Name="attach.exe" Source="$(var.BinDir)/attach.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="AgentExe" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405163" Win64="yes">
+        <File Id="FileAgentExe" Name="agent.exe" Source="$(var.BinDir)/agent.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="PacksignExe" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405164" Win64="yes">
+        <File Id="FilePacksignExe" Name="packsign.exe" Source="$(var.BinDir)/packsign.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SetupPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405171" Win64="yes">
+        <File Id="FileSetupPs1" Name="setup.ps1" Source="$(var.DeployDir)/setup.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="InstallPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405172" Win64="yes">
+        <File Id="FileInstallPs1" Name="install.ps1" Source="$(var.DeployDir)/install.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="UninstallPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405173" Win64="yes">
+        <File Id="FileUninstallPs1" Name="uninstall.ps1" Source="$(var.DeployDir)/uninstall.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="UpgradeFrontdoorPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405174" Win64="yes">
+        <File Id="FileUpgradeFrontdoorPs1" Name="upgrade-frontdoor.ps1" Source="$(var.DeployDir)/upgrade-frontdoor.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="WeaCommonPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405176" Win64="yes">
+        <File Id="FileWeaCommonPs1" Name="wea-common.ps1" Source="$(var.DeployDir)/wea-common.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="ReleaseManifest" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405175" Win64="yes">
+        <File Id="FileSha256Sums" Name="SHA256SUMS" Source="$(var.ReleaseDir)/SHA256SUMS" KeyPath="yes" />
+        <File Id="FileSha256SumsSig" Name="SHA256SUMS.sig" Source="$(var.ReleaseDir)/SHA256SUMS.sig" />
+        <File Id="FileReleasePub" Name="release.pub" Source="$(var.ReleaseDir)/release.pub" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="AGENTDIR">
+      <Component Id="InstallAgentPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405181" Win64="yes">
+        <File Id="FileInstallAgentPs1" Name="install-agent.ps1" Source="$(var.DeployDir)/agent/install-agent.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="UninstallAgentPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405182" Win64="yes">
+        <File Id="FileUninstallAgentPs1" Name="uninstall-agent.ps1" Source="$(var.DeployDir)/agent/uninstall-agent.ps1" KeyPath="yes" />
+      </Component>
+      <Component Id="UpgradeAgentPs1" Guid="4F0B6C2E-7A1D-4E55-9C3B-1D2E3F405183" Win64="yes">
+        <File Id="FileUpgradeAgentPs1" Name="upgrade-agent.ps1" Source="$(var.DeployDir)/agent/upgrade-agent.ps1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="ProductFeature" Title="WAF.ad" Level="1">
+      <ComponentRef Id="FrontdoorExe" />
+      <ComponentRef Id="AttachExe" />
+      <ComponentRef Id="AgentExe" />
+      <ComponentRef Id="PacksignExe" />
+      <ComponentRef Id="SetupPs1" />
+      <ComponentRef Id="InstallPs1" />
+      <ComponentRef Id="UninstallPs1" />
+      <ComponentRef Id="UpgradeFrontdoorPs1" />
+      <ComponentRef Id="WeaCommonPs1" />
+      <ComponentRef Id="ReleaseManifest" />
+      <ComponentRef Id="InstallAgentPs1" />
+      <ComponentRef Id="UninstallAgentPs1" />
+      <ComponentRef Id="UpgradeAgentPs1" />
+    </Feature>
+
+    <!-- A full uninstall detaches and removes the services first: the
+         first action names PowerShell, the second runs it, elevated. -->
+    <CustomAction Id="SetWeaPowerShell" Property="WEAPOWERSHELL"
+                  Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" />
+    <CustomAction Id="CleanupWeaServices" Property="WEAPOWERSHELL"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]setup.ps1&quot; -Uninstall -NonInteractive -InstallDir &quot;[WEAROOT].&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="SetWeaPowerShell" Sequence="3498">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="CleanupWeaServices" Sequence="3499">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

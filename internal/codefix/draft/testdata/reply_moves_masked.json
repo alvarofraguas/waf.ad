@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded-reply_moves_masked",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "recorded",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```diff\n--- a/orders.php\n+++ b/orders.php\n@@ -14,2 +14,2 @@\n-$audit_token = \"__WEA_MASKED_4__\";\n+$audit_token = \"__WEA_MASKED_1__\";\n $id = $_GET['id'];\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 512,
+    "completion_tokens": 128,
+    "total_tokens": 640
+  }
+}

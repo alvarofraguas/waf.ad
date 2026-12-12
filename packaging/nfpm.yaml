@@ -1,0 +1,161 @@
+# nFPM configuration for WAF.ad (.deb and .rpm)
+# Built by scripts/package-linux.sh: it writes the binary directory over
+# ${WEA_BIN_DIR} and sets WEA_VERSION, WEA_ARCH and SOURCE_DATE_EPOCH (the tag
+# commit's time; every file gets it, so the output is reproducible).
+name: "web-edge-agent"
+arch: "${WEA_ARCH}"
+platform: "linux"
+version: "${WEA_VERSION}"
+version_schema: semver
+release: "1"
+section: "net"
+priority: "optional"
+maintainer: "WAF.ad Maintainers <https://waf.ad>"
+description: |
+  WAF.ad — autonomous WAF, host containment, and self-healing
+  defense for internet-facing web servers.
+  Provides three privilege-separated binaries (wea-frontdoor, wea-attach,
+  wea-agent), hardened systemd units, and the wea-setup guided installer.
+homepage: "https://waf.ad"
+license: "AGPL-3.0-only"
+
+depends:
+  - nftables
+  - systemd
+
+overrides:
+  deb:
+    depends:
+      - nftables
+      - iproute2
+      - systemd
+    recommends:
+      - auditd
+      - curl
+  rpm:
+    depends:
+      - nftables
+      - iproute
+      - systemd
+    recommends:
+      - audit
+      - curl
+
+contents:
+  # Three isolated privilege-separated binaries
+  - src: "${WEA_BIN_DIR}/frontdoor"
+    dst: /usr/local/bin/wea-frontdoor
+    file_info:
+      mode: 0755
+  - src: "${WEA_BIN_DIR}/attach"
+    dst: /usr/local/bin/wea-attach
+    file_info:
+      mode: 0755
+  - src: "${WEA_BIN_DIR}/agent"
+    dst: /usr/local/bin/wea-agent
+    file_info:
+      mode: 0755
+
+  # Guided setup wrapper (+ /usr/bin symlink for sudo secure_path)
+  - src: packaging/linux/wea-setup
+    dst: /usr/local/bin/wea-setup
+    file_info:
+      mode: 0755
+  - src: /usr/local/bin/wea-setup
+    dst: /usr/bin/wea-setup
+    type: symlink
+
+  # Systemd units
+  - src: deploy/linux/wea-frontdoor.target
+    dst: /etc/systemd/system/wea-frontdoor.target
+    file_info:
+      mode: 0644
+  - src: deploy/linux/wea-frontdoor@.service
+    dst: /etc/systemd/system/wea-frontdoor@.service
+    file_info:
+      mode: 0644
+  - src: deploy/linux/wea-attach.service
+    dst: /etc/systemd/system/wea-attach.service
+    file_info:
+      mode: 0644
+  - src: deploy/linux/agent/wea-agent.service
+    dst: /etc/systemd/system/wea-agent.service
+    file_info:
+      mode: 0644
+  - src: deploy/linux/agent/wea-notify.service
+    dst: /etc/systemd/system/wea-notify.service
+    file_info:
+      mode: 0644
+
+  # Deploy scripts and unit templates used by wea-setup
+  - src: deploy/linux/setup.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/setup.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/install.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/install.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/uninstall.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/uninstall.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/preflight.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/preflight.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/upgrade-frontdoor.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/upgrade-frontdoor.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/verify-release.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/verify-release.sh
+    file_info:
+      mode: 0644
+  - src: deploy/linux/wea-frontdoor.target
+    dst: /usr/share/web-edge-agent/deploy/linux/wea-frontdoor.target
+    file_info:
+      mode: 0644
+  - src: deploy/linux/wea-frontdoor@.service
+    dst: /usr/share/web-edge-agent/deploy/linux/wea-frontdoor@.service
+    file_info:
+      mode: 0644
+  - src: deploy/linux/wea-attach.service
+    dst: /usr/share/web-edge-agent/deploy/linux/wea-attach.service
+    file_info:
+      mode: 0644
+  - src: deploy/linux/agent/install-agent.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/agent/install-agent.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/agent/uninstall-agent.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/agent/uninstall-agent.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/agent/upgrade-agent.sh
+    dst: /usr/share/web-edge-agent/deploy/linux/agent/upgrade-agent.sh
+    file_info:
+      mode: 0755
+  - src: deploy/linux/agent/wea-agent.service
+    dst: /usr/share/web-edge-agent/deploy/linux/agent/wea-agent.service
+    file_info:
+      mode: 0644
+  - src: deploy/linux/agent/wea-notify.service
+    dst: /usr/share/web-edge-agent/deploy/linux/agent/wea-notify.service
+    file_info:
+      mode: 0644
+
+  # Documentation referenced by systemd units
+  - src: deploy/README.md
+    dst: /usr/local/share/doc/wea-frontdoor/README.md
+    file_info:
+      mode: 0644
+  - src: deploy/linux/agent/README.md
+    dst: /usr/local/share/doc/wea-agent/README.md
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/linux/postinst
+  preremove: packaging/linux/prerm
+  postremove: packaging/linux/postrm

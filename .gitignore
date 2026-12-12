@@ -1,0 +1,50 @@
+# Operator material: never in source control (SPEC section 5). Signed packs
+# are per host and come from the operator workstation.
+.env
+*.env
+.env.*
+notify.env
+*.key
+*.pem
+*.pack
+*.p12
+*.pfx
+!internal/checks/testdata/**/*.pfx
+*.admin
+*.secret
+*.token
+*.db
+*.sqlite*
+
+# Build output
+/dist/
+/bin/
+*.exe
+*.tgz
+/agent
+/attach
+/center
+/frontdoor
+/packsign
+/packsnap
+/watch
+
+# Local caches, OS, and editor files
+.build-logs/
+.worktrees/
+/graft/
+/state/
+.wea-lab/
+__pycache__/
+.pytest_cache/
+*.ccache
+.DS_Store
+.idea/
+.vscode/
+*.swp
+packaging/.nfpm-*
+
+# Local notes and tool state
+.local/
+.claude/
+.ignore

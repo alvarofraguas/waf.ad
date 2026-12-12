@@ -1,0 +1,10 @@
+Found Fixture Tomcat 10 [Fixture.Tomcat.10]
+Version: 10.1.24
+Publisher: Fixture Software Foundation
+Publisher Url: https://fixture.invalid/
+License: Apache-2.0
+Installer:
+  Installer Type: nullsoft
+  Installer Url: https://fixture.invalid/tomcat-10.1.24.exe
+  Installer SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+  Release Date: 2026-11-02

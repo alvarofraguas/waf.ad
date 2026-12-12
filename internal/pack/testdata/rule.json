@@ -1,0 +1,13 @@
+{
+  "patterns": [
+    {"id": "fixture.path-marker", "where": "path", "match": "L2ZpeHR1cmUtbWFya2VyLXBhdGg="},
+    {"id": "fixture.body-marker", "where": "body", "match": "Zml4dHVyZS1tYXJrZXItYm9keQ=="},
+    {"id": "fixture.header-marker", "where": "header", "header": "User-Agent", "match": "Zml4dHVyZS1tYXJrZXItYWdlbnQ="}
+  ],
+  "profiles": [
+    {"id": "site-default", "writable_dirs": ["/var/www/fixture/uploads"]}
+  ],
+  "snapshot": [
+    {"product": "fixture-runtime", "fixed_version": "1.2.3-1", "package": "fixture-runtime", "installer": "apt"}
+  ]
+}

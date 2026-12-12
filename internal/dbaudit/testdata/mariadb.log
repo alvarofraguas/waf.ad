@@ -1,0 +1,6 @@
+20261201 10:00:00,db1,app,localhost,7,0,CONNECT,shop,,0
+20261201 10:00:01,db1,app,localhost,7,41,QUERY,shop,'SELECT id, total FROM orders WHERE customer = 4',0
+20261201 10:00:02,db1,app,localhost,7,42,QUERY,shop,'SELECT LOAD_FILE(\'/etc/hostname\'), 1',0
+20261201 10:00:03,db1,app,localhost,7,43,QUERY,shop,'SELECT name
+FROM products',0
+20261201 10:00:04,db1,app,localhost,7,0,DISCONNECT,shop,,0

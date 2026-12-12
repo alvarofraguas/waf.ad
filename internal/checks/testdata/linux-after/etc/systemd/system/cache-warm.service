@@ -1,0 +1,5 @@
+[Unit]
+Description=Fixture unit added after the baseline
+
+[Service]
+ExecStart=/bin/true

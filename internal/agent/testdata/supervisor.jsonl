@@ -1,0 +1,4 @@
+{"at":"2026-12-06T10:00:05Z","state":"bypassed","first_bypass":true,"down":false}
+{"at":"2026-12-06T10:00:12Z","state":"ok","first_bypass":false,"down":false}
+this line is not a notice: approve return_host
+{"at":"2026-12-06T10:00:15Z","state":"bypassed_until_operator","first_bypass":false,"down":false,"error":"second failure inside the window"}

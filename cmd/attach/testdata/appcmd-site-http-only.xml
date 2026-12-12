@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<appcmd>
+  <SITE SITE.NAME="Default Web Site" SITE.ID="1" bindings="http/*:80:,net.tcp/808:*" state="Started">
+    <site name="Default Web Site" id="1">
+      <bindings>
+        <binding protocol="http" bindingInformation="*:80:" />
+        <binding protocol="net.tcp" bindingInformation="808:*" />
+      </bindings>
+      <limits />
+      <logFile />
+      <traceFailedRequestsLogging />
+      <hsts />
+      <applicationDefaults />
+      <virtualDirectoryDefaults />
+      <ftpServer>
+        <connections />
+        <security>
+          <dataChannelSecurity />
+          <commandFiltering />
+          <ssl />
+          <sslClientCertificates />
+          <authentication>
+            <anonymousAuthentication />
+            <basicAuthentication />
+            <clientCertAuthentication />
+            <customAuthentication>
+              <providers />
+            </customAuthentication>
+          </authentication>
+          <customAuthorization>
+            <provider />
+          </customAuthorization>
+        </security>
+        <customFeatures>
+          <providers />
+        </customFeatures>
+        <messages />
+        <fileHandling />
+        <firewallSupport />
+        <userIsolation>
+          <activeDirectory />
+        </userIsolation>
+        <directoryBrowse />
+        <logFile />
+      </ftpServer>
+      <application path="/" applicationPool="DefaultAppPool">
+        <virtualDirectoryDefaults />
+        <virtualDirectory path="/" physicalPath="%SystemDrive%\inetpub\wwwroot" />
+      </application>
+    </site>
+  </SITE>
+</appcmd>

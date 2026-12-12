@@ -1,0 +1,6 @@
+{"ok":true,"result":[
+ {"update_id":7010,"callback_query":{"id":"cb-10","from":{"id":2002,"is_bot":false,"first_name":"Other"},"message":{"message_id":40,"chat":{"id":-5001,"type":"group"},"date":1796120000,"text":"case 1"},"chat_instance":"x","data":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"}},
+ {"update_id":7011,"callback_query":{"id":"cb-11","from":{"id":1001,"is_bot":false,"first_name":"Op"},"message":{"message_id":40,"chat":{"id":-9999,"type":"group"},"date":1796120000,"text":"case 1"},"chat_instance":"x","data":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"}},
+ {"update_id":7012,"callback_query":{"id":"cb-12","from":{"id":1001,"is_bot":false,"first_name":"Op"},"message":{"message_id":40,"chat":{"id":-5001,"type":"group"},"date":1796120000,"text":"case 1"},"chat_instance":"x","data":"acknowledge 1"}},
+ {"update_id":7013,"callback_query":{"id":"cb-13","from":{"id":1001,"is_bot":false,"first_name":"Op"},"message":{"message_id":40,"chat":{"id":-5001,"type":"group"},"date":1796120000,"text":"case 1"},"chat_instance":"x","data":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB hold_service"}}
+]}

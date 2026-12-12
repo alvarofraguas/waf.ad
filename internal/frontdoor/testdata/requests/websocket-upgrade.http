@@ -1,0 +1,7 @@
+GET /socket HTTP/1.1
+Host: www.fixture.example
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Key: Zml4dHVyZS1rZXktMDAwMQ==
+Sec-WebSocket-Version: 13
+

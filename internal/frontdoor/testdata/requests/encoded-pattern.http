@@ -1,0 +1,6 @@
+POST /form HTTP/1.1
+Host: www.fixture.example
+Content-Type: application/x-www-form-urlencoded
+Content-Length: {len}
+
+note=fixture%2520marker%2520%253Cbody%253E&page=2

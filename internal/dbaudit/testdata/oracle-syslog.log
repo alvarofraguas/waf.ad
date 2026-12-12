@@ -1,0 +1,3 @@
+Dec  1 10:00:00 db1 Oracle Audit[20431]: LENGTH : '167' ACTION :[38] 'select id from orders where customer=4' DATABASE USER:[3] 'APP' PRIVILEGE :[4] 'NONE' CLIENT USER:[6] 'oracle' CLIENT TERMINAL:[5] 'pts/0' STATUS:[1] '0' DBID:[10] '1234567890'
+Dec  1 10:00:01 db1 Oracle Audit[20431]: LENGTH : '175' ACTION :[46] 'select username, password from sys.user$ -- ''' DATABASE USER:[3] 'APP' PRIVILEGE :[4] 'NONE' CLIENT USER:[6] 'oracle' CLIENT TERMINAL:[5] 'pts/0' STATUS:[3] '942' DBID:[10] '1234567890'
+Dec  1 10:00:02 db1 Oracle Audit[20440]: LENGTH : '150' ACTION :[27] 'select count(*) from orders' DATABASE USER:[6] 'REPORT' PRIVILEGE :[4] 'NONE' CLIENT USER:[6] 'oracle' CLIENT TERMINAL:[5] 'pts/1' STATUS:[1] '0' DBID:[10] '1234567890'

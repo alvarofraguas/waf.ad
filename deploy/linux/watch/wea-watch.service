@@ -1,0 +1,70 @@
+# The fleet watcher (SPEC.md section 13.1): "watch serve", as its own
+# unprivileged account, on its own small host outside the hosts it watches.
+#
+# It accepts one heartbeat a minute from each host's notifier over HTTPS with
+# mutual TLS, keeps the roster, marks a host silent after three missed
+# heartbeats and alerts through its own bot. It holds no pack signing key and
+# no host secret, stores no pack and sends nothing to a host.
+#
+# Configuration, both written by install-watch.sh:
+#   /etc/wea-watch/listen.env   WEA_WATCH_LISTEN, the one private address
+#   /etc/wea-watch/watch.env    WEA_WATCH_BOT_TOKEN, WEA_WATCH_CHAT_ID
+#                               (0640 root:wea-watch). With no bot token the
+#                               alerts are logged to the journal only.
+# State: /var/lib/wea-watch (0700 wea-watch): the certificate authority and
+# its key, the server certificate, the enrolled hosts, the unused tokens and
+# the roster. backup-watch.sh copies it.
+[Unit]
+Description=web_agent fleet watcher
+Documentation=file:/usr/local/share/doc/wea-watch/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wea-watch
+Group=wea-watch
+EnvironmentFile=/etc/wea-watch/listen.env
+EnvironmentFile=/etc/wea-watch/watch.env
+StateDirectory=wea-watch
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/wea-watch serve -dir /var/lib/wea-watch -listen ${WEA_WATCH_LISTEN}
+Restart=always
+RestartSec=5
+MemoryMax=128M
+UMask=0077
+
+# Sandbox. Not root, no capability and no way to gain one: the port is above
+# 1023, so none is needed. The file system is read-only but for the state
+# directory.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# AF_INET and AF_INET6: the listener and the calls to the bot's API.
+# AF_UNIX: name lookups through the host's resolver socket.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+# A refused call fails with "operation not permitted" instead of killing
+# the watcher.
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

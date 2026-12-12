@@ -1,0 +1,3 @@
+[remote "origin"]
+	url = https://git.example/site.git
+	note = dummy-CANARY-apache-git

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 132" width="640" height="132" role="img" aria-label="WAF.ad — Autonomous Web-Edge Defense">
+  <g transform="translate(8, 12) scale(2.25)">
+    <path fill="#5b4bff" d="M4 12 14.5 40h5L24 27l4.5 13h5L44 12h-8.5l-5 15L24 12l-6.5 15-5-15z"/>
+    <path fill="#8f84ff" d="M24 12 17.5 27 19.5 40 24 27z"/>
+    <path fill="#3d2fd6" d="M24 12l6.5 15-2 13L24 27z"/>
+    <path fill="#ff6b5a" d="M35.5 12 44 12 38 28z"/>
+  </g>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="132" y="82" font-size="68" font-weight="800" letter-spacing="-2.5" fill="#17123a">WAF<tspan fill="#5b4bff">.ad</tspan></text>
+    <text x="134" y="110" font-size="14" font-weight="600" letter-spacing="3" fill="#5e5a7a">AUTONOMOUS WEB-EDGE DEFENSE</text>
+  </g>
+</svg>

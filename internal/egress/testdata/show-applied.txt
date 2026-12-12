@@ -1,0 +1,5 @@
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/cache/fixture /var/www/fixture/uploads
+InaccessiblePaths=-/bin/ash -/bin/bash -/bin/busybox -/bin/csh -/bin/dash -/bin/fish -/bin/ksh -/bin/sh -/bin/tcsh -/bin/zsh -/usr/bin/ash -/usr/bin/bash -/usr/bin/busybox -/usr/bin/csh -/usr/bin/dash -/usr/bin/fish -/usr/bin/ksh -/usr/bin/sh -/usr/bin/tcsh -/usr/bin/zsh -/usr/local/bin/ash -/usr/local/bin/bash -/usr/local/bin/busybox -/usr/local/bin/csh -/usr/local/bin/dash -/usr/local/bin/fish -/usr/local/bin/ksh -/usr/local/bin/sh -/usr/local/bin/tcsh -/usr/local/bin/zsh
+DropInPaths=/etc/systemd/system/fixture.service.d/50-wea-profile.conf

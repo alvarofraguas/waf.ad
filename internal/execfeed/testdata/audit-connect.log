@@ -1,0 +1,3 @@
+type=SYSCALL msg=audit(1796559010.250:5010): arch=c000003e syscall=42 success=no exit=-115 a0=7f3b2c0a1e40 a1=7f3b2c0a1d58 a2=7ffd1a8e2b10 a3=0 items=0 ppid=901 pid=915 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="php-fpm8.2" exe="/usr/sbin/php-fpm8.2" subj=unconfined key="wea_net"
+type=SOCKADDR msg=audit(1796559010.250:5010): saddr=02000050A9FEA9FE0000000000000000
+type=PROCTITLE msg=audit(1796559010.250:5010): proctitle=7068702D66706D382E32

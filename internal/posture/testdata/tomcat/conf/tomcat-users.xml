@@ -1,0 +1,3 @@
+<tomcat-users>
+  <user username="admin" password="dummy-CANARY-tomcat-users" roles="manager-gui"/>
+</tomcat-users>

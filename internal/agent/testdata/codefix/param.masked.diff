@@ -1,0 +1,16 @@
+--- a/orders.php
++++ b/orders.php
+@@ -13,9 +13,11 @@
+
+ $audit_token = "__WEA_MASKED_4__";
+ $id = $_GET['id'];
+-$result = $db->query("SELECT id, item, total FROM orders WHERE id = " . $id);
+-if ($result === false) {
++$stmt = $db->prepare("SELECT id, item, total FROM orders WHERE id = ?");
++$stmt->bind_param('i', $id);
++if (!$stmt->execute()) {
+     http_response_code(500);
+     exit('query failed');
+ }
++$result = $stmt->get_result();
+ while ($row = $result->fetch_assoc()) {

@@ -1,0 +1,17 @@
+{
+  "host": "web-fixture-01",
+  "arming": {
+    "fixture.path-marker": "reject",
+    "fixture.body-marker": "alert_only",
+    "login.abuse": "reject_auth"
+  },
+  "releases": ["code_fixed", "vendor_patch"],
+  "thresholds": {"ring-slots": 1024},
+  "allowlists": {"egress:fixture.service": ["127.0.0.1:5432"], "redirect": ["www.fixture.example"]},
+  "trusted_hops": ["192.0.2.10/32"],
+  "trusted_networks": ["198.51.100.0/24"],
+  "path_marks": {"/login": ["login"], "/export": ["requires_session"]},
+  "bindings": {"/account/{id}": "account"},
+  "unit_map": {"fixture-site": ["fixture.service", "fixture-db.service"]},
+  "file_hashes": {"/var/www/fixture/index.php": "0000000000000000000000000000000000000000000000000000000000000000"}
+}

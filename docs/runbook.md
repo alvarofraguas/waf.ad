@@ -1,0 +1,181 @@
+# Incident runbook
+
+What to do when the agent, the fleet watcher or Telegram shows a case or a
+condition that needs the operator.
+
+## Case states that need an operator
+
+### `open`
+
+An alert was raised and nothing changed on the host. Every `alert_only` case
+and every case whose stronger action is not armed lands here.
+
+1. Read the case notice in Telegram. It names the rule, the source, the site
+   and the evidence (the request line or the exec-feed entry).
+2. Decide: false positive, expected activity, or hostile.
+3. Tap **Acknowledge** in Telegram. The case moves to `resolved`.
+
+If the same rule fires often for expected traffic, add the source to the
+pack's `trusted_hops` or the unit to `baseline:<unit>` and sign a new pack.
+
+### `contained`
+
+An action succeeded and is in force. A timed action (a `block_ip` with its
+TTL) expires by itself; a permanent one stays until the operator acts.
+
+1. Read the notice: it names the action, the target and the undo command.
+2. When the incident is over, tap **Acknowledge**. The case moves to
+   `resolved` and the action's effect stays (blocked addresses, quarantined
+   files). To reverse it, run the undo command the notice printed.
+
+### `held`
+
+The agent stopped a web unit (`hold_service`). The site is offline until the
+operator releases it.
+
+1. Read the notice: it names the unit, the trigger (an off-baseline shell, a
+   new script) and what the unit ran.
+2. Investigate the host. Remove any unauthorized file, patch the entry point,
+   or accept the new baseline.
+3. Tap **Release** in Telegram. The agent starts the unit and the case moves
+   to `resolved`.
+
+If Telegram is unreachable, release from the host:
+
+    # Linux
+    systemctl start <unit>
+
+    # Windows (IIS application pool)
+    Start-WebAppPool <pool>
+
+    # Windows (service)
+    sc.exe start <service>
+
+The agent notices the unit is running and resolves the case on its next pass.
+
+### `needs_help`
+
+The agent cannot proceed without the operator. Sub-cases:
+
+| Notice says | Do |
+|---|---|
+| **feed missing** (exec feed, database audit log) | Install auditd or enable the database audit log. Re-run install-agent.sh (Linux) or install-agent.ps1 (Windows). The agent picks up the feed on its next pass. |
+| **command failed** (a containment action returned an error) | Read the error in the notice. Fix the cause (permissions, missing tool, full disk) and tap **Acknowledge**. The agent retries the action on the next signal. |
+| **signing key waiting** | A pack arrived signed by a key the agent does not know. Accept the key: copy the new public key to `/var/lib/wea-agent/signing.pub` (or the Windows equivalent) and re-run `agent addpack`. |
+| **case limit reached** | The book has 8192 hit cases. Acknowledge resolved cases to make room, or raise the limit in a new pack. |
+| **state file unreadable** | A state file (`cases.json`, `host.json`, `outbox.json`) was corrupt. The agent moved it aside and started fresh. Check `.aside` files in `/var/lib/wea-agent` for what was lost. |
+| **attachment drift** | The front door's attachment (the nftables rule or the IIS binding) changed. Re-run the front-door installer or fix what changed it. |
+| **integrity drift** | The agent's own files differ from their integrity record. If you changed them, run `agent integrity -accept`. If not, investigate. |
+| **new persistence** (a service, timer, cron entry, authorized key, scheduled task or IIS module appeared) | If you added it, run `agent baseline -dir DIR -config FILE -accept`: the host's persistence items as they are now become the baseline, the case ends on the next scheduled pass, and a later item is found again. If not, investigate and remove it. |
+| **pack signatures** | The host's `pack_signatures` asks for more operator signatures than there are accepted keys. Accept another key, or lower the setting; the pack in force keeps enforcing. |
+| **block_ip not run** | The pack arms `block_ip` for a rule whose signals come from the front door, which the trust table does not let trigger a firewall block. Arm `reject` or `reject_auth` for that rule instead. |
+
+### `patching`
+
+A fixed package version is known and the install or restart is waiting for
+the operator.
+
+1. Read the notice: it names the package, the installed version and the fixed
+   version.
+2. Decide whether to patch now. The agent simulates the install first
+   (`apt-get install --simulate` or `dnf install --assumeno`).
+3. Tap **Apply** in Telegram to install, or **Acknowledge** to dismiss.
+
+## Operational scenarios
+
+### Bypassed site (`bypassed_until_operator`)
+
+The front door supervisor detected the front door down and bypassed the site:
+traffic goes directly to the web server. The site is unprotected.
+
+1. Check the front door's journal:
+
+       journalctl -u wea-frontdoor@PORT -n 50
+
+   On Windows, check the event log for the `wea-frontdoor-PORT` service.
+
+2. Common causes: the front door crashed (a pack it cannot load, an
+   out-of-memory kill), the pack file is missing, or the binary was replaced
+   with a broken build.
+3. Fix the cause and restart:
+
+       systemctl restart wea-frontdoor@PORT.service
+
+   The supervisor notices the front door is up, waits the bypass time, and
+   moves traffic back. No manual un-bypass is needed.
+
+### Refused pack
+
+`agent addpack` prints why the pack was refused:
+
+| Reason | Fix |
+|---|---|
+| **signature verification failed** | The pack was not signed by the key in `signing.pub`. Re-sign with the correct key. |
+| **sequence number** | The pack's sequence is not higher than the one in force. Increment it in `packsign`. |
+| **the front door cannot load it** | An entry in the pack names something this build does not know. Upgrade the front door first, or remove the entry. |
+| **expired** | The pack's expiry has passed. Sign a new one. |
+
+The pack in force stays; nothing on the host changes.
+
+### Silent host (fleet watcher shows no heartbeat)
+
+1. Check whether the agent is running:
+
+       agent status -dir /var/lib/wea-agent
+
+2. Check whether the notifier is running and connected:
+
+       systemctl status wea-notify.service
+       journalctl -u wea-notify -n 20
+
+3. Check the notifier's environment file for `WEA_WATCH_URL` and
+   `WEA_WATCH_CA`. If the enrollment token was not consumed, put it back and
+   restart.
+4. Check network connectivity from the host to the watcher's address.
+5. On the watcher, check `wea-watch hosts` for the host's last-seen time and
+   any silence rule.
+
+### Backup and restore
+
+Back up the agent's state before a destructive change, a host rebuild, or a
+migration.
+
+    agent backup -dir /var/lib/wea-agent -out /path/to/backup
+
+This copies the state files the agent needs to resume into the `-out`
+directory: `signing.pub`, `pack.state`, `host.pack`, `cases.json`,
+`host.json`, `baseline.json`, `integrity.json` and `outbox.json` (each file
+only when it exists). It does not include quarantined files or the notifier's
+client certificate.
+
+Restore on a clean install (after installing the binary and the unit files):
+
+    agent restore -dir /var/lib/wea-agent -from /path/to/backup
+
+Then start the services. `agent status` shows the same pack sequence, key ids
+and open cases as the original host.
+
+On Windows, `record.json` is also backed up. When `record.json` is missing at
+uninstall time, the uninstaller restores bindings from the backup copy in the
+agent's data directory.
+
+### Audit feed not running
+
+The agent opens one `needs_help` case when no audit log exists at the path in
+`agent.json`.
+
+1. Install auditd:
+
+       # Debian / Ubuntu
+       apt-get install -y auditd
+
+       # RHEL / Alma / Rocky
+       dnf install -y audit
+
+2. Re-run `install-agent.sh` with the same arguments (stored in
+   `/etc/wea-agent/install.args`). It writes the rules file and loads it.
+3. Confirm the rules are loaded:
+
+       auditctl -l | grep wea_
+
+The agent picks up the feed on its next pass (within 10 seconds).

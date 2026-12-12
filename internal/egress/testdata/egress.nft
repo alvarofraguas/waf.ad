@@ -1,0 +1,15 @@
+table inet wea_egress
+delete table inet wea_egress
+table inet wea_egress {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		socket cgroupv2 level 3 "system.slice/system-fixture\x2dworker.slice/fixture-worker@blue.service" ip daddr { 100.100.100.200, 169.254.169.254, 169.254.170.2, 192.0.2.254 } counter drop
+		socket cgroupv2 level 3 "system.slice/system-fixture\x2dworker.slice/fixture-worker@blue.service" ip6 daddr { fd00:ec2::254 } counter drop
+		socket cgroupv2 level 3 "system.slice/system-fixture\x2dworker.slice/fixture-worker@blue.service" ip daddr 127.0.0.0/8 tcp dport { 2019, 9000 } counter drop
+		socket cgroupv2 level 3 "system.slice/system-fixture\x2dworker.slice/fixture-worker@blue.service" ip6 daddr ::1 tcp dport { 2019, 9000 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip daddr { 100.100.100.200, 169.254.169.254, 169.254.170.2, 192.0.2.254 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip6 daddr { fd00:ec2::254 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip daddr 127.0.0.0/8 tcp dport { 2019, 9000 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip6 daddr ::1 tcp dport { 2019, 9000 } counter drop
+	}
+}

@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Length: {len}
+
+<html><head>
+<script src="/static/app.js"></script>
+<script async src="https://cdn.other.example/lib.js"></script>
+</head><body>fixture page</body></html>

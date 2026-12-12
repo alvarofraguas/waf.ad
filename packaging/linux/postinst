@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Package post-install script for web-edge-agent (.deb and .rpm).
+# Safe and non-disruptive: creates service accounts and directories, reloads
+# systemd, and prints setup instructions without modifying running web servers.
+set -euo pipefail
+
+is_upgrade=0
+case "${1:-}" in
+  configure)
+    [ -n "${2:-}" ] && is_upgrade=1
+    ;;
+  1)
+    is_upgrade=0
+    ;;
+  2|[3-9]*)
+    is_upgrade=1
+    ;;
+  abort-upgrade|abort-remove|abort-deconfigure)
+    exit 0
+    ;;
+esac
+
+# Create isolated system accounts for privilege separation.
+nologin="/usr/sbin/nologin"
+[ -x "$nologin" ] || nologin="/sbin/nologin"
+for acct in wea-frontdoor wea-notify; do
+  if ! getent passwd "$acct" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell "$nologin" "$acct"
+  fi
+done
+
+# Ensure configuration and state directories exist with strict permissions.
+install -d -m 0750 -o root -g wea-frontdoor /etc/wea-frontdoor
+install -d -m 0750 -o root -g wea-notify /etc/wea-agent
+install -d -m 0750 -o root -g wea-notify /var/lib/wea-agent
+
+# Preserve strict root:wea-notify 0640 permissions on notify.env if present.
+if [ -f /etc/wea-agent/notify.env ]; then
+  chown root:wea-notify /etc/wea-agent/notify.env
+  chmod 0640 /etc/wea-agent/notify.env
+fi
+
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+if [ "$is_upgrade" -eq 1 ]; then
+  echo "web-edge-agent upgraded."
+  if [ -f /etc/wea-agent/agent.json ] || [ -f /etc/wea-frontdoor/attach.env ]; then
+    # The services keep running the programs they started with: nothing is
+    # restarted here, so the site is not touched by the package manager.
+    echo "The services still run the previous programs. To verify the release, restart"
+    echo "them in order, check them and record the new programs, run:"
+    echo "  sudo wea-setup --upgrade --manifest SHA256SUMS --release-pub release.pub"
+  fi
+else
+  echo "web-edge-agent installed (no running web servers were modified)."
+  echo "Run the guided setup wizard to auto-detect your web server and attach:"
+  echo "  sudo wea-setup"
+  echo "Or inspect detected web servers without making changes:"
+  echo "  wea-setup --detect-only"
+fi

@@ -1,0 +1,7 @@
+POST /profile HTTP/1.1
+Host: www.fixture.example
+Origin: https://other.example
+Content-Type: application/x-www-form-urlencoded
+Content-Length: {len}
+
+display=fixture

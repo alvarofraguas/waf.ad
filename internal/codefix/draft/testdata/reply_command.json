@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded-reply_command",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "recorded",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Apply the change with patch -p1 < fix.diff and then restart php-fpm."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 512,
+    "completion_tokens": 128,
+    "total_tokens": 640
+  }
+}

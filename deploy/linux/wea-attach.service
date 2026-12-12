@@ -1,0 +1,105 @@
+# The redirect and its supervisor (SPEC.md sections 6.2 and 6.4).
+#
+# Start: "attach attach" adds the routing rules and loads the one nftables
+# table the agent owns. Rules and table do not survive a reboot, so this runs
+# at every start. Then "attach supervise" sends each front door's health
+# listener a request once a second; three in a row without the answer mean
+# the front door is down. Fail open: the redirect table is replaced, in one
+# transaction, by the table "wea_attach_bypass", which limits new connections
+# per source address, and traffic reaches the web server directly. The
+# redirect returns after the front door has stayed up for the bypass time; a
+# further failure doubles that time, up to ten minutes, and no operator is
+# needed. Restarting this unit is the operator's Return: it attaches again at
+# once. Fail closed (the default when the pack arms hold_service): the rule
+# stays and the port is closed until the front door answers. Each change is
+# one JSON line in the journal.
+#
+# PartOf, not BindsTo: stopping or restarting the front door target by hand
+# stops or restarts this unit, but a front door that crashes must NOT take
+# the supervisor with it. The supervisor is what acts on the crash. It does
+# not depend on the agent.
+#
+# Stopping this unit leaves the rules as they are, the limit table of a
+# bypassed host included. With no front door behind it the redirect rule does
+# not match and traffic goes to the web server, or is dropped for a
+# fail-closed site. uninstall.sh runs "attach detach".
+#
+# Fail closed and the boot. On a fail-closed install install.sh adds two
+# things, because the rules do not survive a reboot and the web server is
+# an ordinary unit that would otherwise start in any order with this one:
+#   - wea-attach-guard.service loads the table "wea_attach_guard" before the
+#     network comes up (Before=network-pre.target). It drops what arrives for
+#     the public ports from outside, so the web server is not reached before
+#     the redirect is. A successful "attach attach" removes it in the
+#     transaction that loads the redirect table.
+#   - the drop-in wea-attach.service.d/10-fail-closed.conf orders this unit
+#     Before= the site's units (unit_map of the signed pack), so the web
+#     server starts after the redirect was loaded.
+# When "attach attach" fails on a fail-closed host the guard table stays, or
+# is loaded by the failing attach itself, and the port stays closed until an
+# attach succeeds. The journal of this unit says why it failed.
+[Unit]
+Description=web_agent attachment and bypass supervisor
+Documentation=file:/usr/local/share/doc/wea-frontdoor/README.md
+After=network.target
+PartOf=wea-frontdoor.target
+# No start limit: an attach that fails is tried again every second for as
+# long as it fails. With the default limit systemd gives up after five
+# failures in ten seconds, and the host would stay unfiltered (fail open) or
+# closed (fail closed) until an operator came.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# MAP, PROBE and ATTACH_ARGS (fail mode and bypass limit); written by
+# install.sh.
+EnvironmentFile=/etc/wea-frontdoor/attach.env
+# The loaded rule text is recorded for the agent's attachment-drift check.
+ExecStartPre=/usr/local/bin/wea-attach attach -map ${MAP} -record /var/lib/wea-attach/attach.rule $ATTACH_ARGS
+ExecStart=/usr/local/bin/wea-attach supervise -map ${MAP} -probe ${PROBE} -record /var/lib/wea-attach/attach.rule $ATTACH_ARGS
+StateDirectory=wea-attach
+StateDirectoryMode=0700
+Restart=always
+RestartSec=1
+# SPEC.md section 16. The supervisor holds no buffer; nft and ip run inside
+# the same caps.
+MemoryMax=128M
+MemorySwapMax=0
+CPUQuota=25%
+
+# nft and ip need CAP_NET_ADMIN and nothing else.
+User=root
+CapabilityBoundingSet=CAP_NET_ADMIN
+# Without CAP_DAC_OVERRIDE, root reaches the front doors' health sockets
+# (/run/wea-frontdoor/INSTANCE/health.sock, mode 0660 in a directory of
+# mode 0750) through their group.
+SupplementaryGroups=wea-frontdoor
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# The same fences as the front door. nft and ip talk to the kernel over
+# netlink; the probe is a unix socket (an earlier install: a loopback
+# connection, AF_INET); AF_UNIX is also the journal. The kernel loads the nftables modules itself, so module loading
+# stays refused for this unit.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=wea-frontdoor.target

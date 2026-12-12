@@ -1,0 +1,2 @@
+# fixture
+17 * * * * root run-parts /etc/cron.hourly

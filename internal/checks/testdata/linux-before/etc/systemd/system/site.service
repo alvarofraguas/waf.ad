@@ -1,0 +1,8 @@
+[Unit]
+Description=Fixture site
+
+[Service]
+ExecStart=/usr/sbin/nginx -g "daemon off;"
+
+[Install]
+WantedBy=multi-user.target

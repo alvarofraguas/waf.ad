@@ -1,0 +1,10 @@
+{
+  "site": "Default Web Site",
+  "bindings": [
+    {"protocol": "http", "info": "127.0.0.1:8080:", "ssl_flags": 0},
+    {"protocol": "https", "info": "127.0.0.1:8443:", "ssl_flags": 0}
+  ],
+  "sslcerts": [
+    {"ipport": "127.0.0.1:8443", "certificate_hash": "0123456789abcdef0123456789abcdef01234567", "application_id": "{4dc3e181-e14b-4a21-b022-59fc669b0914}", "store": "MY"}
+  ]
+}

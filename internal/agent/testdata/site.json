@@ -1,0 +1,11 @@
+{
+  "host": "web-fixture-01",
+  "arming": {"fixture.path-marker": "reject", "login.abuse": "reject_auth"},
+  "releases": ["code_fixed"],
+  "allowlists": {
+    "egress:fixture.service": ["127.0.0.1:5432"],
+    "egress-admin-ports": ["8500"],
+    "restart:fixture-runtime": ["fixture.service"]
+  },
+  "unit_map": {"fixture-site": ["fixture.service", "fixture-db.service"]}
+}

@@ -1,0 +1,10 @@
+{
+  "sequence": 7,
+  "expires": "2031-01-01T00:00:00Z",
+  "patterns": [
+    {"id": "fixture.path-marker", "where": "path", "match": "L2ZpeHR1cmUtbWFya2VyLXBhdGg="},
+    {"id": "fixture.query-marker", "where": "query", "match": "Zml4dHVyZSBtYXJrZXI9cXVlcnk="},
+    {"id": "fixture.header-marker", "where": "header", "header": "User-Agent", "match": "Zml4dHVyZS1tYXJrZXItYWdlbnQ="},
+    {"id": "fixture.body-marker", "where": "body", "match": "Zml4dHVyZSBtYXJrZXIgPGJvZHk+"}
+  ]
+}

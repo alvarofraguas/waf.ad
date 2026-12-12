@@ -1,0 +1,339 @@
+{
+ "DocumentTitle": {
+  "Value": "December 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "Identification": {
+   "ID": {
+    "Value": "2026-Dec"
+   },
+   "Alias": {
+    "Value": "2026-Dec"
+   }
+  }
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "11571",
+    "Value": "Windows Server 2019"
+   },
+   {
+    "ProductID": "11572",
+    "Value": "Windows Server 2019 (Server Core installation)"
+   },
+   {
+    "ProductID": "11650-10816",
+    "Value": "Microsoft .NET Framework 4.8 on Windows Server 2016"
+   },
+   {
+    "ProductID": "11676-11571",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.8 on Windows Server 2019"
+   },
+   {
+    "ProductID": "11676-11923",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.8 on Windows Server 2022"
+   },
+   {
+    "ProductID": "11723-10816",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.6.2/4.7/4.7.1/4.7.2 on Windows Server 2016"
+   },
+   {
+    "ProductID": "11723-11571",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.6.2/4.7/4.7.1/4.7.2 on Windows Server 2019"
+   },
+   {
+    "ProductID": "11923",
+    "Value": "Windows Server 2022"
+   },
+   {
+    "ProductID": "11924",
+    "Value": "Windows Server 2022 (Server Core installation)"
+   },
+   {
+    "ProductID": "12079-11923",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.8.1 on Windows Server 2022"
+   },
+   {
+    "ProductID": "12389",
+    "Value": "Windows 11 Version 24H2 for ARM64-based Systems"
+   },
+   {
+    "ProductID": "12390",
+    "Value": "Windows 11 Version 24H2 for x64-based Systems"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "CVE": "CVE-2026-142748",
+   "Title": {
+    "Value": ".NET Framework Remote Code Execution Vulnerability"
+   },
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "11723-10816",
+      "11723-11571",
+      "11676-11571",
+      "11676-11923",
+      "12079-11923",
+      "11650-10816"
+     ],
+     "Type": 3
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation More Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5134786"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5134786",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.8990 AND 4.7.4152.0",
+     "ProductID": [
+      "11723-10816"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5134786",
+     "Type": 3,
+     "SubType": "5134786",
+     "ProductID": [
+      "11723-10816"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5137290"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137290",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9077 AND 4.7.4152.0",
+     "ProductID": [
+      "11723-11571"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5137290",
+     "Type": 3,
+     "SubType": "5137290",
+     "ProductID": [
+      "11723-11571"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5137289"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137289",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9077 AND 4.8.4813.0",
+     "ProductID": [
+      "11676-11571"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5137289",
+     "Type": 3,
+     "SubType": "5137289",
+     "ProductID": [
+      "11676-11571"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5137287"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137287",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9192 AND 4.8.4813.0",
+     "ProductID": [
+      "11676-11923"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5137287",
+     "Type": 3,
+     "SubType": "5137287",
+     "ProductID": [
+      "11676-11923"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5137284"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137284",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9192 AND 4.8.9366.0",
+     "ProductID": [
+      "12079-11923"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5137284",
+     "Type": 3,
+     "SubType": "5137284",
+     "ProductID": [
+      "12079-11923"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5137295"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137295",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "4.8.4813.0",
+     "ProductID": [
+      "11650-10816"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5137295",
+     "Type": 3,
+     "SubType": "5137295",
+     "ProductID": [
+      "11650-10816"
+     ]
+    }
+   ]
+  },
+  {
+   "CVE": "CVE-2026-105519",
+   "Title": {
+    "Value": "Microsoft Internet Information Services Remote Code Execution Vulnerability"
+   },
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "12389",
+      "12390",
+      "11571",
+      "11572",
+      "11923",
+      "11924"
+     ],
+     "Type": 3
+    }
+   ],
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:Yes;Exploited:Yes;Latest Software Release:Exploitation Detected"
+     },
+     "Type": 1
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5143582"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143582",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.17763.9625",
+     "Supercedence": "5134640",
+     "ProductID": [
+      "11571",
+      "11572"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5143582",
+     "Type": 3,
+     "SubType": "5143582",
+     "ProductID": [
+      "11571",
+      "11572"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5143579"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143579",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.26100.10251",
+     "Supercedence": "5135566",
+     "ProductID": [
+      "12389",
+      "12390"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5143579",
+     "Type": 3,
+     "SubType": "5143579",
+     "ProductID": [
+      "12389",
+      "12390"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5143587"
+     },
+     "URL": "",
+     "Type": 2,
+     "SubType": "Security Hotpatch Update",
+     "FixedBuild": "10.0.26100.10187",
+     "Supercedence": "5135659",
+     "ProductID": [
+      "12389",
+      "12390"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5143587",
+     "Type": 3,
+     "SubType": "5143587",
+     "ProductID": [
+      "12389",
+      "12390"
+     ]
+    },
+    {
+     "Description": {
+      "Value": "5143584"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143584",
+     "Type": 2,
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.20348.6019",
+     "Supercedence": "5133464",
+     "ProductID": [
+      "11923",
+      "11924"
+     ]
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5143584",
+     "Type": 3,
+     "SubType": "5143584",
+     "ProductID": [
+      "11923",
+      "11924"
+     ]
+    }
+   ]
+  }
+ ]
+}

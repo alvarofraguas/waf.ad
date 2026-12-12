@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded-reply_include",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "recorded",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```diff\n--- a/orders.php\n+++ b/orders.php\n@@ -15,2 +15,3 @@\n $id = $_GET['id'];\n+require_once 'lib/sanitize.php';\n $result = $db->query(\"SELECT id, item, total FROM orders WHERE id = \" . $id);\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 512,
+    "completion_tokens": 128,
+    "total_tokens": 640
+  }
+}

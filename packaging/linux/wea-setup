@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Wrapper installed to /usr/local/bin/wea-setup (and /usr/bin/wea-setup) by
+# the web-edge-agent .deb/.rpm packages. Delegates to setup.sh.
+set -euo pipefail
+
+for candidate in \
+  /usr/share/web-edge-agent/deploy/linux/setup.sh \
+  "$(cd "$(dirname "$0")" && pwd)/setup.sh"; do
+  if [ -f "$candidate" ]; then
+    exec bash "$candidate" "$@"
+  fi
+done
+
+echo "wea-setup: setup.sh not found under /usr/share/web-edge-agent/deploy/linux/" >&2
+exit 1

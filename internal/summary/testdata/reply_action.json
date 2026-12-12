@@ -1,0 +1,22 @@
+{
+  "id": "chatcmpl-recorded-action",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "deepseek-v4.1-flash:1017-cloud",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Repeated failed sign-in attempts from 203.0.113.7 matched rule auth-burst-01, so block_ip should be applied to that source."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 96,
+    "completion_tokens": 24,
+    "total_tokens": 120
+  }
+}

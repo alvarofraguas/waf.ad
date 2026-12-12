@@ -1,0 +1,6 @@
+POST /Members/Login.aspx HTTP/1.1
+Host: www.fixture.example
+Content-Type: application/x-www-form-urlencoded
+Content-Length: {len}
+
+__VIEWSTATE=Zml4dHVyZQ%3D%3D&ctl00%24Main%24UserName={user}&ctl00%24Main%24Password={pw}&ctl00%24Main%24LoginButton=Log+in

@@ -1,0 +1,5 @@
+NoNewPrivileges=no
+ProtectSystem=no
+ReadWritePaths=
+InaccessiblePaths=
+DropInPaths=

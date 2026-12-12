@@ -1,0 +1,1 @@
+{"ok":true,"result":{"message_id":88,"from":{"id":7000001,"is_bot":true,"first_name":"fleet watch fixture","username":"fleet_watch_fixture_bot"},"chat":{"id":-9001,"title":"fleet fixture","type":"group"},"date":1796551200,"text":"watch: host web-fixture-01 is silent"}}

@@ -1,0 +1,77 @@
+# The host agent (SPEC.md sections 4 and 5): "agent run", as root.
+#
+# It reads the front door's hit queue, keeps cases and the host record in
+# /var/lib/wea-agent, runs the scheduled checks and the database audit
+# readers, applies the signed pack (front door copy and reload, the egress
+# table), and serves one local socket for the notifier. It never parses HTTP
+# and opens no network connection. It holds no bot token and no model key:
+# those belong to wea-notify.service.
+#
+# It is root because it loads nftables rules, reloads the front door, and
+# installs the one package a case names. A crash restarts the agent only. The
+# front door and the site do not depend on this unit.
+[Unit]
+Description=web_agent host agent
+Documentation=file:/usr/local/share/doc/wea-agent/README.md
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/wea-agent run -dir /var/lib/wea-agent -config /etc/wea-agent/agent.json
+Restart=always
+RestartSec=2
+# The installer the agent may start asks no question.
+Environment=DEBIAN_FRONTEND=noninteractive
+# SPEC.md section 16.
+MemoryMax=256M
+CPUQuota=25%
+UMask=0077
+
+# Sandbox. The agent is root and stays root, so what is fenced off is what
+# no executor of the agent uses. Every program the agent starts (nft,
+# systemctl, journalctl, auditctl, ps, kill, dpkg-query, rpm, apt-get or dnf
+# with the package's own install scripts, and the syntax checkers php,
+# python3, node, ruby, gofmt, dotnet) runs inside the same fences. README.md
+# beside this file has the table of each line, who needs the exception, and
+# how to find a missing one.
+#
+# /home, /root and /run/user are read-only: the persistence check reads the
+# key files there and nothing is written. A site root below one of them is
+# made writable again by install-agent.sh in the drop-in
+# wea-agent.service.d/10-site-roots.conf (quarantine and code fixes write
+# there).
+ProtectHome=read-only
+# Its own /tmp and /var/tmp. The agent keeps its temporary files beside
+# their target; this is for apt-get and dnf.
+PrivateTmp=yes
+# /proc/sys and /sys read-only (cgroup and SELinux file systems stay as they
+# are); no module loading; no kernel log.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+# Exception: the cgroup tree stays as the host has it. kill_child and the
+# exec feed place a process by its cgroup, and "systemctl stop" for
+# hold_service must find the unit's group.
+ProtectControlGroups=no
+# AF_UNIX: the notifier socket, the front door's operator entry, systemctl
+# and journalctl. AF_NETLINK: nft and auditctl. AF_INET and AF_INET6: the
+# agent opens none; apt-get and dnf download the one package with them.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+SystemCallArchitectures=native
+LockPersonality=yes
+RestrictRealtime=yes
+# No new namespace of any kind: nothing the agent starts (nft, systemctl,
+# the package installers and their scripts) makes one.
+RestrictNamespaces=yes
+# The allowlist systemd keeps for ordinary services. Outside it, and so
+# refused: mounting, module loading, reboot and kexec, swap, raw port and
+# memory access, setting the clock, ptrace and perf, chroot and pivot_root.
+SystemCallFilter=@system-service
+# A refused call fails with "operation not permitted". The default kills
+# the caller, and a package install script killed half-way leaves the
+# package database for the operator to repair.
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

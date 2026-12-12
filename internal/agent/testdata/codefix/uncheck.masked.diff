@@ -1,0 +1,9 @@
+--- a/orders.php
++++ b/orders.php
+@@ -8,6 +8,2 @@
+ $db = new mysqli(DB_HOST, DB_USER, DB_PASSWORD, 'shop');
+-if ($db->connect_errno) {
+-    http_response_code(500);
+-    exit('database unavailable');
+-}
+

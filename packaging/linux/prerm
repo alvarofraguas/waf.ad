@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Package pre-removal script for web-edge-agent (.deb and .rpm).
+# On package upgrade: no-op (keeps fail-closed/attached sites protected).
+# On full package removal: cleanly detaches nftables redirects, removes egress
+# and block_ip tables, and stops/disables services without deleting state/data.
+set -euo pipefail
+
+case "${1:-}" in
+  upgrade|failed-upgrade)
+    # Debian upgrade: do not detach or disrupt live services.
+    exit 0
+    ;;
+  remove|deconfigure|0)
+    # Debian remove or RPM full uninstall ($1 == 0): clean detach below.
+    ;;
+  [1-9]*)
+    # RPM upgrade ($1 >= 1): do not detach or disrupt live services.
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+
+have_systemd=0
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  have_systemd=1
+fi
+
+# 1. Stop host agent & notifier and remove agent-owned nftables tables.
+if [ "$have_systemd" -eq 1 ]; then
+  systemctl disable --now wea-notify.service wea-agent.service >/dev/null 2>&1 || true
+fi
+
+if [ -x /usr/local/bin/wea-agent ] && [ -d /var/lib/wea-agent ]; then
+  /usr/local/bin/wea-agent egress -dir /var/lib/wea-agent -remove >/dev/null 2>&1 || true
+  /usr/local/bin/wea-agent blocks -dir /var/lib/wea-agent -remove >/dev/null 2>&1 || true
+fi
+
+if [ -f /etc/audit/rules.d/wea.rules ]; then
+  rm -f /etc/audit/rules.d/wea.rules
+  if command -v augenrules >/dev/null 2>&1; then
+    augenrules --load >/dev/null 2>&1 || true
+  fi
+fi
+
+# 2. If the front door was attached, detach redirects BEFORE stopping front doors.
+attach_env="/etc/wea-frontdoor/attach.env"
+if [ -f "$attach_env" ]; then
+  map="$(awk -F= '$1=="MAP"{print $2; exit}' "$attach_env" 2>/dev/null || true)"
+  if [ "$have_systemd" -eq 1 ]; then
+    systemctl disable --now wea-attach.service wea-attach-guard.service >/dev/null 2>&1 || true
+  fi
+  if [ -n "$map" ] && [ -x /usr/local/bin/wea-attach ]; then
+    /usr/local/bin/wea-attach detach -map "$map" -ipv6 -record /var/lib/wea-attach/attach.rule >/dev/null 2>&1 || true
+  fi
+  if [ "$have_systemd" -eq 1 ] && [ -n "$map" ]; then
+    IFS=, read -r -a pairs <<<"$map"
+    for pair in "${pairs[@]}"; do
+      port="${pair%%:*}"
+      systemctl disable --now "wea-frontdoor@${port}.service" "wea-frontdoor@${port}-v6.service" >/dev/null 2>&1 || true
+      rm -rf "/etc/systemd/system/wea-frontdoor@${port}-v6.service.d"
+    done
+    systemctl disable --now wea-frontdoor.target >/dev/null 2>&1 || true
+  fi
+fi
+
+# Remove installer-generated drop-ins and boot guard unit.
+rm -f /etc/systemd/system/wea-attach-guard.service /etc/wea-frontdoor/boot-guard.nft
+rm -rf /etc/systemd/system/wea-attach.service.d \
+       /etc/systemd/system/wea-frontdoor@.service.d \
+       /etc/systemd/system/wea-agent.service.d

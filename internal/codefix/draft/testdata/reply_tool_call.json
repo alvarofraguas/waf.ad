@@ -1,0 +1,26 @@
+{
+  "id": "chatcmpl-recorded-reply_tool_call",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "recorded",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "write_file",
+              "arguments": "{\"path\": \"orders.php\"}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ]
+}

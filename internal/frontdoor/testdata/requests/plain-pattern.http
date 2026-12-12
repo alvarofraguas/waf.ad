@@ -1,0 +1,6 @@
+POST /form HTTP/1.1
+Host: www.fixture.example
+Content-Type: text/plain
+Content-Length: {len}
+
+a note with the fixture marker <body> in it

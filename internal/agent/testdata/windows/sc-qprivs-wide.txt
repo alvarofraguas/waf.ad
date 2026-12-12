@@ -1,0 +1,6 @@
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: fixture
+        PRIVILEGES       : SeChangeNotifyPrivilege
+                         : SeImpersonatePrivilege
+                         : SeDebugPrivilege

@@ -1,0 +1,6 @@
+HTTP/1.1 302 Found
+Location: /home
+Set-Cookie: sid={sid}; Path=/; HttpOnly
+X-User-Id: 4101
+Content-Length: 0
+

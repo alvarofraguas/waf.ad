@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded-reply_param",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "recorded",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```diff\n--- a/orders.php\n+++ b/orders.php\n@@ -13,9 +13,11 @@\n\n $audit_token = \"__WEA_MASKED_4__\";\n $id = $_GET['id'];\n-$result = $db->query(\"SELECT id, item, total FROM orders WHERE id = \" . $id);\n-if ($result === false) {\n+$stmt = $db->prepare(\"SELECT id, item, total FROM orders WHERE id = ?\");\n+$stmt->bind_param('i', $id);\n+if (!$stmt->execute()) {\n     http_response_code(500);\n     exit('query failed');\n }\n+$result = $stmt->get_result();\n while ($row = $result->fetch_assoc()) {\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 512,
+    "completion_tokens": 128,
+    "total_tokens": 640
+  }
+}

@@ -1,0 +1,2 @@
+www/uploads 0777
+www/index.php 0666

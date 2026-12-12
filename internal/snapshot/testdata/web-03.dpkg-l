@@ -1,0 +1,8 @@
+Desired=Unknown/Install/Remove/Purge/Hold
+| Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+|/ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+||/ Name           Version          Architecture Description
++++-==============-================-============-=================================
+ii  nginx          1.22.1-9         amd64        small, powerful, scalable web/proxy server
+rc  php8.2-fpm     8.2.7-1~deb12u1  amd64        server-side, HTML-embedded scripting language
+ii  mariadb        1:10.11.4-1      all          fixture: a binary named like its source

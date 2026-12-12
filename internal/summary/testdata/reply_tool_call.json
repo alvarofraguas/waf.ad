@@ -1,0 +1,32 @@
+{
+  "id": "chatcmpl-recorded-tool_call",
+  "object": "chat.completion",
+  "created": 1796551200,
+  "model": "deepseek-v4.1-flash:1017-cloud",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Repeated failed sign-in attempts from 203.0.113.7 reached nginx.service and matched rule auth-burst-01.",
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "block_ip",
+              "arguments": "{\"source\":\"203.0.113.7\"}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 96,
+    "completion_tokens": 24,
+    "total_tokens": 120
+  }
+}

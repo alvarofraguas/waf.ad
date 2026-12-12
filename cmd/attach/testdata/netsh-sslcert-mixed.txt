@@ -1,0 +1,159 @@
+
+SSL Certificate bindings: 
+------------------------- 
+
+    IP:port                      : 0.0.0.0:443
+    Certificate Hash             : 18A2FB489DADE69890687B4A2643A91A05A7A7FC
+    Application ID               : {4dc3e181-e14b-4a21-b022-59fc669b0914}
+    Certificate Store Name       : MY
+    Verify Client Certificate Revocation : Enabled
+    Verify Revocation Using Cached Client Certificate Only : Disabled
+    Usage Check                  : Enabled
+    Revocation Freshness Time    : 0
+    URL Retrieval Timeout        : 0
+    Ctl Identifier               : (null)
+    Ctl Store Name               : (null)
+    DS Mapper Usage              : Disabled
+    Negotiate Client Certificate : Disabled
+    Reject Connections           : Disabled
+    Disable HTTP2                : Not Set
+    Disable QUIC                 : Not Set
+    Disable TLS1.2               : Not Set
+    Disable TLS1.3               : Not Set
+    Disable OCSP Stapling        : Not Set
+    Enable Token Binding         : Not Set
+    Log Extended Events          : Not Set
+    Disable Legacy TLS Versions  : Not Set
+    Enable Session Ticket        : Not Set
+    Extended Properties:
+        PropertyId               : 0
+        Receive Window           : 1048576
+    Extended Properties:
+        PropertyId               : 1
+        Max Settings Per Frame   : 2796202
+        Max Settings Per Minute  : 4294967295
+
+    IP:port                      : [::]:443
+    Certificate Hash             : 18a2fb489dade69890687b4a2643a91a05a7a7fc
+    Application ID               : {4dc3e181-e14b-4a21-b022-59fc669b0914}
+    Certificate Store Name       : MY
+    Verify Client Certificate Revocation : Enabled
+    Verify Revocation Using Cached Client Certificate Only : Disabled
+    Usage Check                  : Enabled
+    Revocation Freshness Time    : 0
+    URL Retrieval Timeout        : 0
+    Ctl Identifier               : (null)
+    Ctl Store Name               : (null)
+    DS Mapper Usage              : Disabled
+    Negotiate Client Certificate : Disabled
+    Reject Connections           : Disabled
+    Disable HTTP2                : Not Set
+    Disable QUIC                 : Not Set
+    Disable TLS1.2               : Not Set
+    Disable TLS1.3               : Not Set
+    Disable OCSP Stapling        : Not Set
+    Enable Token Binding         : Not Set
+    Log Extended Events          : Not Set
+    Disable Legacy TLS Versions  : Not Set
+    Enable Session Ticket        : Not Set
+    Extended Properties:
+        PropertyId               : 0
+        Receive Window           : 1048576
+    Extended Properties:
+        PropertyId               : 1
+        Max Settings Per Frame   : 2796202
+        Max Settings Per Minute  : 4294967295
+
+    Hostname:port                : shop.fixture.example:443
+    Certificate Hash             : 9f3c1d7e5b2a4c6e8f0a1b3d5c7e9f1a2b4c6d8e
+    Application ID               : {214124cd-d05b-4309-9af9-9caa44b2b74a}
+    Certificate Store Name       : WebHosting
+    Verify Client Certificate Revocation : Enabled
+    Verify Revocation Using Cached Client Certificate Only : Disabled
+    Usage Check                  : Enabled
+    Revocation Freshness Time    : 0
+    URL Retrieval Timeout        : 0
+    Ctl Identifier               : (null)
+    Ctl Store Name               : (null)
+    DS Mapper Usage              : Disabled
+    Negotiate Client Certificate : Disabled
+    Reject Connections           : Disabled
+    Disable HTTP2                : Not Set
+    Disable QUIC                 : Not Set
+    Disable TLS1.2               : Not Set
+    Disable TLS1.3               : Not Set
+    Disable OCSP Stapling        : Not Set
+    Enable Token Binding         : Not Set
+    Log Extended Events          : Not Set
+    Disable Legacy TLS Versions  : Not Set
+    Enable Session Ticket        : Not Set
+    Extended Properties:
+        PropertyId               : 0
+        Receive Window           : 1048576
+    Extended Properties:
+        PropertyId               : 1
+        Max Settings Per Frame   : 2796202
+        Max Settings Per Minute  : 4294967295
+
+    Central Certificate Store    : 444
+    Certificate Hash             : 9f3c1d7e5b2a4c6e8f0a1b3d5c7e9f1a2b4c6d8e
+    Application ID               : {214124cd-d05b-4309-9af9-9caa44b2b74a}
+    Certificate Store Name       : (null)
+    Verify Client Certificate Revocation : Enabled
+    Verify Revocation Using Cached Client Certificate Only : Disabled
+    Usage Check                  : Enabled
+    Revocation Freshness Time    : 0
+    URL Retrieval Timeout        : 0
+    Ctl Identifier               : (null)
+    Ctl Store Name               : (null)
+    DS Mapper Usage              : Disabled
+    Negotiate Client Certificate : Disabled
+    Reject Connections           : Disabled
+    Disable HTTP2                : Not Set
+    Disable QUIC                 : Not Set
+    Disable TLS1.2               : Not Set
+    Disable TLS1.3               : Not Set
+    Disable OCSP Stapling        : Not Set
+    Enable Token Binding         : Not Set
+    Log Extended Events          : Not Set
+    Disable Legacy TLS Versions  : Not Set
+    Enable Session Ticket        : Not Set
+    Extended Properties:
+        PropertyId               : 0
+        Receive Window           : 1048576
+    Extended Properties:
+        PropertyId               : 1
+        Max Settings Per Frame   : 2796202
+        Max Settings Per Minute  : 4294967295
+
+    IP:port                      : 192.0.2.10:8444
+    Certificate Hash             : 9f3c1d7e5b2a4c6e8f0a1b3d5c7e9f1a2b4c6d8e
+    Application ID               : {214124cd-d05b-4309-9af9-9caa44b2b74a}
+    Certificate Store Name       : WebHosting
+    Verify Client Certificate Revocation : Enabled
+    Verify Revocation Using Cached Client Certificate Only : Disabled
+    Usage Check                  : Enabled
+    Revocation Freshness Time    : 0
+    URL Retrieval Timeout        : 0
+    Ctl Identifier               : (null)
+    Ctl Store Name               : (null)
+    DS Mapper Usage              : Disabled
+    Negotiate Client Certificate : Disabled
+    Reject Connections           : Disabled
+    Disable HTTP2                : Not Set
+    Disable QUIC                 : Not Set
+    Disable TLS1.2               : Not Set
+    Disable TLS1.3               : Not Set
+    Disable OCSP Stapling        : Not Set
+    Enable Token Binding         : Not Set
+    Log Extended Events          : Not Set
+    Disable Legacy TLS Versions  : Not Set
+    Enable Session Ticket        : Not Set
+    Extended Properties:
+        PropertyId               : 0
+        Receive Window           : 1048576
+    Extended Properties:
+        PropertyId               : 1
+        Max Settings Per Frame   : 2796202
+        Max Settings Per Minute  : 4294967295
+

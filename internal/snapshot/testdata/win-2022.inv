@@ -1,0 +1,10 @@
+# host=iis-01
+# windows
+os-build	20348
+os-ubr	5020
+os-type	Server
+os-arch	AMD64
+net4-release	528449
+net35	0
+kb	KB5133464
+kb	KB5031988

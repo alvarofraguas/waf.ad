@@ -1,0 +1,12 @@
+type=SYSCALL msg=audit(1796559020.010:5020): arch=c000003e syscall=59 success=yes exit=0 a0=7f3b2c0a1e40 a1=7f3b2c0a1d58 a2=7ffd1a8e2b10 a3=0 items=2 ppid=2210 pid=2400 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="sh" exe="/usr/bin/dash" subj=unconfined key="wea_exec"
+type=SYSCALL msg=audit(1796559020.011:5021): arch=c000003e syscall=59 success=yes exit=0 a0=7f3b2c0a1e40 a1=7f3b2c0a1d58 a2=7ffd1a8e2b10 a3=0 items=2 ppid=2210 pid=2401 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="perl" exe="/usr/bin/perl5.36.0" subj=unconfined key="wea_exec"
+type=EXECVE msg=audit(1796559020.010:5020): argc=3 a0="sh" a1="-c" a2_len=180 a2[0]=6563686F2041414141414141414141414141414141414141414141414141414141414141414141414141414141
+type=EXECVE msg=audit(1796559020.011:5021): argc=2 a0="perl" a1="-v"
+type=EXECVE msg=audit(1796559020.010:5020): a2[1]=4242424242424242424242424242424242424242424242424242424242424242424242424242424220646F6E65
+type=CWD msg=audit(1796559020.011:5021): cwd="/var/www/html"
+type=CWD msg=audit(1796559020.010:5020): cwd="/var/www/html"
+type=PATH msg=audit(1796559020.011:5021): item=0 name="/usr/bin/perl5.36.0" inode=1311 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796559020.010:5020): item=0 name="/usr/bin/dash" inode=1311 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796559020.011:5021): item=1 name="/lib64/ld-linux-x86-64.so.2" inode=1311 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796559020.010:5020): item=1 name="/lib64/ld-linux-x86-64.so.2" inode=1311 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796559020.010:5020): proctitle=7368002D6300504C414345484F4C444552

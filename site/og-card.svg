@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <radialGradient id="g1" cx="20%" cy="20%" r="65%">
+      <stop offset="0%" stop-color="#5b4bff" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#0b081f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="85%" cy="80%" r="55%">
+      <stop offset="0%" stop-color="#ff6b5a" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0b081f" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#0b081f"/>
+  <rect width="1200" height="630" fill="url(#g1)"/>
+  <rect width="1200" height="630" fill="url(#g2)"/>
+  <rect x="36" y="36" width="1128" height="558" rx="28" fill="none" stroke="#2e2861" stroke-width="2"/>
+  <g transform="translate(86, 110) scale(2.8)">
+    <path fill="#8f84ff" d="M4 12 14.5 40h5L24 27l4.5 13h5L44 12h-8.5l-5 15L24 12l-6.5 15-5-15z"/>
+    <path fill="#c4bdff" d="M24 12 17.5 27 19.5 40 24 27z"/>
+    <path fill="#6c5ff0" d="M24 12l6.5 15-2 13L24 27z"/>
+    <path fill="#ff6b5a" d="M35.5 12 44 12 38 28z"/>
+  </g>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <text x="242" y="206" font-size="84" font-weight="800" letter-spacing="-3" fill="#ecebff">WAF<tspan fill="#8f84ff">.ad</tspan></text>
+    <text x="245" y="246" font-size="18" font-weight="600" letter-spacing="4.2" fill="#a9a3d6">AUTONOMOUS WEB-EDGE DEFENSE</text>
+    <text x="96" y="366" font-size="40" font-weight="700" fill="#ffffff">Drop-in host WAF, containment &amp; self-healing</text>
+    <text x="96" y="420" font-size="40" font-weight="700" fill="#c4bdff">for Linux and Windows web servers.</text>
+    <text x="96" y="514" font-size="22" font-weight="600" fill="#a9a3d6">577 Signatures  ·  Zero Web-Server Modules  ·  ed25519 Signed Packs  ·  GNU AGPLv3</text>
+  </g>
+</svg>

@@ -1,0 +1,23 @@
+{
+  "site": "Default Web Site",
+  "bindings": [
+    {
+      "protocol": "http",
+      "info": "*:80:",
+      "ssl_flags": 0
+    },
+    {
+      "protocol": "https",
+      "info": "*:443:",
+      "ssl_flags": 0
+    }
+  ],
+  "sslcerts": [
+    {
+      "ipport": "0.0.0.0:443",
+      "certificate_hash": "18a2fb489dade69890687b4a2643a91a05a7a7fc",
+      "application_id": "{4dc3e181-e14b-4a21-b022-59fc669b0914}",
+      "store": "MY"
+    }
+  ]
+}

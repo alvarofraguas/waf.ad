@@ -1,0 +1,83 @@
+# Every week: govulncheck against the last release tag, with the toolchain
+# that tag pins, for Linux and for Windows. New findings are published after
+# a release is cut; this is how a shipped release learns of them.
+#
+# A finding fails the job and opens (or adds to) an issue.
+name: vuln-weekly
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+# Read-only by default; the one job asks for issues: write to report a
+# finding. The workflow runs on a schedule or by hand, never for a pull
+# request.
+permissions:
+  contents: read
+
+env:
+  GOVULNCHECK_VERSION: v1.3.0
+
+jobs:
+  last-release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the last release tag
+        id: ref
+        run: |
+          tag="$(git -c versionsort.suffix=- tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)"
+          if [[ -z "$tag" ]]; then
+            echo "::warning::no release tag yet; checking the default branch instead"
+            tag="$(git rev-parse --abbrev-ref HEAD)"
+          else
+            git checkout --detach "$tag"
+          fi
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          # A weekly run of an older tag would seldom find a cache of use.
+          cache: false
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - name: govulncheck (linux)
+        run: set -o pipefail; govulncheck ./... 2>&1 | tee vuln-linux.txt
+      - name: govulncheck (windows)
+        if: always()
+        run: set -o pipefail; GOOS=windows govulncheck ./... 2>&1 | tee vuln-windows.txt
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ steps.ref.outputs.name }}
+        run: |
+          title="govulncheck: release $REF has a reachable vulnerability or could not be checked"
+          {
+            echo "The weekly check of \`$REF\` failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "Raise the \`toolchain\` line in go.mod (and MIN_TOOLCHAIN in scripts/release.sh) or the module named below, then cut a new release."
+            echo
+            echo '```'
+            cat vuln-linux.txt vuln-windows.txt 2>/dev/null | grep -E '^(Vulnerability|=== |Your code|No vulnerabilities|    Found in|    Fixed in|    More info)' | head -n 150 || true
+            echo '```'
+          } > body.md
+          number="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi

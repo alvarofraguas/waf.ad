@@ -1,0 +1,12 @@
+type=SYSCALL msg=audit(1796559011.000:5011): arch=c000003e syscall=42 success=no exit=-115 a0=7f3b2c0a1e40 a1=7f3b2c0a1d58 a2=7ffd1a8e2b10 a3=0 items=0 ppid=901 pid=915 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="php-fpm8.2" exe="/usr/sbin/php-fpm8.2" subj=unconfined key="wea_net"
+type=SOCKADDR msg=audit(1796559011.000:5011): saddr=0A0001BB0000000020010DB800000000000000000000000100000000
+type=PROCTITLE msg=audit(1796559011.000:5011): proctitle=7068702D66706D382E32
+type=SYSCALL msg=audit(1796559011.100:5012): arch=c000003e syscall=42 success=no exit=-115 a0=7f3b2c0a1e40 a1=7f3b2c0a1d58 a2=7ffd1a8e2b10 a3=0 items=0 ppid=901 pid=915 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="php-fpm8.2" exe="/usr/sbin/php-fpm8.2" subj=unconfined key="wea_net"
+type=SOCKADDR msg=audit(1796559011.100:5012): saddr=01002F72756E2F6D7973716C642F6D7973716C642E736F636B00
+type=PROCTITLE msg=audit(1796559011.100:5012): proctitle=7068702D66706D382E32
+type=SYSCALL msg=audit(1796559011.200:5013): arch=c000003e syscall=59 success=no exit=-2 a0=7f3b2c0a1e40 a1=7f3b2c0a1d58 a2=7ffd1a8e2b10 a3=0 items=2 ppid=2210 pid=2306 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="apache2" exe="/usr/sbin/apache2" subj=unconfined key="wea_exec"
+type=EXECVE msg=audit(1796559011.200:5013): argc=1 a0="/usr/bin/nothere"
+type=CWD msg=audit(1796559011.200:5013): cwd="/var/www/html"
+type=PATH msg=audit(1796559011.200:5013): item=0 name="/usr/sbin/apache2" inode=1311 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PATH msg=audit(1796559011.200:5013): item=1 name="/lib64/ld-linux-x86-64.so.2" inode=1311 dev=fd:00 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+type=PROCTITLE msg=audit(1796559011.200:5013): proctitle=2F7573722F62696E2F6E6F7468657265

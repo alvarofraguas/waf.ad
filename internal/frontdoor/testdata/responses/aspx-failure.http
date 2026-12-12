@@ -1,0 +1,20 @@
+HTTP/1.1 200 OK
+Cache-Control: private
+Content-Type: text/html; charset=utf-8
+X-AspNet-Version: 4.0.30319
+X-Frame-Options: SAMEORIGIN
+Content-Length: {len}
+
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head><title>Log in</title></head>
+<body>
+<form method="post" action="./Login.aspx" id="ctl01">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="Zml4dHVyZQ==" />
+<div class="validation-summary-errors"><span id="Main_FailureText">The user name or password provided is incorrect.</span></div>
+<input name="ctl00$Main$UserName" type="text" id="Main_UserName" />
+<input name="ctl00$Main$Password" type="password" id="Main_Password" />
+<input type="submit" name="ctl00$Main$LoginButton" value="Log in" />
+</form>
+</body>
+</html>

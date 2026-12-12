@@ -1,0 +1,12 @@
+[
+  {"at": 0,   "source": "203.0.113.9",  "rule": "login.abuse",         "action": "reject_auth", "flags": 1, "path": "/login"},
+  {"at": 10,  "source": "203.0.113.9",  "rule": "login.abuse",         "action": "reject_auth", "flags": 1, "path": "/login"},
+  {"at": 59,  "source": "203.0.113.9",  "rule": "login.abuse",         "action": "reject_auth", "flags": 1, "path": "/login", "count": 4},
+  {"at": 61,  "source": "203.0.113.9",  "rule": "login.abuse",         "action": "reject_auth", "flags": 1, "path": "/login"},
+  {"at": 62,  "source": "198.51.100.7", "rule": "login.abuse",         "action": "reject_auth", "flags": 1, "path": "/login"},
+  {"at": 63,  "source": "198.51.100.7", "rule": "origin.foreign",      "action": "alert_only",  "flags": 1, "path": "/transfer"},
+  {"at": 64,  "source": "198.51.100.7", "rule": "origin.foreign",      "action": "alert_only",  "flags": 1, "path": "/transfer"},
+  {"at": 65,  "source": "198.51.100.7", "rule": "fixture.path-marker", "action": "reject",      "flags": 5, "path": "/fixture-marker-path"},
+  {"at": 66,  "source": "198.51.100.7", "rule": "fixture.path-marker", "action": "run_shell",   "flags": 0, "path": "/not-a-hit"},
+  {"at": 67,  "source": "198.51.100.7", "rule": "approve case 1",      "action": "alert_only",  "flags": 1, "path": "/bad-rule-id"}
+]

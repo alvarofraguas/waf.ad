@@ -1,0 +1,106 @@
+# Front door for one public web port (SPEC.md section 6). The instance name
+# is the public port: wea-frontdoor@443.service listens on 127.0.0.1 and
+# serves the clients that arrive over IPv4. When the web server also holds
+# the port on IPv6, install.sh adds wea-frontdoor@443-v6.service, the same
+# program on [::1] for the clients that arrive over IPv6, with a drop-in
+# (ReloadPropagatedFrom) so a reload of the IPv4 instance reloads it too.
+#
+# It runs in transparent mode: it listens on a loopback port, the nftables
+# rule of wea-attach.service hands it the connections for the public port,
+# and it connects to the web server with the client's address as the source.
+# The web server keeps its port and its files.
+#
+# Health signal: the supervisor sends the -health listener (in EXTRA_ARGS)
+# the fixed health request once a second; the fixed answer means up. The
+# listener is the unix socket /run/wea-frontdoor/%i/health.sock, in the
+# runtime directory below (mode 0750, the front door's account and group).
+# The supervisor reaches it through that group, and the front door serves
+# only root on it, so no other local account can hold its few connection
+# slots and have the host bypassed (review S-16). An install of an earlier
+# release has a loopback port there until install.sh is run again.
+[Unit]
+Description=web_agent front door for web port %i
+Documentation=file:/usr/local/share/doc/wea-frontdoor/README.md
+After=network.target
+PartOf=wea-frontdoor.target
+# The supervisor comes with the front door and starts after it.
+Wants=wea-attach.service
+Before=wea-attach.service
+
+[Service]
+Type=simple
+User=wea-frontdoor
+Group=wea-frontdoor
+# LISTEN, BACKEND, PACK_HOST and EXTRA_ARGS; written by install.sh.
+EnvironmentFile=/etc/wea-frontdoor/%i.env
+ExecStart=/usr/local/bin/wea-frontdoor -transparent \
+    -listen ${LISTEN} -backend ${BACKEND} -host ${PACK_HOST} \
+    -pack /etc/wea-frontdoor/host.pack -pub /etc/wea-frontdoor/signing.pub \
+    -state /var/lib/wea-frontdoor/%i $EXTRA_ARGS
+# A new pack: SIGHUP. A pack that does not verify leaves the old one in force.
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=1
+# SPEC.md section 16: 512 MiB and half of one core. The memory cap counts
+# swap as well, so the front door is stopped at the cap and not paged out;
+# Restart=always starts it again and the supervisor (section 6.4) acts in
+# between.
+MemoryMax=512M
+MemorySwapMax=0
+CPUQuota=50%
+
+# CAP_NET_ADMIN marks the sockets transparent. CAP_NET_BIND_SERVICE lets a
+# loopback listener sit below 1024. Nothing else. CAP_NET_ADMIN is not only
+# for the start: every connection to the web server is a new socket marked
+# transparent, so it carries the client's address (review S-56). Firewall
+# and routing changes need netlink, which RestrictAddressFamilies refuses.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+# This is the unit that reads what the internet sends, so it is fenced at
+# least as much as the root agent. The front door starts no program.
+#
+# /proc/sys and /sys read-only, no module loading, no kernel log, the cgroup
+# tree read-only, the clock and the host name as they are.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Other users' processes are not shown in /proc.
+ProtectProc=invisible
+# AF_INET and AF_INET6: the clients, the web server and the health listener.
+# AF_UNIX: the operator entry and the journal. No netlink, no packet socket.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No memory page is writable and executable at once. A Go program asks for
+# none.
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# The allowlist systemd keeps for ordinary services, without the calls that
+# change user or capabilities and without the resource calls. Outside it, and
+# so refused: mounting, module loading, reboot, swap, raw port access, the
+# clock, ptrace. A refused call fails with "operation not permitted".
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# The state file, the ring and the hit queue. The agent reads them through
+# the wea-frontdoor group.
+StateDirectory=wea-frontdoor/%i
+StateDirectoryMode=0750
+# The health socket. Removed when the front door stops: the supervisor's
+# probe then fails, as it should.
+RuntimeDirectory=wea-frontdoor/%i
+RuntimeDirectoryMode=0750
+UMask=0027
+
+[Install]
+WantedBy=wea-frontdoor.target

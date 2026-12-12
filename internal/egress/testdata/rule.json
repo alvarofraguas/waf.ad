@@ -1,0 +1,6 @@
+{
+  "profiles": [
+    {"id": "site-default", "writable_dirs": ["/var/www/fixture/uploads", "/var/cache/fixture"]},
+    {"id": "read-only"}
+  ]
+}

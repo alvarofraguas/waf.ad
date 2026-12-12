@@ -1,0 +1,6 @@
+--- a/orders.php
++++ b/orders.php
+@@ -15,2 +15,3 @@
+ $id = $_GET['id'];
++system('logger order-lookup');
+ $result = $db->query("SELECT id, item, total FROM orders WHERE id = " . $id);

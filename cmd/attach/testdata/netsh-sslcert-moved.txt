@@ -1,0 +1,35 @@
+
+SSL Certificate bindings: 
+------------------------- 
+
+    IP:port                      : 127.0.0.1:8443
+    Certificate Hash             : 18a2fb489dade69890687b4a2643a91a05a7a7fc
+    Application ID               : {4dc3e181-e14b-4a21-b022-59fc669b0914}
+    Certificate Store Name       : MY
+    Verify Client Certificate Revocation : Enabled
+    Verify Revocation Using Cached Client Certificate Only : Disabled
+    Usage Check                  : Enabled
+    Revocation Freshness Time    : 0
+    URL Retrieval Timeout        : 0
+    Ctl Identifier               : (null)
+    Ctl Store Name               : (null)
+    DS Mapper Usage              : Disabled
+    Negotiate Client Certificate : Disabled
+    Reject Connections           : Disabled
+    Disable HTTP2                : Not Set
+    Disable QUIC                 : Not Set
+    Disable TLS1.2               : Not Set
+    Disable TLS1.3               : Not Set
+    Disable OCSP Stapling        : Not Set
+    Enable Token Binding         : Not Set
+    Log Extended Events          : Not Set
+    Disable Legacy TLS Versions  : Not Set
+    Enable Session Ticket        : Not Set
+    Extended Properties:
+        PropertyId               : 0
+        Receive Window           : 1048576
+    Extended Properties:
+        PropertyId               : 1
+        Max Settings Per Frame   : 2796202
+        Max Settings Per Minute  : 4294967295
+

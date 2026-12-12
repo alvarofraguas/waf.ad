@@ -1,0 +1,367 @@
+# Checks on every push and pull request; release build on version tags.
+#
+# A job fails when go vet (this OS or GOOS=windows), the race tests on Linux,
+# the tests on Windows, or govulncheck (Linux or GOOS=windows) fail. The
+# release files are built by scripts/release.sh on Linux and on macOS and must
+# be byte-identical. On a v* tag, and only when every job passed, the release
+# is published.
+#
+# No job receives an Ollama key, a bot token, a pack signing key or a live
+# site. Tests run on fixtures.
+#
+# Every job runs on a GitHub-hosted runner: Linux jobs on ubuntu-24.04, the
+# Windows tests on windows-latest, the second release build on macos-latest.
+# The images bring Docker, gcc, systemd-analyze, Git Bash, PowerShell 7 and
+# the GitHub CLI; the one thing a job installs itself is msitools (wixl), for
+# the .msi build test.
+#
+# Token: the workflow token is read-only (permissions below). Only the
+# release job asks for contents: write, and it runs only for a pushed tag. A
+# pull_request run from a fork gets a read-only token and no secrets whatever
+# a job asks for, and this workflow does not use pull_request_target.
+#
+# Cache: the vet, test and govulncheck jobs use the setup-go cache. The jobs
+# that build release files (build, release) do not: those bytes come from a
+# clean checkout and an empty build cache every time.
+#
+# Supply chain (S-57): the shellcheck download is checked against its pinned
+# SHA-256 before it is unpacked; PSScriptAnalyzer is installed at a pinned
+# version; no checkout keeps the job token in .git/config
+# (persist-credentials: false), and in the release job the write token
+# reaches only the step that creates the draft, never the build.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  GOVULNCHECK_VERSION: v1.3.0
+  SHELLCHECK_VERSION: v0.11.0
+  # SHA-256 of shellcheck-v0.11.0.linux.x86_64.tar.xz as GitHub lists it for
+  # the release asset. Change both lines together.
+  SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+  PSSCRIPTANALYZER_VERSION: 1.25.0
+
+jobs:
+  vet:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - run: go vet ./...
+      - run: GOOS=windows go vet ./...
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: Shell scripts
+        run: |
+          archive="shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -sSfL -o "$archive" "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/$archive"
+          echo "${SHELLCHECK_SHA256}  $archive" | sha256sum -c -
+          tar -xJf "$archive"
+          sc="shellcheck-${SHELLCHECK_VERSION}/shellcheck"
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+          git ls-files -z '*.sh' | xargs -0 "$sc" --severity=error
+          "$sc" scripts/release.sh
+          for f in packaging/linux/postinst packaging/linux/prerm packaging/linux/postrm packaging/linux/wea-setup; do
+            bash -n "$f"
+            "$sc" --severity=error "$f"
+          done
+
+  test-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - name: msitools, for the .msi build test
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq wixl msitools >/dev/null
+      - run: go test -race ./...
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Keep fixture line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - run: go test ./...
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion $env:PSSCRIPTANALYZER_VERSION -Force -Scope CurrentUser
+          Import-Module -Name PSScriptAnalyzer -RequiredVersion $env:PSSCRIPTANALYZER_VERSION
+          $errors = Get-ChildItem -Path deploy -Recurse -Filter *.ps1 |
+            ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Severity Error }
+          if ($errors) {
+            $errors | Format-Table -AutoSize
+            throw "PSScriptAnalyzer found errors"
+          }
+
+  deploy-matrix:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian:12
+            label: debian-12
+          - distro: ubuntu:22.04
+            label: ubuntu-22.04
+          - distro: ubuntu:24.04
+            label: ubuntu-24.04
+          - distro: almalinux:9
+            label: alma-9
+    container:
+      image: ${{ matrix.distro }}
+    name: deploy (${{ matrix.label }})
+    steps:
+      - name: Install prerequisites
+        shell: bash
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            apt-get update -qq && apt-get install -y -qq git iproute2 nftables bash curl >/dev/null
+          elif command -v dnf >/dev/null 2>&1; then
+            # AlmaLinux ships curl-minimal, which provides curl and conflicts
+            # with the full curl package.
+            dnf install -y -q git iproute nftables bash
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the checkout
+        # The container runs as root and the checkout belongs to the runner
+        # account: without this git refuses the directory and go build
+        # fails with "error obtaining VCS status".
+        shell: bash
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          # The job runs in a distribution's container image, which may lack
+          # what the cache step needs; this one package builds quickly.
+          cache: false
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - name: Deploy tests (install, uninstall, preflight)
+        run: go test -v ./deploy/linux/... -timeout 300s
+
+  vuln:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - run: go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - run: govulncheck ./...
+      - run: GOOS=windows govulncheck ./...
+
+  # The release build, on two unrelated machines. On a tag it builds the tag;
+  # otherwise it builds the commit under a local tag that is never pushed.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # os names the job outputs below; runner is the image the build
+        # runs on.
+        include:
+          - os: ubuntu-latest
+            runner: ubuntu-24.04
+          - os: macos-latest
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          # Release files are built with an empty build cache.
+          cache: false
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - name: Choose the tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            # A commit that already carries a version tag is built as that tag.
+            tag="$(git -c versionsort.suffix=- tag --points-at HEAD --sort=-v:refname 'v[0-9]*' | head -n 1)"
+            if [[ -z "$tag" ]]; then
+              tag="v0.0.0-ci.g$(git rev-parse --short=12 HEAD)"
+              git tag "$tag"
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - run: scripts/release.sh "${{ steps.tag.outputs.tag }}"
+      # The later jobs compare the two builds by their checksum lists, so the
+      # list is all that is passed on, as a job output: each build first
+      # checks its own files against it here.
+      - name: The build's files match its checksum list
+        id: sums
+        shell: bash
+        run: |
+          cd "dist/${{ steps.tag.outputs.tag }}"
+          if command -v sha256sum >/dev/null; then sha256sum -c --quiet SHA256SUMS; else shasum -a 256 -c --quiet SHA256SUMS; fi
+          # Each machine sets only its own output, so neither overwrites the other's.
+          echo "sums-${{ matrix.os }}=$(base64 < SHA256SUMS | tr -d '\n')" >> "$GITHUB_OUTPUT"
+    outputs:
+      sums-ubuntu-latest: ${{ steps.sums.outputs.sums-ubuntu-latest }}
+      sums-macos-latest: ${{ steps.sums.outputs.sums-macos-latest }}
+
+  reproducible:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Write the two checksum lists
+        env:
+          LINUX: ${{ needs.build.outputs.sums-ubuntu-latest }}
+          MACOS: ${{ needs.build.outputs.sums-macos-latest }}
+        run: |
+          test -n "$LINUX" && test -n "$MACOS"
+          mkdir -p built/dist-ubuntu-latest built/dist-macos-latest
+          printf '%s' "$LINUX" | base64 -d > built/dist-ubuntu-latest/SHA256SUMS
+          printf '%s' "$MACOS" | base64 -d > built/dist-macos-latest/SHA256SUMS
+      - name: Linux and macOS builds are byte-identical
+        run: |
+          if ! cmp built/dist-ubuntu-latest/SHA256SUMS built/dist-macos-latest/SHA256SUMS; then
+            diff built/dist-ubuntu-latest/SHA256SUMS built/dist-macos-latest/SHA256SUMS || true
+            echo "::error::the release build is not reproducible across machines"
+            exit 1
+          fi
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [vet, test-linux, test-windows, vuln, build, reproducible]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the toolchain pinned in go.mod
+        id: toolchain
+        shell: bash
+        run: echo "version=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.toolchain.outputs.version }}
+          # Release files are built with an empty build cache.
+          cache: false
+      - name: The go command is the pinned toolchain
+        shell: bash
+        run: test "$(go env GOVERSION)" = "go${{ steps.toolchain.outputs.version }}"
+      - run: scripts/release.sh "$GITHUB_REF_NAME"
+      - name: The published files are the ones the build jobs made
+        env:
+          LINUX: ${{ needs.build.outputs.sums-ubuntu-latest }}
+          MACOS: ${{ needs.build.outputs.sums-macos-latest }}
+        run: |
+          test -n "$LINUX" && test -n "$MACOS"
+          mkdir -p built/dist-ubuntu-latest built/dist-macos-latest
+          printf '%s' "$LINUX" | base64 -d > built/dist-ubuntu-latest/SHA256SUMS
+          printf '%s' "$MACOS" | base64 -d > built/dist-macos-latest/SHA256SUMS
+          cmp "dist/$GITHUB_REF_NAME/SHA256SUMS" built/dist-ubuntu-latest/SHA256SUMS
+          cmp "dist/$GITHUB_REF_NAME/SHA256SUMS" built/dist-macos-latest/SHA256SUMS
+      # The draft archives are checked again on the operator's machine by
+      # scripts/publish-windows.sh, file by file against the operator's own
+      # build, and SHA256SUMS.archives is signed there (S-50).
+      # The Windows programs ship only Authenticode-signed, and the signing
+      # key is a hardware token this job does not have. The job publishes a
+      # draft with the Linux archives and a manifest without the Windows
+      # lines; scripts/publish-windows.sh adds the signed Windows archive and
+      # the signed manifest from the operator's machine, then publishes it.
+      - name: Archives
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          when="$(git show -s --format=%cI HEAD)"
+          mkdir upload
+          grep -v '  windows-amd64/' "dist/$tag/SHA256SUMS" > linux.sums
+          cp linux.sums "dist/$tag/SHA256SUMS"
+          for target in linux-amd64 linux-arm64; do
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$when" \
+              -C "dist/$tag" -cf - "$target" RELEASE SHA256SUMS sbom.cdx.json \
+              | gzip -n > "upload/web-edge-agent-$tag-$target.tar.gz"
+          done
+          cp "dist/$tag/SHA256SUMS" "dist/$tag/RELEASE" "dist/$tag/sbom.cdx.json" upload/
+          (cd upload && sha256sum ./*.tar.gz | sed 's|\./||' > SHA256SUMS.archives)
+          # deploy/windows/*.ps1 are scripts and ship; a program does not.
+          if grep -q 'windows-amd64' upload/SHA256SUMS upload/SHA256SUMS.archives; then
+            echo "::error::an unsigned Windows program would be published"; exit 1
+          fi
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          flags=(--draft)
+          case "$tag" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$tag" --verify-tag --title "$tag" --generate-notes "${flags[@]}" upload/*

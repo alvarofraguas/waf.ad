@@ -1,0 +1,6 @@
+HTTP/1.1 302 Found
+Location: /shop/
+Set-Cookie: shopsid={sid}; Path=/shop; HttpOnly
+X-User-Id: 7202
+Content-Length: 0
+

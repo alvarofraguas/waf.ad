@@ -1,0 +1,15 @@
+Dependencies resolved.
+================================================================================
+ Package              Architecture  Version            Repository          Size
+================================================================================
+Upgrading:
+ fixture-runtime      x86_64        1.2.3-1.el9        fixture            1.1 M
+Installing dependencies:
+ fixture-libs         x86_64        2.1.0-1.el9        fixture            300 k
+
+Transaction Summary
+================================================================================
+Install  1 Package
+Upgrade  1 Package
+
+Operation aborted.

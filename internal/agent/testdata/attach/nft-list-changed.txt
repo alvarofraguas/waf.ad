@@ -1,0 +1,8 @@
+table inet wea_attach {
+	chain prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+		meta l4proto tcp socket transparent 1 meta mark set 0x57454101 accept
+		iifname != "lo" meta nfproto ipv4 tcp dport 80 tproxy ip to 127.0.0.1:8080 meta mark set 0x57454101 accept
+		iifname != "lo" meta nfproto ipv4 tcp dport 443 tproxy ip to 127.0.0.1:9443 meta mark set 0x57454101 accept
+	}
+}

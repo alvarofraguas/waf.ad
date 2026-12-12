@@ -1,0 +1,4 @@
+{"ok":true,"result":[
+ {"update_id":7020,"callback_query":{"id":"cb-20","from":{"id":1001,"is_bot":false,"first_name":"Op"},"message":{"message_id":40,"chat":{"id":-5001,"type":"group"},"date":1796120000,"text":"case 1"},"chat_instance":"x","data":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"}},
+ {"update_id":7021,"callback_query":{"id":"cb-21","from":{"id":1001,"is_bot":false,"first_name":"Op"},"message":{"message_id":40,"chat":{"id":-5001,"type":"group"},"date":1796120000,"text":"case 1"},"chat_instance":"x","data":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"}}
+]}

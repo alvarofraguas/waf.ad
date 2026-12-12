@@ -1,0 +1,295 @@
+package frontdoor
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"web-edge-agent/internal/pack"
+)
+
+func TestFoldBytes(t *testing.T) {
+	long := strings.Repeat("x", foldCommentMax)
+	for _, c := range []struct{ name, in, want string }{
+		{"empty", "", ""},
+		{"lower case kept", "union select", "union select"},
+		{"upper case", "UNION SELECT", "union select"},
+		{"mixed case", "UnIoN SeLeCt", "union select"},
+		{"only ASCII letters change", "@[`{\x00\xc3\x89Z", "@[`{\x00\xc3\x89z"},
+		{"whitespace run", "a \t\r\n\v\f b", "a b"},
+		{"each kind of whitespace", "a\tb\rc\nd\ve\ff", "a b c d e f"},
+		{"leading and trailing", "  a  ", " a "},
+		{"comment", "union/**/select", "union select"},
+		{"comment with text", "union/* x */select", "union select"},
+		{"comment joins the run around it", "union \t/*x*/\n /*y*/ select", "union select"},
+		{"comment inside a word is a space", "un/**/ion", "un ion"},
+		{"shortest closed comment", "a/**/b", "a b"},
+		{"star slash shared", "a/*/b", "a/*/b"},
+		{"comment at the bound", "a/*" + long[:foldCommentMax-4] + "*/b", "a b"},
+		{"comment over the bound", "a/*" + long[:foldCommentMax-3] + "*/B", "a/*" + long[:foldCommentMax-3] + "*/b"},
+		{"comment never closed", "A/* B", "a/* b"},
+		{"second opener closes", "/*" + long + "/*x*/Y", "/*" + long + " y"},
+		{"executable comment kept", "/*!50000UnIoN  SeLeCt*/", "/*!50000union select*/"},
+		{"slash alone", "A/B /", "a/b /"},
+		{"close without open", "A*/B", "a*/b"},
+		{"plus is not whitespace here", "a+b", "a+b"},
+	} {
+		if got := string(foldBytes(nil, []byte(c.in))); got != c.want {
+			t.Errorf("%s: fold(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
+func TestFoldPattern(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"UNION SELECT", "union select"},
+		{"union/**/select", "union select"},
+		{" onerror=", " onerror="},
+		{"WEB-INF/", "web-inf/"},
+		// Nothing but whitespace or a comment: not compiled for the folded
+		// pass, where it would be one space and match everywhere.
+		{"/**/", ""},
+		{" ", ""},
+		{"\r\n", ""},
+		{"/* x */ \t", ""},
+	} {
+		if got := string(foldPattern([]byte(c.in))); got != c.want {
+			t.Errorf("foldPattern(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func bodyHits(m *Matcher, body []byte, window int) map[string]Hit {
+	scan := m.NewBodyScan()
+	for len(body) > 0 {
+		n := min(window, len(body))
+		scan.Write(body[:n])
+		body = body[n:]
+	}
+	scan.Finish()
+	out := map[string]Hit{}
+	for _, h := range scan.Hits() {
+		out[h.ID] = h
+	}
+	return out
+}
+
+// TestFoldedMatching uses fixture markers, not indicators: the matcher is
+// the thing under test, not a pack.
+func TestFoldedMatching(t *testing.T) {
+	patterns := []pack.Pattern{
+		{ID: "two-words", Where: "body", Match: []byte("fixture marker")},
+		{ID: "capitals", Where: "body", Match: []byte("Fixture-TOKEN")},
+		{ID: "empty-comment", Where: "body", Match: []byte("/**/")},
+		{ID: "two-words-query", Where: "query", Match: []byte("fixture marker")},
+		{ID: "capitals-path", Where: "path", Match: []byte("/Fixture.Dir/")},
+		{ID: "capitals-header", Where: "header", Header: "X-Fixture", Match: []byte("Fixture Agent")},
+		{ID: "method", Where: "method", Match: []byte("fixture")},
+	}
+	m := NewMatcher(patterns)
+
+	for _, c := range []struct {
+		name, body string
+		id         string
+		hit, asIs  bool
+	}{
+		{"as signed", "a fixture marker b", "two-words", true, true},
+		{"mixed case", "a FiXtUrE MaRkEr b", "two-words", true, false},
+		{"whitespace run", "a fixture \t\r\n marker b", "two-words", true, false},
+		{"plus as space", "a=fixture+++MARKER", "two-words", true, false},
+		{"comment between words", "a fixture/* c */marker b", "two-words", true, false},
+		{"encoded twice, then folded", "a%2520FIXTURE%252F%252A%252A%252FMARKER", "two-words", true, false},
+		{"JSON escapes, then folded", `{"k":"FIXTURE\u0020\n\tMarker"}`, "two-words", true, false},
+		{"comment inside a word", "a fix/**/ture marker b", "two-words", false, false},
+		{"words joined", "a fixturemarker b", "two-words", false, false},
+		{"comment over the bound", "fixture/*" + strings.Repeat("c", foldCommentMax) + "*/marker", "two-words", false, false},
+		{"pattern with capitals, lower text", "x fixture-token y", "capitals", true, false},
+		{"pattern with capitals, as signed", "x Fixture-TOKEN y", "capitals", true, true},
+		{"empty comment as sent", "a/**/b", "empty-comment", true, true},
+		{"empty comment is not any space", "a b  c\n", "empty-comment", false, false},
+	} {
+		for _, window := range []int{1 << 16, 1, 3, 7} {
+			h, ok := bodyHits(m, []byte(c.body), window)[c.id]
+			if ok != c.hit {
+				t.Errorf("%s, window %d: hit %v, want %v", c.name, window, ok, c.hit)
+				continue
+			}
+			if ok && h.Normalized == c.asIs {
+				t.Errorf("%s, window %d: Normalized is %v", c.name, window, h.Normalized)
+			}
+		}
+	}
+
+	// A decoded base64 field or a decompressed body goes through View.
+	view := m.NewBodyScan()
+	view.View([]byte("x FIXTURE/*c*/\tMarker y"))
+	if len(view.Hits()) != 1 || view.Hits()[0].ID != "two-words" || !view.Hits()[0].Normalized {
+		t.Errorf("View: %+v", view.Hits())
+	}
+
+	req := &Request{Method: "FIXTURE", Host: "www.fixture.example", Path: "/a/FIXTURE.dir/b",
+		RawQuery: "q=Fixture%09%0b+MARKER&r=1", HasQuery: true,
+		Headers: []Header{{"x-fixture", "curl FIXTURE   agent/1"}}}
+	got := map[string]Hit{}
+	for _, h := range m.MatchHead(req) {
+		got[h.ID] = h
+	}
+	for _, id := range []string{"two-words-query", "capitals-path", "capitals-header"} {
+		if h, ok := got[id]; !ok || !h.Normalized {
+			t.Errorf("head: %s: hit %v, %+v", id, ok, h)
+		}
+	}
+	// The method and the host are matched as sent only.
+	if _, ok := got["method"]; ok {
+		t.Error("head: the method was matched folded")
+	}
+
+	// Raw matching is unchanged: the bytes as signed, found as sent.
+	req = &Request{Method: "GET", Host: "www.fixture.example", Path: "/a/Fixture.Dir/b"}
+	if hits := m.MatchHead(req); len(hits) != 1 || hits[0].ID != "capitals-path" || hits[0].Normalized {
+		t.Errorf("head, as signed: %+v", hits)
+	}
+}
+
+// TestFoldCarryIsBounded checks the memory the folder keeps between windows:
+// never as much as one comment bound, whatever the body is.
+func TestFoldCarryIsBounded(t *testing.T) {
+	for _, body := range []string{
+		strings.Repeat("/*", 4096),
+		strings.Repeat("/*a", 4096),
+		strings.Repeat("/", 4096),
+		strings.Repeat(" \t", 4096),
+		"/*" + strings.Repeat("A ", 4096) + "*/",
+	} {
+		for _, window := range []int{1, 5, foldCommentMax - 1, foldCommentMax, 1000} {
+			var f folder
+			tr := transform{fn: f.fold}
+			var out []byte
+			data := []byte(body)
+			for len(data) > 0 {
+				n := min(window, len(data))
+				out = append(out, tr.feed(data[:n], false)...)
+				data = data[n:]
+				if len(tr.pend) >= foldCommentMax {
+					t.Fatalf("window %d: %d bytes carried", window, len(tr.pend))
+				}
+			}
+			out = append(out, tr.feed(nil, true)...)
+			if want := foldBytes(nil, []byte(body)); !bytes.Equal(out, want) {
+				t.Fatalf("window %d: streamed and whole differ for %.20q", window, body)
+			}
+		}
+	}
+}
+
+func asciiUpper(data []byte) []byte {
+	out := make([]byte, len(data))
+	for i, c := range data {
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		out[i] = c
+	}
+	return out
+}
+
+// FuzzFold is the fuzz target for the folder. It must not panic or grow its
+// input; its output holds no upper-case ASCII letter, no whitespace but the
+// space, and no two spaces in a row; folding window by window gives exactly
+// what folding the whole gives, wherever the windows are cut, with less than
+// one comment bound carried; the case of the input does not change the
+// result; and a pattern is found by the folded pass in any body that holds
+// its folded bytes.
+func FuzzFold(f *testing.F) {
+	for _, seed := range requestSeeds(f) {
+		f.Add(seed, uint16(7), uint16(40))
+	}
+	f.Add([]byte("UnIoN \t\r\n/* c */ SeLeCt"), uint16(3), uint16(9))
+	f.Add([]byte("a/**/b/*/c/*"+strings.Repeat("x", foldCommentMax)+"*/d/*e*/f/"), uint16(2), uint16(70))
+	f.Add([]byte("/*!50000 Fixture*/ /*/ * / \v\f/"), uint16(1), uint16(1))
+	f.Add([]byte(strings.Repeat("/*a", 64)), uint16(63), uint16(64))
+	f.Add([]byte("Fixture  MARKER\x00 +Z"), uint16(0), uint16(8))
+
+	f.Fuzz(func(t *testing.T, data []byte, cut1, cut2 uint16) {
+		whole := foldBytes(nil, data)
+		if len(whole) > len(data) {
+			t.Fatalf("output grew from %d to %d bytes", len(data), len(whole))
+		}
+		for i, c := range whole {
+			if c >= 'A' && c <= 'Z' {
+				t.Fatalf("upper case %q left in %q", c, whole)
+			}
+			if c != ' ' && foldSpace(c) {
+				t.Fatalf("whitespace %q left in %q", c, whole)
+			}
+			if c == ' ' && i > 0 && whole[i-1] == ' ' {
+				t.Fatalf("two spaces in a row in %q", whole)
+			}
+		}
+
+		var st folder
+		tr := transform{fn: st.fold}
+		var got []byte
+		last := 0
+		for _, cut := range []int{int(cut1), int(cut1) + int(cut2)} {
+			cut = min(max(cut, last), len(data))
+			got = append(got, tr.feed(data[last:cut], false)...)
+			last = cut
+			if len(tr.pend) >= foldCommentMax {
+				t.Fatalf("%d bytes carried between windows", len(tr.pend))
+			}
+		}
+		got = append(got, tr.feed(data[last:], false)...)
+		if len(tr.pend) >= foldCommentMax {
+			t.Fatalf("%d bytes carried between windows", len(tr.pend))
+		}
+		got = append(got, tr.feed(nil, true)...)
+		if !bytes.Equal(got, whole) {
+			t.Fatalf("cut at %d and %d:\n%q\nwhole:\n%q", cut1, int(cut1)+int(cut2), got, whole)
+		}
+
+		if up := foldBytes(nil, asciiUpper(data)); !bytes.Equal(up, whole) {
+			t.Fatalf("case changed the result:\n%q\n%q", up, whole)
+		}
+		// Folding in place, as View does, is the same.
+		if in := append([]byte(nil), data...); !bytes.Equal(foldBytes(in[:0], in), whole) {
+			t.Fatal("folding in place differs")
+		}
+		plain := true
+		for i, c := range data {
+			if (c >= 'A' && c <= 'Z') || (foldSpace(c) && (c != ' ' || (i > 0 && data[i-1] == ' '))) ||
+				(c == '/' && i+1 < len(data) && data[i+1] == '*') {
+				plain = false
+				break
+			}
+		}
+		if plain && !bytes.Equal(whole, data) {
+			t.Fatalf("folding changed bytes that hold nothing to fold: %q to %q", data, whole)
+		}
+
+		// The data as a pattern: when anything is left of it folded, a body
+		// that holds it between two markers is a hit, in any window.
+		if len(data) == 0 || len(data) > pack.MaxPattern {
+			return
+		}
+		lit := foldPattern(data)
+		m := NewMatcher([]pack.Pattern{{ID: "p", Where: "body", Match: data}})
+		if lit == nil {
+			m.body.folded.scan(0, []byte(" a  b "), func(int32) { t.Fatal("a pattern of whitespace only is in the folded pass") })
+			return
+		}
+		// "%" and "+" would be decoded ahead of the folder and "\" would be
+		// unescaped, so keep to bodies the decoders pass through; and to
+		// patterns whose folded bytes fold to themselves (a comment over
+		// the bound can come under it once its whitespace is collapsed).
+		if bytes.ContainsAny(lit, "%+\\") || !bytes.Equal(foldBytes(nil, lit), lit) {
+			return
+		}
+		body := append(append([]byte("<"), asciiUpper(lit)...), '>')
+		for _, window := range []int{len(body), int(cut1)%len(body) + 1} {
+			if _, ok := bodyHits(m, body, window)["p"]; !ok {
+				t.Fatalf("pattern %q, folded %q: no hit in %q, window %d", data, lit, body, window)
+			}
+		}
+	})
+}

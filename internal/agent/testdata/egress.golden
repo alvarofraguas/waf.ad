@@ -1,0 +1,16 @@
+nft -f -
+table inet wea_egress
+delete table inet wea_egress
+table inet wea_egress {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		socket cgroupv2 level 2 "system.slice/fixture-db.service" ip daddr { 100.100.100.200, 169.254.169.254, 169.254.170.2 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture-db.service" ip6 daddr { fd00:ec2::254 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture-db.service" ip daddr 127.0.0.0/8 tcp dport { 8500 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture-db.service" ip6 daddr ::1 tcp dport { 8500 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip daddr { 100.100.100.200, 169.254.169.254, 169.254.170.2 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip6 daddr { fd00:ec2::254 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip daddr 127.0.0.0/8 tcp dport { 8500 } counter drop
+		socket cgroupv2 level 2 "system.slice/fixture.service" ip6 daddr ::1 tcp dport { 8500 } counter drop
+	}
+}

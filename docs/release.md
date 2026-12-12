@@ -1,0 +1,100 @@
+# Building and publishing a release
+
+One script builds a release: `scripts/release.sh`. CI calls it; an operator can call it by hand and must get the same bytes.
+
+## What a release is
+
+Every program in `cmd/` (`agent`, `attach`, `center`, `frontdoor`, `packsign`, `packsnap`, `watch`), for `linux/amd64`, `linux/arm64` and `windows/amd64`, all from one commit, plus three text files:
+
+```
+dist/v1.0.0/
+  linux-amd64/     agent attach center frontdoor packsign packsnap watch
+  linux-arm64/     (the same)
+  windows-amd64/   agent.exe attach.exe ... watch.exe
+  RELEASE          tag, commit, commit time, toolchain, targets, programs
+  sbom.cdx.json    CycloneDX 1.5: the Go standard library version, each module with its go.sum hash, each file with its SHA-256
+  SHA256SUMS       SHA-256 of every file above
+```
+
+`dist/` is ignored by git. A directory of one target is what the install scripts take as `--bin` (Linux) or `-BinDir` (Windows).
+
+## Steps
+
+1. Merge to `main`. CI must be green on that commit.
+2. Tag it and push the tag:
+
+   ```sh
+   git tag -a v1.0.0 -m v1.0.0
+   git push origin v1.0.0
+   ```
+
+3. The `ci` workflow runs on the tag: vet (host and `GOOS=windows`), race tests on Linux, tests on Windows, `govulncheck` for both systems, then `scripts/release.sh v1.0.0` on a Linux and a macOS runner. The two `SHA256SUMS` files must be identical. Only then the `release` job builds a third time, checks it against both, and creates a **draft** GitHub release with the Linux archives, `SHA256SUMS` without the Windows lines, `RELEASE` and `sbom.cdx.json`. A tag with a `-suffix` is a pre-release. The job never publishes a Windows program: those ship only Authenticode-signed, and the signing key is a hardware token on the operator's machine.
+4. On the operator's machine, build the same tag (`scripts/release.sh v1.0.0 -o DIR --sign RELEASE.key`) and sign it: Authenticode-sign the Windows programs, sign `SHA256SUMS` again, build the `.msi` from the signed programs (`scripts/package-windows.sh`) and Authenticode-sign it, build the `.deb` and `.rpm` (`scripts/package-linux.sh`), and sign `SHA256SUMS` once more with the packages in it. Then:
+
+   ```sh
+   scripts/publish-windows.sh v1.0.0 DIR CHAIN.pem [RELEASE.pub] --sign RELEASE.key
+   ```
+
+   It checks every `.exe` against the code-signing chain, `SHA256SUMS` against `DIR` and its signature against the release key, and that each line of the draft's manifest is the same in `DIR` (the CI build and this one are the same bytes). It unpacks each archive of the draft and checks every file in it against `DIR` by the signed `SHA256SUMS`: a file that differs, is missing or is extra, or an archive the CI job does not make, stops it. It also refuses an unsigned `.msi` or a package the signed manifest does not name. Then it writes `SHA256SUMS.archives` over all archives and packages, signs it with `--sign` (`SHA256SUMS.archives.sig`, checked against `RELEASE.pub` before anything is uploaded), uploads the Windows archive, the packages, the full signed `SHA256SUMS` with `SHA256SUMS.sig` and the two archive files, and publishes the release. On any refusal nothing on GitHub changes.
+
+To build by hand, on the tagged commit:
+
+```sh
+make release TAG=v1.0.0      # vet, race tests, govulncheck, then scripts/release.sh
+# or only the build:
+scripts/release.sh v1.0.0    # add -o DIR to write somewhere other than dist/v1.0.0
+```
+
+Compare your `dist/v1.0.0/SHA256SUMS` with the published one. They are the same on any machine.
+
+## What the script refuses
+
+- A tag that is not `vMAJOR.MINOR.PATCH[-PRERELEASE]`, does not exist, or is not `HEAD`.
+- A working tree with any modified, staged or untracked file.
+- A `go.mod` with no `toolchain` line, or one older than `MIN_TOOLCHAIN` in the script (go1.26.12). The build runs exactly the pinned toolchain (`GOTOOLCHAIN` is set to it), never "this or newer".
+- Go settings that change the output: `GOFLAGS`, `GOEXPERIMENT`, `GOFIPS140`, `GOAMD64`, `GOARM64`, `CGO_ENABLED`, also when they come from `go env -w`.
+- An output directory that holds a build of another commit, or a build of this commit with different bytes. A release never mixes commits between systems: the script has no option to build one target only.
+- Any built file whose build record (`go version -m`) does not show the pinned toolchain, this commit with an unmodified tree, `-trimpath`, `CGO_ENABLED=0`, and the tag as module version; or whose `-version` (run for the files this machine can run) prints anything but `PROGRAM TAG OS/ARCH`.
+
+Two version tags on one commit are refused too: the go command stamps the higher one, and the build record would not match the tag asked for.
+
+## Why the bytes are the same everywhere
+
+`-trimpath` removes build-machine paths, `-ldflags "-X web-edge-agent/internal/build.Version=TAG -buildid="` sets the stamp and empties the build id, `CGO_ENABLED=0` leaves out the host C toolchain, and the Go toolchain is the one exact version pinned in `go.mod`. The commit and its time come from git. Nothing else enters a file. `scripts/release_test.go` builds the tree in two places with separate build caches and compares SHA-256; CI does it on two operating systems.
+
+## Verifying a release
+
+The release public key is `release.pub` (a PEM file from `packsign keygen`). Its SHA-256 is pinned in the install scripts (`deploy/linux/verify-release.sh`, `deploy/windows/wea-common.ps1`):
+
+```
+6663443dcd4963d7c6ff9b19379e98170182dc3d67046ace947a30738b5f5ce9  release.pub
+```
+
+Check it on any machine with `sha256sum release.pub` before you trust anything it verifies. After a key rotation (`docs/keys.md`) pass the new key's SHA-256 with `--release-pub-sha256 HEX` (`-ReleasePubSha256`).
+
+The archives and packages you download are listed in `SHA256SUMS.archives`, which is signed:
+
+```sh
+packsign verify-manifest -pub release.pub -manifest SHA256SUMS.archives -sig SHA256SUMS.archives.sig
+sha256sum -c --ignore-missing SHA256SUMS.archives
+```
+
+The install scripts verify the release by default; `--unverified` (`-Unverified`) installs a build of your own and says so. With `--manifest SHA256SUMS --release-pub release.pub` (`-Manifest`, `-ReleasePub`):
+
+1. `release.pub` must have the pinned SHA-256.
+2. `SHA256SUMS.sig` must verify over `SHA256SUMS`, and the program that checks it never comes from the bundle being installed (a packsign there could say "verified" to anything). On Linux: `--packsign FILE` naming a packsign from elsewhere, else OpenSSL 3 (`openssl pkeyutl -verify -rawin` over `wea-release/1 manifest`, a line feed and the manifest), else a `packsign` on `PATH` outside the bundle; with none of them the install stops. On Windows, which has no Ed25519 of its own: `-Packsign FILE` from elsewhere, else the bundle's `packsign.exe` only when its Authenticode signature is valid.
+3. Each program to install must be listed in `SHA256SUMS`; on Windows it must also carry a valid Authenticode signature, made by `-SignerThumbprint` when that is given.
+
+## Checking a file on a host
+
+```sh
+frontdoor -version                      # frontdoor v1.0.0 linux/amd64 ; a build outside the script says "dev"
+go version -m frontdoor | head -n 1     # frontdoor: go1.26.12
+sha256sum -c SHA256SUMS
+```
+
+## Vulnerabilities
+
+- `govulncheck ./...` and `GOOS=windows govulncheck ./...` run in CI on every push and via `make vuln`. A reachable finding fails the check.
+- The `vuln-weekly` workflow checks the last release tag every Monday with the toolchain that tag pins. A finding fails the job and opens an issue.
+- The fix for a standard-library finding is a newer `toolchain` line in `go.mod`; raise `MIN_TOOLCHAIN` in `scripts/release.sh` with it, then tag a new release.

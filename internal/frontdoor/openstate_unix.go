@@ -1,0 +1,21 @@
+//go:build unix
+
+package frontdoor
+
+import (
+	"os"
+	"syscall"
+)
+
+// openStateFile opens a file of a state directory for reading. It does not
+// follow a link in the file's place and does not wait: a FIFO there is
+// opened at once and then refused as not a regular file, instead of holding
+// the reader until a writer comes. The agent reads the front door's files
+// as root, and the front door's account can write that directory.
+func openStateFile(path string) (*os.File, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}

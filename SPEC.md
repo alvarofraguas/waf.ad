@@ -1,0 +1,601 @@
+# WAF.ad
+
+Status: v1.0 specification. This release covers any web server on the site's public port, plus the database protections in section 9. Decisions D1–D7 stay closed.
+Date: 2026-12-05
+
+This document is the build contract for web_agent_v1.0. A behavior not written here is out of this release.
+
+This build protects a site served by whatever web server owns that site's public port. The front door sits on that port. The database protections reject a signed injection before the page runs, and they read a statement only from an audit log that engine already writes on this host. Phone systems, call records, extension locks, webmail, and Remote Desktop Web Access stay written in the later sections so they are not redesigned, and no ticket in this build implements them.
+
+## Verify on a live system first
+
+These are facts the design depends on. Ticket 0 (section 17) checks them. Neither check uses a phone system.
+
+- **V1.** On Debian 12, once for nginx and once for Apache, with that server's own files untouched, the server sees the real client address. Removing the agent puts that server back on its own port. Those two prove the one Linux rule. The rule names the port and does not name the program, so every other Linux web server uses it.
+- **V2.** On Windows Server, with one IIS site, removal restores both the site binding and the HTTP.sys SSL certificate binding.
+- **V3.** Which audit log PostgreSQL, MySQL, MariaDB, SQL Server, and SQLite already write on the lab host. The agent does not turn a log on, and it does not install an engine. A missing log is recorded as blind. Oracle is recorded the same way when an engine is already on the host.
+
+## 1. What it is
+
+Two Go programs on the machine that serves a website to people outside the building: a front door, and an agent. The control center is part of the agent binary: the same program runs as the root agent and, as a second unprivileged process, as the notifier that talks to Telegram and Ollama. Operators receive alerts and make approvals in Telegram. Logs and request bodies stay on the host. The model writes summaries and, under section 11.1, drafts one-file code fixes. It does not choose actions.
+
+## 2. In scope
+
+The agent runs only for a website a remote person is supposed to reach.
+
+| Service | Web edge | Records the agent reads |
+|---|---|---|
+| Any web server on Linux | That site's web port. Section 6.2. The rule does not name the program. | The site's login, file changes under the site, the one package or runtime the snapshot names, and a database audit log when that engine already writes one on this host |
+| Any web server on Windows | That site's web port. Section 6.2. HTTP.sys uses the binding move. Any other Windows web server uses the listen address the pack names. | The same records |
+
+Phone systems, webmail, and Remote Desktop Web Access are not in this build. Their earlier rules remain in sections 8, 10, and 11 and are not tickets.
+
+Failed logins are counted by the front door from the response it relays (section 8). They are not read from a product log.
+
+The web server in this build is the program that serves the mapped site. nginx, Apache, and IIS are examples, not a limit. The same attachment covers Caddy, LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Tomcat, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, and a language runtime that is itself the listener. Any other program on that web port is covered by the same rule. An admin console the operator did not map as the site is not a site.
+
+The page behind that server may be PHP, Python, Ruby, JavaScript or TypeScript, Java or another JVM language, C# or Visual Basic, Go, or Perl. The request match is the same for each. A new page or script in the site's language is the new-file rule. The snapshot may name that language's runtime package. The agent does not rewrite the program. A runtime that accepts HTTP itself is the web server for this rule and is attached the same way.
+
+The database protections are in this build. The engines are PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, and Oracle. Section 9 says what is seen for each.
+
+## 3. Out of scope
+
+- Proxmox, VMware ESXi, vCenter, MikroTik, other hypervisors, NAS desktops, firewall admin pages, and build servers.
+- A MikroTik or VMware integration. Those are other products.
+- Installing this program on FortiGate, QNAP, Synology DSM, or any appliance that cannot run it.
+- eBPF, packet capture, osquery, Wazuh, and Fleet.
+- Reading verbose SIP traces.
+- Applying an Exchange cumulative update, a Proxmox `apt full-upgrade`, a SAP support package, or a general OS upgrade.
+- Rewriting application source, SQL, or configuration with a model, except the one-file code fixes of section 11.1 under its rules. The model never selects an action, a package, a command, or a target.
+- Multi-tenant hosting of the control center. One operator team, one center.
+- A module loaded into the web server. An edit to a configuration file the vendor owns.
+- `lock_outbound`, and any other change to the call service.
+- FreePBX. It is not a service this build leaves exposed.
+- Nextcloud. Not in this build.
+- Phone systems, including 3CX, call records, and extension locks. Not in this build.
+- Webmail and Remote Desktop Web Access. Not in this build.
+- A shell-deny profile on Windows: no AppLocker rule and no deny entry on shell binaries.
+- Attaching a port the operator did not map as the site's web port. SSH, a database port, and an admin console stay unattached.
+- A web page for configuration. Configuration is a signed pack.
+
+A virtual machine that runs an in-scope service is in scope. The hypervisor under it is not.
+
+## 4. Processes
+
+```
+remote client  --web port-->  front door  --loopback-->  the site's web server
+front door  --shared memory-->  agent
+agent (root)  --local socket, typed notices-->  notifier (same binary, unprivileged)  --HTTPS-->  api.telegram.org
+               <--verified button taps only--     notifier                            --HTTPS-->  ollama.com
+operator workstation  --signed pack (agent addpack)-->  agent
+```
+
+The host opens no new public port for this system. The front door receives the web port the service already exposes (section 6.2). The notifier is the only process that talks to Telegram and to Ollama. It runs as its own unprivileged account and talks to the root agent only over a local socket (a named pipe on Windows) restricted to that account, with a fixed typed protocol: notices go out, and only button taps the notifier verified against the allowlist come back. The agent answers each tap with a typed `tapped` line that carries the tap's id and the case id and nothing else; the notifier keeps a tap and sends it again on the next connection until that answer arrives (section 13). The root agent holds no bot token and makes no outbound internet call. Each host's notifier long-polls Telegram with `getUpdates` using its own bot, because a bot token allows one poller; several hosts' bots may post to the same chat. There is no webhook and no public listener.
+
+Privileges. The front door runs as its own unprivileged account with only the network capability that attachment needs and read access to the site's certificate key. The front door's account and the notifier's account are never the same account, and neither is an account that other programs on the host run as: the front door parses what an attacker sends, so it must not be able to read the notifier's secrets file or open the agent's socket, and the notifier must not be able to write the front door's state. On Linux they are the users `wea-frontdoor` and `wea-notify`. On Windows each program is a service that runs as that service's own account (`NT SERVICE\wea-frontdoor-PORT`, one per public port, and `NT SERVICE\wea-notify`); the installer refuses a notifier account whose SID is a front door's. The agent runs as root on Linux and as LocalSystem on Windows, because it changes firewall rules, moves files, kills processes, and installs packages. The agent never parses HTTP. It reads fixed-size records the front door wrote.
+
+Files under a site root. The site tree can be written by the account an attacker holds after a web compromise, and the agent works in it as root. A name that was checked can lead somewhere else by the time it is used, so the agent does not act on a site path by name. It opens the path through a handle on the site root that refuses to leave the root, without following a link in the file's place and without waiting (a FIFO does not hold the open), looks at the descriptor it got, and reads, changes the mode or owner, or edits through that descriptor. `quarantine` opens the file's directory through the site root and renames between directory handles; what arrived in the quarantine directory must be the regular file that was checked, or it is put back. Restore sets the recorded mode and owner while the file is still in the quarantine directory, which only root can enter, and changes nothing by name after the move back. The scheduled checks and the posture scan read the tree the same way and skip an entry that stopped being a regular file while they ran. On Windows there is no rename between directory handles: the move goes by name and anything that arrives and is not the checked file is put back.
+
+There is no enrollment and no network API between the agent and the center: they are one binary on one host. The agent keeps the host's OS, service list, unit map, pack sequence number and cases on local disk. The Ollama key and the host's bot token are environment variables of the notifier service, in a file readable only by root and the notifier account (SYSTEM and the notifier account on Windows). They are not in the binary and not in source control. A compromised host discloses its own bot token and Ollama key, not another host's; each host's bot is revoked separately. Packs reach a host from the operator workstation (`agent addpack FILE`); the binary holds no signing key.
+
+State files. The agent's state (`cases.json`, `host.json`, `outbox.json`, `run.json`, `pack.state`) and the front door's (`frontdoor-state.json`, `pack-in-force.json`) are read without refusing a field the reader does not know, so the program `agent upgrade -rollback` puts back reads what the newer one wrote, and the program that runs an upgrade can judge the new program's `run.json`. Each file has a schema number (`version` in `cases.json` and `outbox.json`, `schema` in the others; a file without it is schema 1). The number changes only when an older reader could no longer use the file; a new field does not change it. A file with a higher number is refused by name and left in place. `host.json`, `run.json` and `pack.state` do not carry the number while it is 1, because the release before this rule read them strictly. The host wiring given with `-config` is not state: an unknown key there is still an error.
+
+A state file that exists and cannot be read (cut short, not JSON, or cases that cannot be replayed) does not keep a program from starting. The agent moves `cases.json`, `host.json` or `outbox.json` aside as `NAME.corrupt-<UTC time>`, starts without it, and opens one `needs_help` case (`agent_state_unreadable`) that names the file and the copy. After a lost `cases.json` no case id the file still showed is handed out again, the hit queues are read again from their start, and what earlier cases put in force stays in force with no case naming it; the case says so. After a lost `outbox.json` the cases that wait for someone are told again. The front door moves an unusable `frontdoor-state.json` aside the same way (`.newer-<time>` for a higher schema number), logs one line, and starts as a new site with a new key: the file is a cache of hashes, the observe-mode clock and the operator's edge fixes, and none of it may keep the request path from starting. `pack.state` is the exception: it holds the keyring, so its content is checked in full and a file that fails the check still stops the agent rather than bring back a retired key. The notifier writes the watcher key and certificate through a synced file of its own name and a rename, because the enrollment token that earned the certificate is spent.
+
+## 5. Trust
+
+Log text, request bodies, headers, query strings, filenames, and command lines are evidence. They are never instructions.
+
+| Source | May trigger |
+|---|---|
+| The operating system: auditd, Sysmon, cgroup, the service manager, the package database | A catalog action |
+| The front door's own observation: a framing error, a connection count, a byte count, the response it relayed for a login request | `reject`, `reject_auth`, a cap |
+| A signed pack pattern matched at the front door | Reject that request |
+| Anything else an attacker can write | Attach evidence, or `alert_only` |
+
+The center calls Ollama only to summarize a case that is already classified. The call has no tools. The body is a fixed template plus typed fields: rule id, service unit, source, destination, and the action already chosen. The raw line and the body are not included. A reply is kept only as a summary string. If it names an action, a path, a package, or a command, the reply is discarded and the case is unchanged.
+
+Releases are comparisons, not sentences. `code_fixed` is a hash match. `vendor_patch` is a version match against the snapshot. `permissions_applied` means a profile that was already in the signed pack is in place. An approval is an authenticated Telegram button for that case id. The word "approved" inside a log is not an approval.
+
+The agent builds local commands from operating-system values and from typed pack fields, as separate arguments, never through a shell. The unit name comes from the cgroup or the service table. The package name and version come from the snapshot. The command line itself is not in the pack. Section 11 lists the installers the agent knows.
+
+Packs are signed with ed25519 on an operator workstation with `packsign`. The agent stores the pack it is given. The binary does not hold the private key. The agent has the public key and keeps the last pack that verified. An unsigned pack, or a pack signed by an unknown key, is refused and the previous pack stays in force. A new signing key is `needs_help` until an operator button accepts it. An operator button can retire a signing key. Until that button, a key the operator already accepted still verifies, including a copy of that key.
+
+A pack has two signed parts. The rule part holds patterns, permission profiles, and the version snapshot. The site part holds everything the operator chooses for one host: arming, thresholds, allowlists, trusted hops, trusted networks, path marks, bindings, the unit map, and published file hashes. There is no other configuration channel.
+
+A pack carries a sequence number and an expiry date. The agent refuses a pack whose sequence number is not higher than the one in force. An expired pack keeps enforcing and opens one `needs_help` case. Protection is never dropped because a date passed.
+
+A signature says who wrote a pack, not that this host can run it. `packsign` refuses to sign a pack that `pack.Validate` finds a problem in, and every input the front door refuses has such a problem. A pack signed by a newer workstation build may still hold an entry the host's build does not know: `agent addpack` refuses a correctly signed pack the front door of its own build cannot load, and the pack in force stays. A pack that is in force and that the front door cannot load (it took force under an earlier build) is not handed to the front door and opens one `needs_help` case.
+
+Handing a pack to the front door is confirmed by the front door, not by the reload command, which exits 0 whether the front door took the pack or refused it. After each pack it puts in force the front door writes `pack-in-force.json` (the sequence number and the SHA-256 of the pack file) and `pack.prev` (a copy of that pack, as signed) in its state directory. The agent copies the pack, signals the reload, and reads that record: the host record's `front_door_sequence` is the pack every front door of the host names there, by number and by hash. When a front door does not name the pack within one slow pass (10 seconds), one `needs_help` case opens (`pack.front-door-copy`), `front_door_sequence` stays what the front door reports, and the pack is handed over again every 10 minutes; the case ends when the record names the pack. A front door that writes no record (it is not running, or it is a build from before the record) confirms nothing. On each scheduled pass the agent reads the record again, so a front door that restarted on another pack is noticed.
+
+The front door keeps its sequence floor across a restart: at start the lowest sequence number it accepts is the one of `pack-in-force.json`, or of `pack.prev` when that is higher or the record is lost. When the pack file it was given cannot be put in force at start (it does not verify, it is older than the floor, or the build cannot understand an entry), the front door starts on `pack.prev`, enforces it, and logs the reason; with no usable `pack.prev` it does not start, as before. So a pack the front door refused on reload does not take the site out of protection at the front door's next restart.
+
+The workstation signing key is the highest privilege in the system. A stolen center can approve an action that is already pending (an unlock, the named install, a restart), hide an alert, and read case fields. It cannot create a pattern, an action, a package name, or a command, because those exist only in signed packs. A stolen workstation key can ship a pack.
+
+Evidence shown to an operator is escaped plain text.
+
+## 6. Front door and request path
+
+### 6.1 What it is
+
+The front door is a Go reverse proxy. It is its own service, separate from the agent. It terminates the client connection, parses HTTP once, applies the pack, and sends a re-written request to the web server over loopback. It is the only HTTP parser in this system.
+
+It writes into two fixed buffers that the agent reads. It never waits for the agent. If the agent is dead or behind, the front door keeps filtering and the site keeps serving.
+
+A response is relayed as the web server sends it. The head and each part of the body are sent on as soon as the web server has nothing more waiting, so Server-Sent Events, long polling, and streamed replies reach the client without waiting for a buffer to fill or for the response to end. No clock bounds a whole response: the write deadline covers one write to the client (60 seconds), and the read deadline covers one wait on the web server. A client that stops reading is dropped one write deadline later, and the web server connection working for it is closed.
+
+A fault in the front door's own code ends the one connection it happened on (on HTTP/2, the one client connection). It is counted, raises one `frontdoor.panic` hit so the agent opens a case, and leaves its stack in `faults.log` in the state directory: at most one entry a minute, at most 256 KiB. The hit names the file and line of the fault and nothing of the request. An accept that fails because the process or the system is out of descriptors or buffers is tried again with a pause that grows from 5 ms to 1 second, and raises a `frontdoor.accept-retry` hit; the listener is not given up. The TLS handshake with a web server that speaks TLS has the same 10 seconds as the connect before it; a web server that accepts and says nothing is answered for with 502.
+
+WebSocket upgrades are matched on the upgrade request and then passed through. Frames are not inspected. A site that uses WebSocket depends on this.
+
+### 6.2 Attachment
+
+Linux. The agent adds one transparent-proxy rule, in an nftables table the agent owns, that hands inbound connections for the site's web port to the front door's loopback listener. The rule names the port. It does not name the program, so nginx, Apache, and every other web server on that port use the same rule. No web server file is edited. The web server keeps its port and its configuration. Nothing needs to re-attach after a web server package upgrade, because nothing was attached to that package. Connections that start on the host itself are not redirected. The rule covers both address families: when the web server holds the port on an IPv6 address, the same rule is loaded for IPv6 and a second front door listens on the IPv6 loopback address, so the site is not reached unfiltered over IPv6. The installer reads the web server's listeners to decide this, and stops instead of leaving one family open. Removing the agent puts the web server back on its own port (V1). A port that is not the site's web port is not redirected.
+
+Windows. The agent attaches the site's public web port.
+
+When the listener is HTTP.sys, including a normal IIS site, the agent moves the site's public binding to a loopback port and the front door takes the public port. The agent records both the site binding and the HTTP.sys SSL certificate binding, and restores both on removal (V2). A scheduled check compares both with the record. Drift is one `needs_help` case.
+
+When the listener is any other Windows web server (Apache httpd, nginx, Tomcat and the like), the agent does not load a module into it and does not install a kernel driver. The site part of the pack names, per public port, the one configuration line that sets the listen address (`listen-line:<port>` = file path, the exact line, the Windows service name). Before the move the agent records the file's SHA-256 and the line. It rewrites only that line to the loopback port, restarts the named service, and the front door takes the public port. Removal and bypass write the recorded line back and restart the service; the file must then hash to the recorded value. If the file no longer holds the recorded line exactly once, or its hash changed since the record outside an approved deploy, nothing is edited and one `needs_help` case names the file. A scheduled check compares the file with the record. An operator who changes the file on purpose (hardening the server, say) runs `attach rerecord-other` afterwards: the file as it is now becomes the recorded file. Only the hashes in the record change, nothing is edited or restarted, and the file must still hold each recorded line, or each loopback line, exactly once. A changed listen line is a new attachment, taken by detaching and recording again. If the pack names no listen line, the agent leaves the port where it is. One `needs_help` case names the process and the port. Process, file, and version rules still run. (Operator decision 2026-12-06: a recorded, reversible edit of one named line replaces the earlier rule that no server file is edited on Windows.)
+
+The web server's own log is not the feed.
+
+### 6.3 TLS and source address
+
+The front door serves the same certificate as the site. It reads the certificate and key where the web server keeps them and reloads when they change. On Windows it uses the key through the certificate store without exporting it. The key is not copied into this system's directories. The front door holds the key in its memory. That is accepted. A stolen front door discloses that key.
+
+The front door connects to the web server on its existing port and protocol. If that is TLS, the front door checks the server certificate against the same file.
+
+The source address is the TCP peer. A forwarding header is ignored unless the operator has named that proxy as a trusted hop.
+
+The web server must still see the real client address, or its own bans and logs would name loopback. On Linux the front door opens its loopback connection with the client's address as the source (V1). A web server that sees loopback is a failed spike: the site's own ban would then apply to that one address for every user. On Windows it sets one forwarding header, removes any the client sent, and the site must be configured to trust loopback as a hop. If the site is not, its own logs show loopback, and that is stated on the host record.
+
+### 6.4 Bypass
+
+The front door is in the data path. If it stops, something must happen. The operator chooses per site.
+
+- Fail closed, the default on a site whose pack arms `hold_service` (operator decision 2026-12-06, "mitigate at all costs"). The rule stays and the site is unreachable until the front door answers again; one `needs_help` case opens.
+- Fail closed holds at boot and when the redirect cannot be loaded. On Linux the redirect table does not survive a reboot and the web server starts on its own, so a fail-closed install adds two things. A guard table (`wea_attach_guard`, one drop rule for the public ports, loopback excepted) is loaded before the network comes up; loading the redirect removes it in the same transaction. And the redirect unit is ordered before the site's units (`unit_map` of the pack). An attach that fails on a fail-closed host leaves the guard, or loads it, so the port is closed and never open unfiltered; the unit retries every second without a limit. The guard exists only on a fail-closed host.
+- Fail open, the default otherwise. The supervisor removes the redirect, or restores the bindings, only after three consecutive missed probes (one per second, each a completed request to the front door's health listener, not only a TCP accept). Traffic then reaches the web server directly. While bypassed, a per-source connection-rate limit stays in the kernel (nftables meter on Linux, a firewall rule on Windows) so the bypass is not an unlimited path. The host is marked `bypassed` and one `needs_help` case opens.
+- Return. The supervisor puts the redirect back after the front door has stayed up for the bypass time. After a further failure it tries again with exponential backoff (bypass time doubled per failure, capped at 10 minutes) instead of waiting for an operator button; the operator's Return button still forces it. A crash loop therefore spends most of its time behind a closed port (fail closed) or rate-limited (fail open), never unfiltered without limit.
+
+The supervisor is part of the service manager unit for the front door, not the agent. A dead agent changes nothing here.
+
+### 6.5 Parsing, framing, and normalization
+
+A body over the site's maximum size is rejected. A request with two content lengths, or with both a content length and a transfer encoding, is rejected. A transfer encoding that is not exactly `chunked` is rejected. A `Host` that is not this site is rejected.
+
+The front door never forwards the client's bytes. It writes a new HTTP/1.1 request to the web server with one framing header it computed. An HTTP/2 request is forwarded the same way. This, not the three rejects above, is the smuggling control: the web server only ever sees one parser's output.
+
+A path, a query value, or a header value that contains a carriage return or a line feed after decoding is rejected.
+
+The shape of the path is judged without a pattern, because a fault in how a web server or its framework reads a path is reached with a path no page of the site has, and no pattern names a fault nobody has published. Each shape is its own front-door rule, read from the path decoded once and decoded twice, reported when seen (`alert_only`) and refused when the pack arms it `reject`. `request.path-dots`: a segment that is three or more dots, in the path, or as a whole segment of a query value next to a slash or backslash. `request.path-cookieless`: a segment in the form of an ASP.NET cookieless token, `(S(...))`; a site that uses cookieless sessions does not arm it. `request.path-separator`: U+2028, U+2029 or U+0085. `request.path-long`: a decoded path longer than the site threshold `path-max-bytes` (no limit by default; 260 is what IIS with ASP.NET takes). `request.path-quote`: a typographic quote, U+2018 to U+201F; it is looked for only when the pack names the rule in `arming`, because a page title may hold one. A pack for an IIS site arms the first four.
+
+Before matching, the front door normalizes a copy of the request. Percent-decoding is applied twice. Form fields, multipart parts, and JSON strings are split and unescaped. A field the pack names as base64 is decoded. Patterns run on both the raw and the normalized bytes. The forwarded request is not changed by normalization.
+
+Not inspected: an encrypted ASP.NET view state, a compressed request body the front door cannot decode, and WebSocket frames. Those are covered only by side effects on the host. A WebSocket frame is not a case until a file, a process, or a connection says so.
+
+### 6.6 Matching and the buffers
+
+1. Every request is matched against the signed pack. The match covers method, host, path, query, a short header list, and the body. A header pattern names one header, or `*` for the value of every request header (an indicator hostile in whichever header carries it, such as a Log4j lookup). The body match is a fixed rolling window that slides across the whole body. No model call.
+2. A body up to the hold limit (section 16) is held until its scan finishes. A match means the web server receives nothing. A larger body is streamed while it is scanned. On a match the front door aborts the connection to the web server. The page handler may have read the first part. Total held memory is fixed. When it is full, a new body of any size is streamed and aborted on a match, the same way. A full hold never refuses a request.
+3. Every request is recorded in a fixed shared-memory ring for its site: time, source, method, path, the capped bytes, and the response status. The ring has a fixed number of slots (section 16). A new request overwrites the oldest slot.
+4. A hit is copied into a reserved queue. Benign requests are not copied. If the reserved queue is full, the newest hit replaces the oldest and a counter increments.
+
+Identical hits on the same site (same rule, same action, same source) are one case with a count for as long as that case is not `resolved`. Inside the duplicate-hit window (section 16) a further hit only raises the count. The first hit after the window raises the count, starts the next window, and has the operator told of the same case again (as its own notice, or in the source's digest with the hits since the last telling). No second case opens. Once the case is `resolved`, the next identical hit opens a new case.
+
+The connection cap, the header timeout, and the framing checks run in the front door. They still apply when the agent process is down. They do not apply while the host is `bypassed`.
+
+### 6.7 Units and attribution
+
+A site maps to a set of units, not one. The set is whatever serves that site: the web server and its workers, the language runtime, and the database service when it runs on this host. The agent proposes the map at enrollment from the service table. The operator confirms it in the site part of the pack. An OS event from a unit in no map is `needs_help`.
+
+When auditd or Sysmon reports a shell, a forbidden connection, or a new file for a unit, the agent attaches every ring entry for that site inside the attribution window before the event (section 16). The case calls them candidate requests. A worker serves many requests at once and the process that starts the shell is usually not the web server worker, so one entry cannot be named.
+
+The ring may already have overwritten the request by the time the operating-system event arrives. The case still opens. The candidate list is allowed to be empty.
+
+A shell from a site unit that is not on the baseline always opens a case, and that case stays `open` until an operator acknowledges it. `kill_child` may still wait for a second signal. The case does not.
+
+The pack carries a baseline per product: the child processes that unit starts in normal use. A child on the baseline is not a signal.
+
+A request that matches nothing and causes no operating-system event does not become a case.
+
+### 6.8 Sessions
+
+The front door cannot read an application's session store and does not hold its signing secret. It knows only what it saw.
+
+The pack names, per site: the login request, the account field in it, the failure marker, and the session cookie or token the response sets. When a login response has no failure marker and sets that cookie, the front door records a keyed hash of the cookie with the account, the source, and the time. The pack may also name one value to capture from the login response, such as a user id. The table has a fixed size, is saved to disk as hashes only, and survives a front-door restart.
+
+"Has a session" means the cookie's hash is in that table. A cookie the front door never saw issued is not a session. People signed in before the front door was installed sign in once more.
+
+Bindings in section 9 can use only the recorded account and the one captured value. Roles are not known. An admin path is bound to a list of accounts the operator names.
+
+### 6.9 Observe mode
+
+A new site, and a new rule in a later pack, starts in observe mode for the observe period (section 16). In observe mode a rule that would `reject`, `quarantine`, or `kill_child` does nothing and counts. The count goes to one daily `open` case. The operator promotes a rule or a site in the site part of the pack. Framing rejects and caps are not subject to observe mode.
+
+### 6.10 Not chosen
+
+An in-process module for each server. It avoids the second TLS handshake and the bypass question. It was not chosen because it is a codebase per server, none in Go; it runs a new parser on attacker bytes inside the web server; it must match that web server's exact build after every upgrade; and a mismatch stops the web server from starting.
+
+## 7. Actions
+
+The operator chooses the action per rule at configuration time. The defaults below are what runs when they do not choose.
+
+| Action | Meaning | Default for |
+|---|---|---|
+| `alert_only` | Case on the board and in Telegram. Nothing changes on the host. | Fraud, misconfiguration, a success after failed logins |
+| `reject` | The front door refuses that request. The service stays up. | A signed injection or probe pattern, after observe mode |
+| `block_ip` | Firewall drop of that source on the web port only, for one hour. Not available for a source that arrived through a trusted hop. | Off unless the operator arms it for that site. See section 8. |
+| `reject_auth` | Further authentication attempts from that source, or for that account, are refused. The rest of the port stays open. | Web-client and Web Forms login abuse |
+| `quarantine` | The new file is moved aside and cannot be executed. | A new script under the site |
+| `kill_child` | The unexpected child process is killed. The service stays up. This limits what the child does next. It does not undo what the child already did. | A shell or database client started by a site unit, off the baseline, when a new file or a forbidden connection from the same unit falls in the attribution window |
+| `block_destination` | An egress deny for that site's units, installed when the pack is applied, before any request. Linux: an nftables rule matched on the unit's cgroup. Windows: an outbound firewall rule for the pool identity, or for the service SID of a Windows service. A service rule matches only while the service's SID type is unrestricted or restricted; a service without one is a `needs_help` case, and its connections are open alerts, not contained. | Cloud metadata addresses and the loopback admin ports the pack names |
+| `hold_service` | The web unit stays stopped until a release is true. | Off unless the operator arms it |
+| `lock_extension` | Not in this build. Kept for a later phone build: authentication for that extension is refused from sources that have not succeeded for it. Known sources and the trusted network keep working. | Not used |
+| `upgrade_package` | Install the one named package at the fixed version, then wait. | Only when `vendor_patch` is armed and the snapshot names the package |
+
+`lock_outbound` is not an action in this build.
+
+`sshd`, the service manager, the agent, and the front door are never stopped by a web rule.
+
+`hold_service` stops the smallest unit that owns the worker: the systemd unit, the IIS application pool, or the Windows service the site map names. If the owner cannot be mapped, the case is `needs_help` and nothing is stopped.
+
+A held unit starts again when the first armed release becomes true after the hold began. A release that was already true before the hold does not count.
+
+| Release | Condition |
+|---|---|
+| `code_fixed` | A file the operator named matches a hash the operator published in the site part of a signed pack. |
+| `permissions_applied` | The agent applied the pack's profile to the unit after the hold began, and a check confirms the unit's account cannot start a shell and can write only in the unit's directories. Linux: a systemd drop-in for that unit. Windows: not in the first build. |
+| `vendor_patch` | The snapshot names a fixed version, and the installed version now equals it. See section 11 for who approves the install. |
+
+Choosing `vendor_patch` pre-authorizes that one install for a Linux site package, including the service restart that package performs by itself. A reboot is never pre-authorized. A phone-system or webmail package is not in this build.
+
+Adding a frame-denial header, adding strict transport security, adding `X-Content-Type-Options: nosniff` to a response that has none, stripping a reflected cross-origin header, cutting the `Server` header to its product name and removing `X-Powered-By`, `X-AspNet-Version` and `X-AspNetMvc-Version`, or adding a same-origin `Content-Security-Policy` to a response that has none is a front-door change armed in the pack (`frame-deny`, `hsts`, `nosniff`, `cors-strip`, `banner-prod`, `csp`). `error-generic` replaces a web server's detailed error page (IIS "Detailed Error Information", the ASP.NET "Server Error in ... Application" page) with a page of the front door's own that carries the same status and nothing else: behind the front door every request is local to IIS, so the pages it keeps for local requests would reach every client. `csp-strict` adds the same policy without inline script; the inline scripts a site needs are allowed by the hashes the pack lists in `csp-script-hashes`. With hashes in `csp-style-hashes`, it drops inline style too: only the style blocks and `style` attributes whose hashes are listed apply (`'unsafe-hashes'` lets a listed hash match an attribute). With none, inline style stays allowed. The front door never hashes what the web server sends: a hash of an injected style would allow it. An edge fix does not loosen a frame denial the pack's `frame-deny` change added. It is not chosen per case, and the model cannot turn it on.
+
+## 8. Authentication abuse
+
+The counter lives in the front door. The agent hears about it when a threshold is crossed. Passwords are not written to the ring, the case, or Telegram. The count is of the site's own login responses. It is not read from a product ban list.
+
+Numbers are the defaults from section 16.
+
+| Pattern | Default |
+|---|---|
+| One source, 10 failed web logins in 5 minutes | `reject_auth` for that source for 1 hour |
+| 5 or more sources failing the same account, 20 failures accumulated in 24 hours | `alert_only`. An account lock is not in this build |
+| A login for that account succeeds after those failures | `alert_only` |
+| 20 or more sources each staying under the per-source count, against 10 or more accounts, in 1 hour | `alert_only` |
+
+A known source for an account is one that succeeded for that account in the last 30 days, or any address on the trusted network.
+
+A trusted network configured by the operator is never removed from the web port and is exempt from the per-source caps in section 9.
+
+An IPv6 source is counted by its /64.
+
+ASPX logins usually return the login page with a failure message, not HTTP 401. The pack for that site names the login request and the failure marker. The same thresholds apply.
+
+A password-reset request uses those same counters. A token whose header names no signature algorithm is a signed pattern and is rejected.
+
+The front door records a keyed hash of the session cookie, not the cookie (section 6.8). The same hash seen from a second source inside the operator's window is `alert_only`. A session hash that existed before a successful login and is unchanged after it is `alert_only`. A successful login from a source that has never succeeded for that account is `alert_only`. None of these lock the account on their own.
+
+Many people can share one source address. `reject_auth` on that address applies to all of them. This build does not lock the account.
+
+A path the operator marks as account creation or payment uses the same counters. A login the operator marks as having a second step is `alert_only` when the first step succeeds and the second step does not arrive inside the operator's window. The agent does not add a second factor of its own.
+
+## 9. Injection and server-side requests
+
+A signed pattern is `reject` before the page runs, for a body up to the hold limit. Section 6.6 says what happens above it. The language does not change this.
+
+A request that matches nothing still becomes a case if, for that site's units, the operating system then sees any of these:
+
+- A site unit starts a shell or a database client that is not on the baseline.
+- A new file appears under the site, or a dump file appears outside the database directories.
+- The database audit log named below has a statement the database role must not run.
+- Linux only: a site unit opens a path the pack names as sensitive. The agent sets an auditd watch on those paths. Windows has no such rule in the first build.
+
+The default is `quarantine` for the file and `kill_child` for the unexpected process. Both happen after the event. Prevention is the shell profile and the egress deny, which are installed in advance when armed. `hold_service` runs only when armed. The page is fixed by `code_fixed`. The agent does not rewrite the query.
+
+The database engines are PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, and Oracle. A signed pattern in the request is rejected before the page runs, on every engine. A database client started by a site unit and not on the baseline is the shell rule. When an engine already writes an audit log on this host, the pack names that log and the statements the database role must not run. A matching new line opens one case. The statement text stays on the host and is not sent to Telegram or the model. The agent does not turn the audit log on and does not install the engine. If the log is missing, one `needs_help` case says the host is blind to statements, and that rule does not pretend to run. A database on another machine, whose audit log is not on this host, is a case only when the byte threshold trips. A database package that belongs to the website follows the Linux site rule in section 11.
+
+A directory the operator marks as user storage is exempt from the new-script rule unless the web server would execute a file there.
+
+A connection from a site unit to cloud metadata, or to a loopback admin port the pack names, is refused by the `block_destination` rule that is already installed. The attempt opens a case. Any other destination not on that unit's allowlist is `alert_only`. Each new destination is reported once per unit. For the observe period the agent only collects destinations and proposes an allowlist. With an empty allowlist, the agent reports the connection and does not stop the service.
+
+Section 18 is the one coverage table.
+
+Bulk extraction is covered by volume and by paths the operator marks, not by reading the response.
+
+The front door counts bytes sent and successful requests per source and per path. It does not copy the response into the agent. One case opens when a source exceeds the byte threshold or the request threshold the operator set for that site. The default action is `alert_only`. The operator can select `reject` for further requests from that source to that path. The service stays up. Other sources keep using it.
+
+A path the operator marks as requiring a session is `reject` when the request has no session as section 6.8 defines it. This is how an unprotected export, backup, or dump endpoint is stopped. A path that is not marked, and that stays under the byte threshold, is not seen. One record returned to a signed-in user is not a case.
+
+The thresholds are per site, because a file download is a legitimate large response. The case carries the source, the path, the byte count, and the request count. The response body stays on the host.
+
+A browser request whose `Origin` or `Referer` is another site is `alert_only` on a state-changing method. Requests with no `Origin` are not failed for that reason. The operator can arm `reject` for a foreign `Origin`.
+
+An operator may bind a path template to the recorded account or the captured value of the session. A request whose id does not match is `reject`. With no binding, one user reading another user's record is not seen. An operator may mark a path as an admin path and name the accounts allowed on it. A request from a session for another account is `reject`. With no mark, a normal user calling an admin path is not seen. An operator may name fields that must not appear on a path. A request that contains one is `reject`. With no list, extra fields are not seen. An operator may cap a named path at one in-flight state-changing request per session. A second overlapping request is `reject` when that cap is armed. Price, coupon, and other business values are covered only when the operator adds a path rule for them. The agent has no other way to know them.
+
+On each response the front door checks headers and the handshake, once per change rather than once per request:
+
+| Condition | Default |
+|---|---|
+| `Location` points at a host outside the site and outside the redirect allowlist | `alert_only`. `reject` when armed |
+| `Access-Control-Allow-Origin` is `*` together with credentials, or it reflects an origin that is not on the allowlist | `alert_only`. Strip or `reject` when armed |
+| No frame-denial header and no frame policy in the content-security policy | `alert_only`. The front door adds a frame denial when armed |
+| No strict transport security header on an HTTPS site | `alert_only`. The front door adds one when armed |
+| The handshake negotiates below TLS 1.2 | Refused, unless the pack arms `tls.old` as `alert_only`: then the handshake is served and reported. A site with clients that need an older handshake arms it so. The minimum follows the pack in force, also across a reload |
+
+For a response whose content type is HTML or text, the front door scans through the same fixed window and does not store the body. A script host that is not on the site's script allowlist is `alert_only`. Each new host is reported once. An empty allowlist does not block. A match of a signed error-disclosure pattern is `alert_only`. An error response (status 400 or above, text, at most 64 KiB, gzip or deflate decoded) is held before it is sent and looked at for a web server's detailed error page; one is `alert_only` as `response.error-detail`, reported once per kind (`iis`, `aspnet`). A larger error response is relayed as it comes. Strip and reject of these responses run only when armed.
+
+The front door caps concurrent connections, the rate of new connections, and concurrent HTTP/2 streams per source. Upgraded WebSocket connections are counted under their own cap. A source over the cap is rejected. The site also has a total connection limit (section 16), counted over every source that is not a trusted network or a trusted hop: at the limit a new connection is answered 503 with `Retry-After` (on HTTP/2, on its first stream) and closed, under the rule `cap.total-connections`, as one case for the site and not one per source. At most 64 such answers are in progress at a time; past that the connection is closed with no answer. A connection that does not finish its headers within the operator's timeout is closed. Traffic that fills the network link before it reaches this process is not contained here. A cache this process does not run is not seen.
+
+## 10. Phone fraud
+
+Not in this build. No ticket reads call records.
+
+The feed is the call record file. On 3CX that is the CDR directory named in the earlier phone scope, and it exists only when an administrator has enabled CDR output to file. Verbose SIP logs are not read.
+
+A call record is written when the call ends. Every rule here fires after the call. That later build detects fraud. It does not interrupt a call.
+
+A case is opened for an extension that completed an outbound call to a destination prefix outside the allowlist the operator configured, whose records show more overlapping outbound calls than the operator allowed, or that completed a burst of short outbound calls outside the hours the operator set.
+
+The case carries the extension, the destination prefix, the count, and the time. The full record stays on the host. The action is `alert_only`. There is no other action for fraud in the first build. The operator locks the extension in the PBX.
+
+## 11. Versions and patches
+
+The snapshot is a list of typed lines: product, installed version older than fixed version, package name, and installer kind. It is in the rule part of the signed pack. The agent does not invent a fixed version.
+
+Installer kinds are a fixed list inside the agent: `apt` and `dnf`. Each is one argument template. The pack supplies only the package name and the version. Before installing, the agent runs the installer's simulation. If the simulation would change any package other than the named one, the case is `needs_help` and nothing is installed. The named package may be the language runtime or a database engine that belongs to the website.
+
+| Product | Version source | Install |
+|---|---|---|
+| Linux site | The package that owns the vulnerable component | One package, the fixed version, `apt` or `dnf` kind. Pre-authorized when `vendor_patch` is armed. |
+| ASP.NET site | File hashes, and the .NET Framework version when the snapshot names a KB | Application files wait for `code_fixed`. A Framework KB is a case. Windows is not rebooted by the agent. |
+
+Windows lines come from the Microsoft Security Response Center's monthly documents. On the workstation, `packsnap windows` reads each host's inventory (the build of Windows and its revision, the installation type, the .NET Framework versions, the installed updates) and writes one `msu` line for each update a document names for a product the host runs and the host does not have. A host has an update when it is installed, when an installed update replaces it (the documents name what each update replaces), or, for an update of Windows itself, when the host's build is at the build the update brings. A hotpatch and a servicing stack update get no line. The line's fixed version is the build the update brings. The agent still downloads nothing: the operator puts the package in the updates directory.
+
+A product with no fixed version in the snapshot stays a case. Containment is whatever action is armed. Nothing is installed.
+
+**Auto mode (per-site).** The pack's site part may list site names in the `auto-sites` allowlist. Each name must be a key of the unit map. A site in `auto-sites` is in auto mode: package installs, code fixes, and approve-tier posture plans are applied without waiting for the operator's tap. A host-level action (a package install) runs automatically only when every site whose units it touches is in auto mode; when the package's restart unit cannot be attributed to a site, all sites in the pack must be in auto mode. After an auto install (and its restart, when the pack names one) the agent sends the site's health probe; a failure rolls back to the previous version. Every auto-applied action carries an Undo button. The notifier does not send reminders for auto-applied cases.
+
+### 11.1 Code fixes (operator decisions 2026-12-06, revised after review)
+
+A code mistake that a case points at (the page a signed pattern matched, the script under a held service, a file a posture finding names) may be fixed by a model-drafted patch. The model call is made by the notifier process, not by the root agent, which still makes no outbound call. One file is sent, with secret values masked (keys, passwords, tokens, connection strings replaced by placeholders and restored locally), plus the typed case fields, to the configured Ollama model. Source code of that one file therefore leaves the host; nothing else does.
+
+A file whose hash differs from the agent's first-start baseline or the last approved deploy is not sent and not patched: an attacker may have written it, and its content could steer the fix. That file is a quarantine candidate instead.
+
+The reply is accepted only as a unified diff that touches that one file. The agent enforces: the changed-line cap the pack sets; the per-language static deny-list (no added network call, process execution, eval, new include or require, new file write, or obfuscated literal); the language's own syntax check; the site's health probe and a replay of recorded benign requests.
+
+Application:
+- By default a validated diff is sent to Telegram with Apply and Discard buttons and applied only on the operator's tap.
+- A small closed set of typed fix templates may be armed in the pack to apply automatically: parameterizing a string-built SQL query, escaping output with the framework's own encoder, adding a path-canonicalization check before a file open, and turning off a debug flag. A template fix is recognized structurally, not by the model's description.
+- When the site is in auto mode, any validated diff is applied automatically (not only armed templates). The same checks, rollback window, and Undo button apply. Auto mode lifts the template requirement only: a diff for a language with no syntax check, a diff over the changed-line cap (`codefix-max-lines`, 40 lines when the pack sets none), or a site with no health probe waits for the operator's tap in every mode.
+- Every fix is written as the site file's owner, never as root, keeps the original, carries an Undo button, and is watched for the rollback window. A failed check or a rise in errors restores the original byte-identical and opens one `needs_help` case. An applied fix satisfies `code_fixed` for that file.
+
+## 12. Scheduled checks
+
+These raise `alert_only` unless a permission profile is armed:
+
+- `web.config`, `.env`, or `.git` can be fetched through the site.
+- A trace or diagnostic page is enabled.
+- The service account can execute a shell.
+- A certificate used by the in-scope listener is expired.
+- A private key or a credential file appears under the site. The case names the path. The secret value is not sent to Telegram or the model.
+- A file the site can serve contains a private-key header. The case names the path. The file contents are not sent.
+- The certificate name does not match the site, or a public listener uses a certificate with no issuer the operator trusts. The agent does not replace the certificate.
+
+On first start the agent records hashes of the script and page files under each in-scope site. A later change to one of those files, outside an approved deploy, is `alert_only`. It is quarantined only when that action is armed. This is the control for a skimmer written into a file the site already served. An approved deploy is a set of hashes in the site part of the pack, or a change made by an updater the operator named there, such as the package manager or the application's own updater.
+
+The shell and connection rules require an exec feed: auditd on Linux, Sysmon on Windows. If that feed is missing, one `needs_help` case says the host is blind to shells, and those rules do not pretend to run. The agent does not install the feed by itself.
+
+These raise one `needs_help` case each, and the rules that depend on them do not pretend to run:
+
+- The redirect rule, the IIS site binding, or the HTTP.sys SSL certificate binding no longer matches the agent's record. The host may be unfiltered.
+- The front door cannot read the site's certificate key.
+- The pack in force has expired.
+- A database audit log named by the pack is missing. Statement rules do not pretend to run. The agent does not turn the log on.
+
+A new scheduled task, a new systemd unit, a new cron file, a new SSH authorized-key line, or a new IIS module is `alert_only`. The agent does not delete it. Removing an authorized key or a task waits for an operator button.
+
+## 13. Telegram
+
+One message when a case needs the operator: a `needs_help` case, a case that offers a button, and the first case from a source inside the digest window. Hits whose action already ran (contained rejects) from the same source inside the digest window (10 minutes by default) are told in one digest message per source: counts per rule category, first and last time, requests refused. Notices that existed before the notifier first connects are told as one backlog summary; each `needs_help` case still gets its own message. Sends are paced (one per 3 seconds per chat by default) and Telegram's `retry_after` is honoured. An undelivered notice stays queued on the host until the notifier acknowledges it; `needs_help` and approval notices are never dropped. A text longer than Telegram takes in one message (4,096 characters) is cut to that length, with a last line that says so; the case id and the fields come first and are kept. A network failure, a 429 and a 5xx are tried again. A message Telegram refuses for good (HTTP 400 or 403) does not hold up the messages behind it: the notifier logs it with its case id, sends a short fixed-text notice in its place that names the case and the host, and acknowledges it once Telegram took that short notice. When Telegram refuses the short notice as well, the chat takes nothing from this bot: nothing is acknowledged, the queue waits, and the heartbeat report says `chat_refused` (section 13.1). When Telegram answers the bot token with HTTP 401, nothing is acknowledged and the report says `token_rejected`. Plain text. No Markdown and no link previews. Fields: host, rule, service unit, status, and the action already chosen. Bodies, log lines, and passwords are not included.
+
+Each decision button carries a one-time id of at most 64 bytes. The center maps that id to the case and to the exact pending action. The tap counts only when the Telegram user id is on the allowlist. At most 4,096 buttons wait for a tap; when a new notice needs a button beyond that, the oldest waiting button is forgotten, a tap on it is ignored, and the reminder of its case (section 13.1) issues a new one. A tap is not lost between Telegram and the agent: the notifier keeps a verified tap until the agent answers `tapped`, sends it again when the connection comes back (for up to 10 minutes; the agent applies a tap id once), and the case keeps its reminders until that answer. A tap that arrives while the agent is not connected is not applied and not spent: the operator's client shows a fixed "not applied, tap again" text and the same button still counts. Typed messages are ignored. The button acknowledges a case, removes a `reject_auth`, approves an install, approves a restart, undoes an install, accepts or retires a signing key, removes a named persistence item, or puts a `bypassed` host back behind the front door. It cannot name a new command.
+
+What leaves the building. Telegram receives the fields above. Ollama receives the typed fields in section 5. Both include host names and source addresses. Nothing else leaves. The operator can turn the model off in the center. A case is then summarized by a fixed template.
+
+### 13.1 Fleet watcher, escalation, and the Telegram channel
+
+Each host's notifier sends a heartbeat every minute to the fleet watcher, outbound over mutual TLS: host, binary version and hash, pack sequence, exec-feed and audit-rule status, database-audit status, bypass state, open case counts by state, the agent's own integrity check, and what Telegram says of the host's bot (`token_rejected` after HTTP 401, `chat_refused` when the host's chat refuses its messages). The watcher alerts through its own bot when either starts and when it ends, because such a host cannot alert by itself. The watcher holds no signing key and no host secret. It marks a host `silent` after three missed heartbeats and alerts through its own bot; it shows the fleet roster. Nothing in the heartbeat is an instruction to the host.
+
+A `needs_help` or approval case that has had no operator tap is notified again after 15 minutes and then every hour, and after the escalation delay is also sent to the escalation chat the notifier names. Auto-applied cases (auto mode) are not reminded: they carry only Undo and Acknowledge buttons, neither of which is an approval. A notifier that receives HTTP 409 from `getUpdates` (another poller holds its bot) raises one local `needs_help` case and tells the watcher, so stolen polling does not silently stop approvals.
+
+## 14. Model
+
+Endpoint: `https://ollama.com/v1/chat/completions`.
+Credential: `OLLAMA_API_KEY` in the notifier's environment file on each host.
+Model id: `deepseek-v4.1-flash:1017-cloud`. A successor is a configuration change in the notifier's environment. The agent binary does not contain the model id.
+
+The call is made only for a summary of an already classified case, or when an operator asks for a summary. Thinking text returned with the reply is discarded.
+
+## 15. Case states
+
+| State | Meaning |
+|---|---|
+| `watching` | One signal. Waiting for a second where the rule requires it. |
+| `open` | An alert was raised and nothing changed on the host. Waiting for an operator to acknowledge. Every `alert_only` case, and every case whose stronger action is not armed, is here. |
+| `containing` | An action is in flight. |
+| `contained` | The action succeeded. |
+| `held` | The web unit is stopped and a release is still open. |
+| `needs_help` | The owner could not be mapped, the command failed, a feed or an attachment is missing, or a new signing key is waiting. |
+| `patching` | A fixed version is known and the install or the restart is waiting. |
+| `resolved` | The action finished, or an operator acknowledged, and any required restart was approved or was not required. |
+
+| From | To | When |
+|---|---|---|
+| `watching` | `open` or `containing` | The second signal arrives. Without it the case closes silently after the attribution window. An off-baseline shell is never `watching`. It is `open` from the first signal |
+| `open` | `resolved` | An operator acknowledges |
+| `containing` | `contained` | The action succeeded |
+| `containing` | `held` | The action was `hold_service` |
+| `containing` | `needs_help` | The command failed |
+| `contained` | `resolved` | A timed action ran out, or an operator acknowledges |
+| `held` | `resolved` | A release became true and the unit started |
+| `patching` | `resolved` | The version matches and no restart is pending |
+| `needs_help` | any | An operator acts |
+| `needs_help` | `resolved` | The agent observes that the reported condition cleared (the exec feed is back, the pack entry is usable, the audit log is readable, the front door is in the request path again). The step is recorded in the case history |
+
+`needs_help` stays until an operator acts or the agent observes that its condition cleared. A patch that still needs an approval stays in `patching` until it arrives. Nothing in those two states runs itself because time passed. Timed actions such as `reject_auth` end on their own clock, as their rule says.
+
+Retention. The case book is bounded (limits in section 16). A finished case leaves the book and the cases file once its last step and its last hit are the retention time old. Finished means `resolved`, or the `contained` record of a request the front door refused (`reject`): that action left nothing in force on the host. A case that waits for someone or something (`open`, `containing`, `held`, `needs_help`, `patching`, and a `contained` case whose action is still in force or still watched) never leaves on a clock. The id of a case that left is not handed out again; the cases file records the highest id handed out, and ids with no saved case are not replayed at start. A keyed condition whose case left opens a new case if it is seen again.
+
+Case limit. When the book holds the hit limit of cases, the oldest `resolved` cases leave early (not the case of a keyed condition, which leaves only by age). If that makes no room, a hit that has no case yet is not filed: it is counted, the count is shown by `agent status`, and one `needs_help` case (`case_limit_reached`) says so. The front door has already refused what its rules refuse, a `block_ip` the pack arms still runs, and a hit for a case that exists is still added to it. The `needs_help` case ends by itself when the book is back under seven eighths of the limit. Cases that do not come from front-door hits (the exec feed, the checks, the agent's own conditions) have room reserved above the hit limit.
+
+Writes. The cases file is written when a case changed. A change of counters alone (a hit count, a queue position, the dropped-hit count) is written at most every 30 seconds and when the agent stops; after a crash the same hits are read again and raise the same counts. A pass with no change writes nothing.
+
+A host has its own state, separate from cases: `ok`, `silent` (the agent stopped checking in), or `bypassed` (section 6.4). After a second front-door failure, `bypassed` ends only by an operator button.
+
+## 16. Resource limits
+
+The agent and the front door are separate services, each with a fixed memory cap and a fixed CPU cap. The front-door buffers do not grow. A crash of the agent restarts the agent and does not restart the front door, the web site, or the PBX. A crash of the front door follows section 6.4. On startup the agent resumes from the last ring slot it acknowledged.
+
+Defaults. They are a starting point, not measurements. Each is a field in the site part of the pack.
+
+| Setting | Default |
+|---|---|
+| Rolling window | 4 KiB. A pattern is at most 1 KiB |
+| Capped bytes stored per request | 2 KiB |
+| Ring slots per site | 1024, until ticket 0 measures a real request rate |
+| Reserved queue | 256 hits |
+| Body hold limit | 1 MiB per request, 64 MiB in total. When the total is full, bodies are streamed, not refused |
+| Attribution window | 10 seconds before the OS event |
+| Duplicate-hit window | 60 seconds. It sets how often the operator is told again of a case that keeps taking hits, not how many cases open |
+| Case retention | 7 days after the last step or the last hit of a finished case (section 15) |
+| Case limit | 8192 cases for front-door hits, and room for 2048 more that hits cannot take. Fixed in the agent, not a pack field |
+| Cases file writes | At once when a case changed; at most every 30 seconds when only counters changed |
+| Concurrent connections per source | 100 |
+| Concurrent connections in total (`connections-total`) | 4096, trusted networks and trusted hops not counted. Set it under what the descriptor limit and the memory cap of the service allow: a connection takes two descriptors while a request is in progress |
+| New connections per source | 50 per second |
+| HTTP/2 streams per connection | 100 |
+| WebSocket connections per source | 200 |
+| Header timeout | 10 seconds |
+| Observe period | 7 days |
+| Known-source memory | 30 days |
+| Bypass time | 5 seconds to remove the redirect after a failure. The same time of steady running before it returns |
+| Front-door memory and CPU | 512 MiB, 50% of one core. The pack can raise it. Enforced by the unit on Linux (`MemoryMax`, no swap, `CPUQuota`) and by a job object the front door puts itself in on Windows; past the memory cap the front door is ended and restarted, and section 6.4 covers the gap |
+| Supervisor memory and CPU (Linux) | 128 MiB, 25% of one core, `nft` and `ip` included. No cap on Windows |
+| Agent memory and CPU | 256 MiB, 25% of one core |
+| Added latency at the front door | 2 ms at the 99th percentile. This is a gate on the fixture server. It is not a claim about a live site |
+
+## 17. Repository layout and verification
+
+One Git repository. Front door, agent, attach helper, fleet watcher, `packsign`, and `packsnap` are all Go. Tests run with `go test ./...` on recorded fixtures without live sites, `OLLAMA_API_KEY`, a bot token, or a signing key. Phone systems, call records, webmail, and Remote Desktop Web Access are out of scope for this release.
+
+Core subsystems verified by fixture tests:
+
+1. Case machine with the transition table, catalog, signed pack with sequence number and expiry, and `packsign`. An unsigned pack is refused and the previous pack stays in force.
+2. Front-door core: parser and re-writer, normalizer, matcher, hold buffer, ring, login counter, session table, caps, response-header checks, and observe mode. Fixtures include a login failure page, an ASPX failure page, ambiguous framing, an encoded pattern, a foreign Origin, and a WebSocket upgrade.
+3. Call-record rules stay in section 10 for a future release.
+4. Center (folded into the agent binary, section 5): cases, pack storage. Tests prove it cannot produce a pack the agent accepts. Its check-in endpoint is reused by the fleet watcher (section 13.1).
+5. Telegram button ids on recorded updates.
+6. Ollama summary client on a recorded response. Action text in that response is discarded.
+7. Attachment. Linux: the redirect rule, the client source address, and bypass, tested in a network namespace. Windows: IIS binding move and non-IIS listen-line move, tested on recorded fixtures.
+8. Scheduled checks on fixture files: script hashes, a secret-file path, a missing exec feed, an attachment drift, and a new persistence location. The agent does not install auditd or Sysmon.
+9. Egress rules and permission profiles. Tests compare the generated rule text and drop-in with fixtures.
+10. Database audit readers on fixture lines for PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, and Oracle. A missing audit file opens one `needs_help` case. The agent does not enable audit and does not install an engine.
+
+Every parser of outside bytes has a fuzz target: the HTTP re-writer, the normalizer, the matcher, the ring reader in the agent, the pack reader, and the database audit reader. CI runs `go vet`, `GOOS=windows go vet`, `go test -race ./...` on Linux, `go test ./...` on Windows, multi-distro container deploy tests, `govulncheck`, and reproducible builds.
+
+## 18. Category coverage
+
+A category is covered only by a rule written in this document. A row that depends on an operator binding covers that category only after the operator adds the binding. The pack does not invent one. "Signed pattern" means a match on the raw or the normalized request, after observe mode.
+
+| Category | In this build |
+|---|---|
+| SQL injection | Signed pattern across the whole body, for PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, and Oracle. Or a database client off the baseline, a new file, or a forbidden statement in an audit log that engine already writes on this host. A database on another machine, with no audit log here, is a case only when the byte threshold trips. A missing audit log is `needs_help` |
+| NoSQL injection | Signed pattern, a shell, or a new file |
+| Command injection | Signed pattern, or a site unit starts a shell that is not on the baseline. The shell is killed after it starts, not before, unless the shell profile is applied. The case stays `open` until acknowledged |
+| WebSocket frames | Not inspected. Not a case until a file, a process, or a connection says so |
+| Server-side template injection | Signed pattern, or a shell or a new file |
+| XML external entities | Signed pattern, or a refused connection. A read of a pack-named sensitive path, on Linux only |
+| LDAP, XPath, and header injection | Signed pattern. A path, query value, or header value that decodes to a carriage return or a line feed is rejected |
+| Cross-site scripting, stored and reflected, on the way in | Signed pattern. A script that runs only in the visitor's browser is not a case |
+| Server Side Includes | Signed include or exec directive, or a shell or a new file. An include that only returns a file is not a case |
+| Credential stuffing, brute force, account creation, and card testing | Section 8, on paths the operator marks. A correct password from a source that has already succeeded for that account is not a case |
+| Session hijacking | The same session hash from a second source is `alert_only`. It does not lock the account |
+| Session fixation | A session hash that is unchanged across a successful login is `alert_only` |
+| Password reset and a token with no signature algorithm | Reset uses the section 8 counters. A token header that names no signature algorithm is rejected. The agent does not hold the application's signing secret and does not judge other token flaws |
+| Missing second factor | `alert_only` when the operator has named the second step and it does not arrive. The agent does not add a factor |
+| Phishing and adversary-in-the-middle | A successful login from a source that has never succeeded for that account is `alert_only`. A handshake below TLS 1.2 is section 9. The phishing site is not this host |
+| IDOR | `reject` when a path template is bound to the account or the captured value recorded at login. With no binding, that request is not a case |
+| Privilege escalation | `reject` when an admin path names the accounts allowed on it. Roles are not known. With no mark, that request is not a case |
+| Path traversal and local file inclusion | Signed pattern, or a write outside the site directories. A read of a pack-named sensitive path, on Linux only |
+| Remote file inclusion | Signed pattern, a new file, or a forbidden outbound connection |
+| Forced browsing and default admin paths | Signed path pattern, or the scheduled check finds the file servable |
+| Cross-site request forgery | A foreign `Origin` or `Referer` on a state-changing method is `alert_only`, and `reject` when armed. A request with no `Origin` is left alone |
+| Server-side request forgery | Cloud metadata and the named loopback admin ports are refused by a rule installed in advance. Any other destination off the allowlist is `alert_only`, once per destination. A destination already on the allowlist, including the application's own database, is not a case |
+| Clickjacking | No frame-denial header and no frame policy is `alert_only`. The front door adds a frame denial when armed |
+| Open redirect | A `Location` outside the site and outside the redirect allowlist is `alert_only`, and `reject` when armed |
+| CORS misconfiguration | `Access-Control-Allow-Origin: *` with credentials, or a reflected origin off the allowlist, is `alert_only`. Strip or `reject` when armed |
+| Insecure deserialization | Signed pattern, or a shell or a new file. An encrypted view state is not inspected |
+| Malicious upload and a web shell | Signed pattern, or a new script under the site outside a directory marked as user storage |
+| Mass assignment | `reject` when the operator names a field that must not appear. With no list, extra fields are not a case |
+| Business logic and race conditions | An operator path rule, including an armed cap of one in-flight state-changing request per session on a named path. Price and coupon values are not understood |
+| HTTP request smuggling | The front door is the only parser and writes a new request to the web server. Two content lengths, a content length with a transfer encoding, or a transfer encoding other than `chunked`, is rejected |
+| Cache poisoning | Ambiguous framing is rejected. A cache this process does not run is not a case |
+| Slowloris, HTTP/2 floods, and connection floods | The front door caps connections, new-connection rate, and HTTP/2 streams, and closes a connection that does not finish its headers. These caps stay in force when the agent process is down. They do not run while the host is `bypassed` |
+| Volumetric flood of the network link | Not contained. The packets never reach this process |
+| Scraping and excessive data exposure | The site's byte threshold, a path marked as requiring a session, or the connection cap |
+| Known vulnerable component | Section 11. No fixed version in the snapshot means a case and no install |
+| Magecart and a changed local script | The first-start hash of script and page files. A change outside an approved deploy is `alert_only`, and quarantine only when armed |
+| Third-party script host | An HTML response that names a script host off the site's script allowlist is `alert_only`. The body is not stored |
+| Security misconfiguration | Section 12, including a servable secret file, a certificate name mismatch, a shell-capable service account, and a new scheduled task, unit, cron file, authorized-key line, or IIS module |
+| Weak TLS and missing HSTS | Section 9. Certificate expiry and name mismatch are section 12. The agent does not replace the certificate |
+| Persistence after the request | Section 12. The case is `alert_only`. Deletion waits for an operator button |
+| Missing shell feed | One `needs_help` case. Shell rules do not pretend to run. The agent does not install auditd or Sysmon |
+| Phone toll fraud | Not in this build. Section 10 is kept for a later build |
+| Any web server on the site's public port | Attached as section 6.2. On Linux the rule does not name the program. On Windows, HTTP.sys uses the binding move. Another Windows server is attached through the listen address the pack names. A Windows server with no restorable listen address is one `needs_help` case |
+| Phone systems, webmail, and Remote Desktop Web Access | Not in this build |
+| Front door stopped | Fail open by default: the site serves unfiltered, the host is `bypassed`, and one `needs_help` case opens. The filter returns after the front door has stayed up for the bypass time. After a second failure it returns only by an operator button |
+| DNS and subdomain takeover | Not this host |
+| Secrets that exist only in a remote repository, or only in code that is not served | Not this host |
+| A request with no signed pattern and no header, session, volume, file, or process signal | Not a case |
+
+## 19. Done
+
+The first build is done when the fixtures prove all of the following:
+
+- Ten failures from one source refuse further logins from that source. Another account is not refused. A known source for the same account keeps working.
+- An ASPX login failure is counted from the failure marker, not from status 401.
+- A signed injection pattern in a body under the hold limit is rejected and the web server receives nothing.
+- A forbidden statement in a recorded PostgreSQL audit line, and one in a recorded SQL Server audit line, each open one case. A missing audit file opens one `needs_help` case. The statement text is not in the case fields sent to Telegram.
+- The same pattern, percent-encoded twice, is rejected. In observe mode it is counted and forwarded.
+- A server-side include that starts a shell is caught by the shell rule. An include that only returns a file, with no shell and no new file, does not open a case.
+- Applying the pack produces the egress deny for cloud metadata before any request is sent. A connection to a destination on the allowlist does not open a case. A new destination opens one case, not one per connection.
+- A source that exceeds the site's response-byte threshold opens one case and does not stop the service. A request to a path marked as requiring a session, with a cookie the front door never saw issued, is rejected.
+- A request that matches nothing, followed by a new file from a unit of that site, quarantines the file and attaches every ring entry in the attribution window as candidates.
+- The same event after the ring has been overwritten still opens the case, with an empty candidate list.
+- A child process on the product baseline does not open a case. A shell off the baseline, with no second signal, opens a case that is still `open` after the attribution window and is not killed.
+- With the hold full, a body is streamed and served. A signed pattern in that body aborts the connection to the web server.
+- A site package older than the snapshot opens a patch case. With `vendor_patch` armed, one package is installed. An installer simulation that names a second package is `needs_help` and installs nothing.
+- A log line that says "approve" does not change the case. A recorded Telegram button for that case does.
+- A model reply that names `hold_service` is discarded.
+- Killing the agent process leaves the front door filtering: ordinary requests are served and a source over the connection cap is still rejected.
+- Killing the front door, with fail open, leaves the fixture web server reachable within the bypass time, marks the host `bypassed`, and opens one `needs_help` case. With fail closed, the port stays closed.
+- The redirect returns only after the front door has stayed up for the bypass time. A second failure inside that window leaves the host `bypassed` until a recorded operator button.
+- The fixture web server sees the client's address, not loopback.
+- A forwarding header that names a different address does not change the source. The TCP peer is the source.
+- A signed pattern placed after the first kilobyte of the body is rejected. A body over the site maximum is rejected.
+- A request with two content lengths, or with a content length and a transfer encoding, is rejected. A `Host` that is not this site is rejected. The bytes the web server receives are never the bytes the client sent.
+- The same session hash from a second source is `alert_only` and does not lock the account. A session hash unchanged across login is `alert_only`. A login that sets no cookie keeps a carried cookie as the session only when the web server itself set that value earlier (the front door keeps hashes of the session cookie values it saw set); a value only the client ever sent is never made a session.
+- A token header that names no signature algorithm is rejected.
+- A foreign `Origin` on a state-changing method is `alert_only`.
+- With a binding to the recorded account, a mismatched id is rejected. With no binding, that request is not a case.
+- An unsigned pack is refused and the previous pack stays in force. A signed pack with a lower sequence number is refused. An expired pack keeps enforcing and opens one `needs_help` case.
+- A hold is not released by a release that was already true before the hold. It is released when the named file's hash matches after the hold.
+- An `alert_only` case is `open` until the acknowledge button, then `resolved`.
+- A script hash that changes outside an approved deploy is `alert_only`.
+- A missing exec feed opens one `needs_help` case and does not claim that a shell rule ran.
+- A new cron file is `alert_only` and is not deleted.
+- Every fuzz target runs for 60 seconds in the gate with no crash.

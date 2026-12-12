@@ -1,0 +1,10 @@
+# The front door of one host: one wea-frontdoor@PORT.service per public web
+# port, and wea-attach.service (the redirect and its supervisor).
+# Stopping or restarting this target stops or restarts all of them.
+[Unit]
+Description=web_agent front door (all web ports and the attachment supervisor)
+Documentation=file:/usr/local/share/doc/wea-frontdoor/README.md
+After=network.target
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+# host=iis-02
+# windows
+os-build	17763
+os-ubr	9625
+os-type	Server Core
+os-arch	AMD64
+net4-release	461814
+net35	1
+kb	KB5137290

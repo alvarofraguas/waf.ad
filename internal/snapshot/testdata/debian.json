@@ -1,0 +1,93 @@
+{
+  "apache2": {
+    "CVE-2007-0086": {
+      "description": "Fixture entry: an old report the tracker keeps open and marks unimportant.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "open", "repositories": {"bookworm": "2.4.62-1~deb12u2"}, "urgency": "unimportant"}
+      }
+    }
+  },
+  "mariadb": {
+    "CVE-2023-22084": {
+      "description": "Fixture entry.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "1:10.11.6-0+deb12u1"}, "fixed_version": "1:10.11.6-0+deb12u1", "urgency": "not yet assigned"},
+        "trixie": {"status": "resolved", "repositories": {"trixie": "1:11.8.2-1"}, "fixed_version": "1:10.11.6-1", "urgency": "not yet assigned"}
+      }
+    },
+    "CVE-2099-0002": {
+      "description": "Made up for the tests: KEV-listed, no fix published.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "open", "repositories": {"bookworm": "1:10.11.6-0+deb12u1"}, "urgency": "not yet assigned"}
+      }
+    }
+  },
+  "nginx": {
+    "CVE-2009-4487": {
+      "description": "Fixture entry: open, unimportant, no fixed version.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "open", "repositories": {"bookworm": "1.22.1-9"}, "urgency": "unimportant"}
+      }
+    },
+    "CVE-2023-44487": {
+      "description": "Fixture entry: HTTP/2 rapid reset.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "1.22.1-9"}, "fixed_version": "1.22.1-9+deb12u1", "urgency": "not yet assigned"},
+        "trixie": {"status": "resolved", "repositories": {"trixie": "1.26.3-3"}, "fixed_version": "1.24.0-2", "urgency": "not yet assigned"}
+      }
+    },
+    "CVE-2099-0003": {
+      "description": "Made up for the tests: a later fix for the same package.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "1.22.1-9"}, "fixed_version": "1.22.1-9+deb12u2", "urgency": "not yet assigned"}
+      }
+    },
+    "CVE-2099-0004": {
+      "description": "Made up for the tests: the release is not affected.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "1.22.1-9"}, "fixed_version": "0", "urgency": "unimportant"}
+      }
+    }
+  },
+  "openssl": {
+    "CVE-2099-0005": {
+      "description": "Made up for the tests: fixed in a version older than the installed one.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "3.0.15-1~deb12u1"}, "fixed_version": "3.0.11-1~deb12u2", "urgency": "not yet assigned"}
+      }
+    }
+  },
+  "php8.2": {
+    "CVE-2024-2756": {
+      "description": "Fixture entry.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "8.2.7-1~deb12u1"}, "fixed_version": "8.2.18-1~deb12u1", "urgency": "not yet assigned"}
+      }
+    },
+    "CVE-2024-4577": {
+      "description": "Fixture entry: the release is not affected.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "8.2.7-1~deb12u1"}, "fixed_version": "0", "urgency": "unimportant"}
+      }
+    }
+  },
+  "zlib": {
+    "CVE-2099-0006": {
+      "description": "Made up for the tests: a package no host has.",
+      "scope": "remote",
+      "releases": {
+        "bookworm": {"status": "resolved", "repositories": {"bookworm": "1:1.2.13.dfsg-1"}, "fixed_version": "1:1.2.13.dfsg-2", "urgency": "not yet assigned"}
+      }
+    }
+  }
+}

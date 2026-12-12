@@ -1,0 +1,5 @@
+SELECT id, total FROM orders WHERE customer = 4;
+INSERT INTO cart(id, qty) VALUES (9, 2);
+ATTACH DATABASE '/var/tmp/copy.bin' AS c;
+
+SELECT name FROM products WHERE id = 7;

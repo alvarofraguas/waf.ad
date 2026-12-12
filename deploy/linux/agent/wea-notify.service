@@ -1,0 +1,72 @@
+# The notifier (SPEC.md sections 4, 13 and 14): "agent notify", the same
+# binary as its own unprivileged account.
+#
+# It is the only process that talks to Telegram and Ollama. It long-polls
+# getUpdates: there is no webhook and no listener. It talks to the root agent
+# only over /var/lib/wea-agent/notify.sock (root:wea-notify, 0660), with a
+# fixed typed protocol: notices come in, and only button taps it verified
+# against the allowlist go back.
+#
+# Its whole configuration is the environment file, mode 0640 root:wea-notify:
+#   WEA_TELEGRAM_BOT_TOKEN, WEA_TELEGRAM_CHAT_ID, WEA_TELEGRAM_ALLOW_USER_IDS,
+#   WEA_OLLAMA_ENDPOINT, WEA_OLLAMA_MODEL, OLLAMA_API_KEY
+# With no bot token it logs each notice to the journal and sends nothing.
+[Unit]
+Description=web_agent notifier (Telegram and model summaries)
+Documentation=file:/usr/local/share/doc/wea-agent/README.md
+After=network-online.target wea-agent.service
+Wants=network-online.target wea-agent.service
+
+[Service]
+Type=simple
+User=wea-notify
+Group=wea-notify
+EnvironmentFile=/etc/wea-agent/notify.env
+# The fleet watcher's client certificate and key (SPEC 13.1), written by the
+# notifier at enrollment; nothing else is writable.
+StateDirectory=wea-notify
+StateDirectoryMode=0700
+Environment=WEA_NOTIFY_STATE_DIR=/var/lib/wea-notify
+ExecStart=/usr/local/bin/wea-agent notify -socket /var/lib/wea-agent/notify.sock
+Restart=always
+RestartSec=5
+
+# No capability, no new privilege, a read-only file system. The only thing
+# it can write to is the agent's socket.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# The rest of the fences systemd has for a process that only reads its
+# environment file and talks over sockets (S-53): only the machine's own
+# call table and the allowlist systemd keeps for ordinary services; no
+# writable and executable memory (a Go program needs none); no namespace, no
+# real-time scheduling; no kernel log, clock or host name change; other
+# processes hidden in /proc.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Telegram, the model endpoint and the watcher are not link-local or
+# multicast addresses; a cloud metadata service (169.254.169.254) is.
+IPAddressDeny=link-local multicast
+MemoryMax=128M
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
