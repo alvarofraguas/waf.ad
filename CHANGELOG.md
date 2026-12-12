@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.0-beta.1 (2026-12-12)
+
+First public beta release of WAF.ad (GNU AGPLv3).
+
 ### Added
 
 - **Per-site fix mode** (`auto-sites` allowlist key in the signed pack).

@@ -10,10 +10,11 @@
 # signed afterwards, like the programs.
 #
 # Windows Installer compares only the first three version fields, so a tag
-# maps to MAJOR.MINOR.BUILD with BUILD = PATCH*1000 + RC for vM.m.p-rc.RC and
-# PATCH*1000 + 999 for the release: v1.0.0-rc.14 is 1.0.14, v1.0.0 is
-# 1.0.999, v1.0.1-rc.1 is 1.0.1001. Each upgrades the one before it. Only
-# -rc.N pre-releases (N 1..998) are accepted.
+# maps to MAJOR.MINOR.BUILD with BUILD = PATCH*1000 + N for vM.m.p-beta.N
+# (N 1..499), PATCH*1000 + 500 + N for vM.m.p-rc.N (N 1..498), and
+# PATCH*1000 + 999 for the release: v1.0.0-beta.1 is 1.0.1, v1.0.0-rc.1 is
+# 1.0.501, v1.0.0 is 1.0.999, v1.0.1-beta.1 is 1.0.1001. Each upgrades the
+# one before it. Only -beta.N and -rc.N pre-releases are accepted.
 set -euo pipefail
 
 die() { echo "package-windows.sh: $*" >&2; exit 1; }
@@ -32,18 +33,26 @@ done
 [[ -n $version && -n $dist ]] || die "usage: package-windows.sh --version TAG --dist DIR [--out DIR]"
 command -v wixl >/dev/null || die "wixl is needed (brew install msitools, or apt install wixl)"
 
-if [[ $version =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-rc\.([0-9]+))?$ ]]; then
-	major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]} rc=${BASH_REMATCH[5]:-}
+if [[ $version =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-(beta|rc)\.([0-9]+))?$ ]]; then
+	major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+	pre_kind=${BASH_REMATCH[5]:-} pre_num=${BASH_REMATCH[6]:-}
 else
-	die "version $version is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N"
+	die "version $version is not vMAJOR.MINOR.PATCH, vMAJOR.MINOR.PATCH-beta.N, or vMAJOR.MINOR.PATCH-rc.N"
 fi
 ((major <= 255 && minor <= 255 && patch <= 64)) || die "version $version is out of the .msi version range"
-if [[ -n $rc ]]; then
-	((rc >= 1 && rc <= 998)) || die "rc.$rc is out of range (1..998)"
-	build=$((patch * 1000 + rc))
-else
+case "$pre_kind" in
+beta)
+	((pre_num >= 1 && pre_num <= 499)) || die "beta.$pre_num is out of range (1..499)"
+	build=$((patch * 1000 + pre_num))
+	;;
+rc)
+	((pre_num >= 1 && pre_num <= 498)) || die "rc.$pre_num is out of range (1..498)"
+	build=$((patch * 1000 + 500 + pre_num))
+	;;
+"")
 	build=$((patch * 1000 + 999))
-fi
+	;;
+esac
 msi_version="$major.$minor.$build"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
