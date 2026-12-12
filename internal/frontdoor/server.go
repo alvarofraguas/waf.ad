@@ -1203,8 +1203,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			noAlg = true
 		}
 	}
-	for _, c := range cookies(req.Values("Cookie")) {
-		if tokenNoAlg(string(c.Value)) {
+	for _, v := range cookieValues(req.Values("Cookie")) {
+		if tokenNoAlg(v) {
 			noAlg = true
 		}
 	}

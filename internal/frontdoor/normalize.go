@@ -640,6 +640,55 @@ func cookies(values []string) []Field {
 	return out
 }
 
+// cookieUnquoted returns the value of a quoted cookie with its backslash
+// escapes read: "\ooo" is the byte with that octal number and "\c" is c.
+// Some cookie parsers read a quoted value this way, so the application may
+// be handed bytes that are not in the header as sent. ok is false when the
+// value is not quoted or has no escape.
+func cookieUnquoted(v string) (out string, ok bool) {
+	if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' || strings.IndexByte(v, '\\') < 0 {
+		return "", false
+	}
+	v = v[1 : len(v)-1]
+	b := make([]byte, 0, len(v))
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c != '\\' || i+1 >= len(v) {
+			b = append(b, c)
+			continue
+		}
+		if i+3 < len(v) && v[i+1] >= '0' && v[i+1] <= '3' && isOctal(v[i+2]) && isOctal(v[i+3]) {
+			b = append(b, (v[i+1]-'0')<<6|(v[i+2]-'0')<<3|(v[i+3]-'0'))
+			i += 3
+			continue
+		}
+		b = append(b, v[i+1])
+		i++
+	}
+	return string(b), true
+}
+
+func isOctal(c byte) bool { return c >= '0' && c <= '7' }
+
+// cookieValues returns the value of each cookie as the header carries it
+// and, for a quoted value with escapes, also as cookieUnquoted reads it.
+func cookieValues(values []string) []string {
+	var out []string
+	for _, v := range values {
+		for _, pair := range strings.Split(v, ";") {
+			name, value, _ := strings.Cut(strings.TrimSpace(pair), "=")
+			if name == "" || len(out) >= 2*maxFields {
+				continue
+			}
+			out = append(out, strings.Trim(value, `"`))
+			if u, ok := cookieUnquoted(value); ok {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
+}
+
 // foldCommentMax is the longest inline comment, delimiters included, that the
 // folder collapses. A longer one, or one that never closes, is kept as
 // written. The bound is also the most the folder ever carries between two
@@ -653,7 +702,9 @@ func foldSpace(c byte) bool {
 // folder folds the normalized copy for matching: ASCII letters go to lower
 // case, a run of whitespace becomes one space, and an inline SQL-style
 // comment "/*...*/" of at most foldCommentMax bytes becomes one space, which
-// joins the whitespace run around it. "+" is not handled here: it is already
+// joins the whitespace run around it. A "/" followed by more "/" or by "./"
+// becomes one "/", as a file system reads a path: "/a//b" and "/a/./b" are
+// "/a/b". "+" is not handled here: it is already
 // a space where the percent-decoding ahead of the folder treats the data as
 // a form or a query.
 //
@@ -666,6 +717,7 @@ func foldSpace(c byte) bool {
 // bounded number of times and never writes more bytes than it consumed.
 type folder struct {
 	space bool // the last byte written was the space of a collapsed run
+	slash bool // the last byte written was a "/"
 }
 
 // fold appends the folding of src to dst and returns the bytes consumed. When
@@ -683,8 +735,19 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 				dst = append(dst, ' ')
 				f.space = true
 			}
+			f.slash = false
 			i++
 			continue
+		}
+		if c == '.' && f.slash {
+			// "/./" names the same file as "/".
+			if i+1 >= len(src) && !final {
+				return dst, i
+			}
+			if i+1 < len(src) && src[i+1] == '/' {
+				i += 2
+				continue
+			}
 		}
 		if c == '/' {
 			if i+1 >= len(src) && !final {
@@ -696,7 +759,7 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 				}
 				if i+2 < len(src) && src[i+2] == '!' {
 					dst = append(dst, c)
-					f.space = false
+					f.space, f.slash = false, true
 					i++
 					continue
 				}
@@ -716,6 +779,7 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 						dst = append(dst, ' ')
 						f.space = true
 					}
+					f.slash = false
 					i = end
 					continue
 				}
@@ -725,12 +789,16 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 				if len(src)-i < foldCommentMax && !final {
 					return dst, i
 				}
+			} else if f.slash {
+				// "//" names the same file as "/".
+				i++
+				continue
 			}
 		} else if c >= 'A' && c <= 'Z' {
 			c += 'a' - 'A'
 		}
 		dst = append(dst, c)
-		f.space = false
+		f.space, f.slash = false, c == '/'
 		i++
 	}
 	return dst, i
