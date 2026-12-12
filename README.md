@@ -200,7 +200,7 @@ Full behavioral specification: [`SPEC.md`](SPEC.md) · Security policy: [`SECURI
 | **Debian** | 12 (Bookworm) | `amd64`, `arm64` | Any web server on public port (`systemd >= 240`, `nftables` tproxy, `iproute2`, `auditd`) |
 | **Ubuntu** | 22.04 LTS, 24.04 LTS | `amd64`, `arm64` | Same as Debian |
 | **RHEL / AlmaLinux / Rocky Linux** | 9 | `amd64`, `arm64` | Same as Debian |
-| **Windows Server** | 2019, 2022 (build 17763+) | `amd64` | IIS / HTTP.sys (English UI for `netsh` HTTPS parsing) and Apache/nginx/Tomcat (`-Other`); optional Sysmon |
+| **Windows Server** | 2019, 2022, 2025 (build 17763+) | `amd64` | IIS / HTTP.sys (English UI for `netsh` HTTPS parsing) and Apache/nginx/Tomcat (`-Other`); optional Sysmon |
 
 ---
 
