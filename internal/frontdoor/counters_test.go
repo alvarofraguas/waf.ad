@@ -131,3 +131,43 @@ func TestSecondStepNeedsSuccess(t *testing.T) {
 	}
 	want(t, s.do(srcB, post("/login/code", form, []byte("code=000000"))), 429)
 }
+
+// A refused source stays refused however the path of the login is spelled:
+// the counters and reject_auth read the path as the web server resolves it.
+func TestRefusedSourceWithAnySpellingOfThePath(t *testing.T) {
+	s := newSite(t, nil)
+	s.web.route("/login", fixture(t, "responses/login-failure.http"))
+	for i := 0; i < 10; i++ {
+		want(t, s.do(srcA, loginRequest(t, "alice", "")), 200)
+	}
+	form := "application/x-www-form-urlencoded"
+	body := []byte("username=alice&password=x")
+	before := len(s.web.got())
+	for _, p := range []string{
+		"/login", "/./login", "//login", "/x/../login", "/login/", "/login/.", "/LOGIN",
+		"/login%20", "/login.", "/login;x=1", "/%6cogin", "/%252e/login", "/login?x=1",
+	} {
+		if r := s.do(srcA, post(p, form, body)); r.Status != 429 {
+			t.Errorf("%s: status %d, want 429", p, r.Status)
+		}
+	}
+	if len(s.web.got()) != before {
+		t.Fatal("a refused login reached the web server")
+	}
+
+	// A script path, with the extra path a server hands the script.
+	a := newSite(t, nil)
+	a.web.route("/Members/Login.aspx", fixture(t, "responses/aspx-failure.http"))
+	req := fixture(t, "requests/login-aspx.http", "{user}", "dave")
+	for i := 0; i < 10; i++ {
+		want(t, a.do(srcA, req), 200)
+	}
+	for _, p := range []string{
+		"/Members/Login.aspx/x", "/Members/Login.aspx/x/y", "/Members/Login.aspx%20", "/Members/Login.aspx%20/x",
+		"/Members/./Login.aspx", "/Members//Login.aspx", "/members/login.ASPX/x",
+	} {
+		if r := a.do(srcA, bytes.Replace(req, []byte("/Members/Login.aspx"), []byte(p), 1)); r.Status != 429 {
+			t.Errorf("%s: status %d, want 429", p, r.Status)
+		}
+	}
+}

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Added
+
+- **37 patterns in the rule pack** (614 in all). `sqli`: a delay call after
+  `,`, `|`, `-`, `*` or `=`, `benchmark(`, `ascii(substr`, `ord(mid(`, and a
+  string closed into `'||(` or `'||if(`. `traversal`: `/proc/thread-self/`,
+  `/dev/fd/`, and a parameter value that starts with `/etc/`, `/proc/`,
+  `/var/lib/`, `/var/log/`, `/var/www/` or `/root/`.
+
+### Changed
+
+- **Folding reads a path the way a file system does.** In the folded copy a
+  `/` followed by more `/` or by `./` is one `/`, so a pattern such as
+  `/etc/passwd` also matches `/etc//passwd` and `/etc/./passwd`, in a path,
+  a query, a header or a body. The bytes as sent are still matched exactly.
+- **Quoted cookie values.** A quoted cookie value with backslash escapes is
+  also judged as a parser that reads those escapes hands it to the
+  application, by the unsigned-token check and by header patterns.
+
 ## 1.0.0-beta.1 (2026-12-12)
 
 First public beta release of WAF.ad (GNU AGPLv3).

@@ -2,6 +2,7 @@ package frontdoor
 
 import (
 	"bytes"
+	"strings"
 
 	"web-edge-agent/internal/pack"
 )
@@ -321,6 +322,17 @@ func (m *Matcher) MatchHead(req *Request) []Hit {
 				}
 				set.find(&l, "header", []byte(h.Value), false)
 				set.findNormalized(&l, "header", decodeTwice([]byte(h.Value), false))
+				if headerKey(h.Name) != "cookie" {
+					continue
+				}
+				// A quoted cookie value, as a parser that reads its
+				// escapes hands it to the application.
+				for _, pair := range strings.Split(h.Value, ";") {
+					_, value, _ := strings.Cut(strings.TrimSpace(pair), "=")
+					if u, ok := cookieUnquoted(value); ok {
+						set.findNormalized(&l, "header", decodeTwice([]byte(u), false))
+					}
+				}
 			}
 		}
 	}
