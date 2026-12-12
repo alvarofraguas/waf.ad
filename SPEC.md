@@ -466,7 +466,7 @@ Defaults. They are a starting point, not measurements. Each is a field in the si
 |---|---|
 | Rolling window | 4 KiB. A pattern is at most 1 KiB |
 | Capped bytes stored per request | 2 KiB |
-| Ring slots per site | 1024, until ticket 0 measures a real request rate |
+| Ring slots per site | 4096: the 10-second attribution window at about 400 requests a second |
 | Reserved queue | 256 hits |
 | Body hold limit | 1 MiB per request, 64 MiB in total. When the total is full, bodies are streamed, not refused |
 | Attribution window | 10 seconds before the OS event |

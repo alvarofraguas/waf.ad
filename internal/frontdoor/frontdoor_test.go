@@ -925,7 +925,7 @@ func TestConfigFromPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Window != 4<<10 || cfg.CappedBytes != 2<<10 || cfg.RingSlots != 1024 || cfg.QueueSlots != 256 ||
+	if cfg.Window != 4<<10 || cfg.CappedBytes != 2<<10 || cfg.RingSlots != 4096 || cfg.QueueSlots != 256 ||
 		cfg.HoldLimit != 1<<20 || cfg.HoldTotal != 64<<20 || cfg.DuplicateWindow != time.Minute ||
 		cfg.ConnsPerSource != 100 || cfg.NewConnsPerSec != 50 || cfg.H2Streams != 100 || cfg.WSPerSource != 200 ||
 		cfg.HeaderTimeout != 10*time.Second || cfg.ObservePeriod != 7*24*time.Hour || cfg.KnownSourceFor != 30*24*time.Hour ||

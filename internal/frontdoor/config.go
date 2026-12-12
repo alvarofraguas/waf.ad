@@ -344,7 +344,7 @@ var thresholdDefaults = map[string]uint64{
 	"max-body-bytes":                32 << 20,
 	"window-bytes":                  4 << 10,
 	"capped-bytes":                  2 << 10,
-	"ring-slots":                    1024,
+	"ring-slots":                    4096,
 	"queue-slots":                   256,
 	"hold-limit-bytes":              1 << 20,
 	"hold-total-bytes":              64 << 20,
