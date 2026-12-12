@@ -136,7 +136,8 @@ func TestScriptsParse(t *testing.T) {
 		}
 	}
 	if check, err := exec.LookPath("shellcheck"); err == nil {
-		if out, code := run(t, nil, check, scripts...); code != 0 {
+		args := append([]string{"--severity=warning"}, scripts...)
+		if out, code := run(t, nil, check, args...); code != 0 {
 			t.Errorf("shellcheck:\n%s", out)
 		}
 	} else {

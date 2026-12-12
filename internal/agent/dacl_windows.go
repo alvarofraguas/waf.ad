@@ -65,13 +65,39 @@ func finalPath(h windows.Handle) (string, error) {
 	}
 }
 
+var (
+	modadvapi32 = windows.NewLazySystemDLL("advapi32.dll")
+	procSDToStr = modadvapi32.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+)
+
+// daclSDDL serializes only the discretionary access list of sd ("D:...").
+// (*windows.SECURITY_DESCRIPTOR).String() asks Windows for all sections (0xff),
+// which includes O:... and G:... on Windows Server 2025 even for a DACL-only
+// query.
+func daclSDDL(sd *windows.SECURITY_DESCRIPTOR) (string, error) {
+	var sddl *uint16
+	r1, _, e1 := procSDToStr.Call(
+		uintptr(unsafe.Pointer(sd)),
+		1, // SDDL_REVISION_1
+		uintptr(windows.DACL_SECURITY_INFORMATION),
+		uintptr(unsafe.Pointer(&sddl)),
+		0,
+	)
+	runtime.KeepAlive(sd)
+	if r1 == 0 {
+		return "", e1
+	}
+	defer windows.LocalFree(windows.Handle(unsafe.Pointer(sddl)))
+	return windows.UTF16PtrToString(sddl), nil
+}
+
 // DACL reads the access list on the handle.
 func (d *aclDir) DACL() (string, error) {
 	sd, err := windows.GetSecurityInfo(d.h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return "", err
 	}
-	return sd.String(), nil
+	return daclSDDL(sd)
 }
 
 // SetDACL writes the access list on the handle. sddl holds the explicit
