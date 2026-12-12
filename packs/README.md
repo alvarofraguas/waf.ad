@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 577 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 614 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -22,6 +22,7 @@ Folding is the last step of normalization and changes only the copy that is matc
 - ASCII letters go to lower case.
 - A run of whitespace (space, tab, carriage return, line feed, vertical tab, form feed, and `+` where it was decoded as a space) becomes one space.
 - An inline comment `/*...*/` of at most 64 bytes becomes one space, which joins the whitespace around it. A comment that starts `/*!` is kept, because MySQL runs the text inside it.
+- A `/` followed by more `/` or by `./` becomes one `/`, as a file system reads a path: `/a//b` and `/a/./b` are `/a/b`. A `..` segment is not resolved.
 
 The bytes of a pattern are folded the same way when it is compiled for the folded copy. The bytes as sent are still matched exactly as signed.
 
@@ -62,6 +63,16 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.or-sleep` | query, body | `or sleep(` |
 | `sqli.paren-sleep` | query, body | `(sleep(` |
 | `sqli.select-sleep` | query, body | `select sleep(` |
+| `sqli.comma-sleep` | query, body | `,sleep(` |
+| `sqli.pipe-sleep` | query, body | `\|sleep(` |
+| `sqli.minus-sleep` | query, body | `-sleep(` |
+| `sqli.star-sleep` | query, body | `*sleep(` |
+| `sqli.equals-sleep` | query, body | `=sleep(` |
+| `sqli.benchmark` | query, body | `benchmark(` |
+| `sqli.ascii-substr` | query, body | `ascii(substr` |
+| `sqli.ord-mid` | query, body | `ord(mid(` |
+| `sqli.quote-concat-paren` | query, body | `'\|\|(` |
+| `sqli.quote-concat-if` | query, body | `'\|\|if(` |
 | `sqli.dbms-pipe` | query, body | `dbms_pipe.receive_message` |
 | `sqli.utl-inaddr` | query, body | `utl_inaddr.` |
 | `sqli.xp-cmdshell` | query, body | `xp_cmdshell` |
@@ -92,6 +103,14 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.etc-passwd` | path, query, body | `/etc/passwd` |
 | `traversal.etc-shadow` | path, query, body | `/etc/shadow` |
 | `traversal.proc-self` | path, query, body | `/proc/self/` |
+| `traversal.proc-thread-self` | path, query, body | `/proc/thread-self/` |
+| `traversal.dev-fd` | query, body | `/dev/fd/` |
+| `traversal.value-etc` | query, body | `=/etc/` |
+| `traversal.value-proc` | query, body | `=/proc/` |
+| `traversal.value-var-lib` | query, body | `=/var/lib/` |
+| `traversal.value-var-log` | query, body | `=/var/log/` |
+| `traversal.value-var-www` | query, body | `=/var/www/` |
+| `traversal.value-root` | query, body | `=/root/` |
 | `traversal.win-ini` | path, query, body | `win.ini` |
 | `traversal.boot-ini` | path, query | `boot.ini` |
 | `traversal.web-inf` | path, query | `WEB-INF/` |

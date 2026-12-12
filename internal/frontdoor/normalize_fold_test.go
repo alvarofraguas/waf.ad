@@ -33,6 +33,17 @@ func TestFoldBytes(t *testing.T) {
 		{"slash alone", "A/B /", "a/b /"},
 		{"close without open", "A*/B", "a*/b"},
 		{"plus is not whitespace here", "a+b", "a+b"},
+		{"doubled slash", "/A//B", "/a/b"},
+		{"slash run", "/a////b", "/a/b"},
+		{"dot segment", "/a/./b", "/a/b"},
+		{"dot segments and slashes", "/a/.//./b", "/a/b"},
+		{"leading dot segment kept", "./a", "./a"},
+		{"dot file kept", "/a/.b", "/a/.b"},
+		{"parent segment kept", "/a/../b", "/a/../b"},
+		{"dot at the end kept", "/a/.", "/a/."},
+		{"scheme", "HTTP://a", "http:/a"},
+		{"slash then comment", "a//**/b", "a/ b"},
+		{"space ends the run", "/ /", "/ /"},
 	} {
 		if got := string(foldBytes(nil, []byte(c.in))); got != c.want {
 			t.Errorf("%s: fold(%q) = %q, want %q", c.name, c.in, got, c.want)
@@ -46,6 +57,7 @@ func TestFoldPattern(t *testing.T) {
 		{"union/**/select", "union select"},
 		{" onerror=", " onerror="},
 		{"WEB-INF/", "web-inf/"},
+		{"file://", "file:/"},
 		// Nothing but whitespace or a comment: not compiled for the folded
 		// pass, where it would be one space and match everywhere.
 		{"/**/", ""},
@@ -85,6 +97,9 @@ func TestFoldedMatching(t *testing.T) {
 		{ID: "capitals-path", Where: "path", Match: []byte("/Fixture.Dir/")},
 		{ID: "capitals-header", Where: "header", Header: "X-Fixture", Match: []byte("Fixture Agent")},
 		{ID: "method", Where: "method", Match: []byte("fixture")},
+		{ID: "file-path", Where: "body", Match: []byte("/fixture/dir/file")},
+		{ID: "file-path-query", Where: "query", Match: []byte("/fixture/dir/file")},
+		{ID: "scheme", Where: "body", Match: []byte("fixture://")},
 	}
 	m := NewMatcher(patterns)
 
@@ -107,6 +122,14 @@ func TestFoldedMatching(t *testing.T) {
 		{"pattern with capitals, as signed", "x Fixture-TOKEN y", "capitals", true, true},
 		{"empty comment as sent", "a/**/b", "empty-comment", true, true},
 		{"empty comment is not any space", "a b  c\n", "empty-comment", false, false},
+		{"path as signed", "p=/fixture/dir/file", "file-path", true, true},
+		{"path with a dot segment", "p=/fixture/./dir/file", "file-path", true, false},
+		{"path with doubled slashes", "p=/fixture//dir///file", "file-path", true, false},
+		{"path with both, encoded", "p=%2Ffixture%2F.%2F%2Fdir%2F.%2Ffile", "file-path", true, false},
+		{"path in JSON", `{"p":"\/fixture\/.\/dir\/\/file"}`, "file-path", true, false},
+		{"another directory", "p=/fixture/x/dir/file", "file-path", false, false},
+		{"scheme as signed", "u=fixture://host", "scheme", true, true},
+		{"scheme with one slash", "u=FIXTURE:/host", "scheme", true, false},
 	} {
 		for _, window := range []int{1 << 16, 1, 3, 7} {
 			h, ok := bodyHits(m, []byte(c.body), window)[c.id]
@@ -137,6 +160,15 @@ func TestFoldedMatching(t *testing.T) {
 	for _, id := range []string{"two-words-query", "capitals-path", "capitals-header"} {
 		if h, ok := got[id]; !ok || !h.Normalized {
 			t.Errorf("head: %s: hit %v, %+v", id, ok, h)
+		}
+	}
+	for _, q := range []string{"f=/fixture/./dir/file", "f=/fixture//dir/file", "f=%2ffixture%2f.%2fdir%2f%2ffile", "a=1&f=/FIXTURE/././dir//./file"} {
+		hit := false
+		for _, h := range m.MatchHead(&Request{Method: "GET", Host: "www.fixture.example", Path: "/", RawQuery: q, HasQuery: true}) {
+			hit = hit || h.ID == "file-path-query" && h.Normalized
+		}
+		if !hit {
+			t.Errorf("head: query %q: no hit for file-path-query", q)
 		}
 	}
 	// The method and the host are matched as sent only.

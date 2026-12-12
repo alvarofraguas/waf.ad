@@ -501,6 +501,9 @@ func TestTokenWithNoAlgorithm(t *testing.T) {
 	want(t, s.do(srcA, get("/api/me", "Authorization: Bearer "+unsigned)), 403)
 	want(t, s.do(srcA, get("/api/me", "Authorization: Bearer "+mixed)), 403)
 	want(t, s.do(srcA, get("/api/me", "Cookie: token="+absent)), 403)
+	// A quoted cookie whose escapes a parser reads back into the token.
+	want(t, s.do(srcA, get("/api/me", `Cookie: token="`+strings.ReplaceAll(absent, ".", `\056`)+`"`)), 403)
+	want(t, s.do(srcA, get("/api/me", `Cookie: a=b; token="`+strings.ReplaceAll(unsigned, ".", `\.`)+`"; c=d`)), 403)
 	want(t, s.do(srcA, get("/api/me?access="+unsigned)), 403)
 	want(t, s.do(srcA, post("/api/me", "application/json", []byte(`{"token":"`+unsigned+`"}`))), 403)
 	if len(s.web.got()) != 0 {
@@ -508,6 +511,7 @@ func TestTokenWithNoAlgorithm(t *testing.T) {
 	}
 	want(t, s.do(srcA, get("/api/me", "Authorization: Bearer "+signed)), 200)
 	want(t, s.do(srcA, get("/api/me", "Authorization: Basic Zml4dHVyZTpmaXh0dXJl")), 200)
+	want(t, s.do(srcA, get("/api/me", `Cookie: token="`+strings.ReplaceAll(signed, ".", `\056`)+`"`)), 200)
 	if ev, _ := s.event(RuleTokenNoAlg); ev.Action != cases.Reject {
 		t.Fatalf("token.no-alg = %+v", ev)
 	}

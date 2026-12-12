@@ -14,7 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPLv3%20%2B%20Commercial-5b4bff?style=flat-square" alt="License: AGPLv3 + Commercial" /></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" /></a>
   <a href="#supported-platforms"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20Server-17123a?style=flat-square" alt="Platforms: Linux | Windows Server" /></a>
-  <a href="packs/README.md"><img src="https://img.shields.io/badge/built--in%20rules-577%20signatures-3d2fd6?style=flat-square" alt="577 built-in signatures" /></a>
+  <a href="packs/README.md"><img src="https://img.shields.io/badge/built--in%20rules-577%20signatures-3d2fd6?style=flat-square" alt="614 built-in signatures" /></a>
   <a href="#security-model--trust-boundary"><img src="https://img.shields.io/badge/policy-ed25519%20signed%20packs-6c5ff0?style=flat-square" alt="ed25519 signed packs" /></a>
   <a href="https://waf.ad"><img src="https://img.shields.io/badge/web-waf.ad-ff6b5a?style=flat-square" alt="waf.ad" /></a>
 </p>
@@ -94,7 +94,7 @@ WAF.ad enforces a **strict three-way privilege split** so the process parsing un
 
 ```mermaid
 flowchart TB
-    Client["Remote Client (HTTP/1.1 & HTTP/2)"] -->|"Public port (80 / 443 / ...)"| FD["frontdoor (unprivileged)<br/>Single parser · 577 rules · response hardening"]
+    Client["Remote Client (HTTP/1.1 & HTTP/2)"] -->|"Public port (80 / 443 / ...)"| FD["frontdoor (unprivileged)<br/>Single parser · 614 rules · response hardening"]
     FD -->|"Re-written loopback HTTP/1.1"| Web["Web Server (unchanged on Linux)<br/>nginx · Apache · IIS · Caddy · Tomcat · ..."]
     FD -.->|"Read-only shared-memory ring & hit queue"| Agent["agent run (root / LocalSystem)<br/>Case engine · containment · posture · patching · codefix<br/>No HTTP parsing · No tokens · No outbound internet"]
     Attach["attach supervise (independent)"] -.->|"1/s loopback health probe"| FD
@@ -116,7 +116,7 @@ For backwards compatibility with deployed fleets, the v1.x CLI binaries, systemd
 
 | Binary | Role |
 |---|---|
-| `cmd/frontdoor` | Unprivileged transparent reverse proxy (`wea-frontdoor` on Linux; `NT SERVICE\wea-frontdoor-PORT` on Windows). Single HTTP/1.1 & HTTP/2 parser that re-writes every request to loopback, enforces 577 signed signatures, path-shape rules, auth/session/response hardening, and connection/rate caps. Never waits on the agent. |
+| `cmd/frontdoor` | Unprivileged transparent reverse proxy (`wea-frontdoor` on Linux; `NT SERVICE\wea-frontdoor-PORT` on Windows). Single HTTP/1.1 & HTTP/2 parser that re-writes every request to loopback, enforces 614 signed signatures, path-shape rules, auth/session/response hardening, and connection/rate caps. Never waits on the agent. |
 | `cmd/attach` | Attaches and detaches the front door and runs the independent health-probing bypass supervisor (`attach`, `detach`, `print`, `record`, `record-other`, `rerecord-other`, `supervise`, `fail-mode`, `guard`, `site-units`). Invokes `ip`, `nft`, `appcmd.exe`, and `netsh.exe` directly with typed arguments — never through a shell. |
 | `cmd/agent` | Single binary with two runtime modes and operator subcommands: `agent run` (privileged host agent), `agent notify` (unprivileged Telegram/Ollama/watcher client), plus `addpack`, `status`, `egress`, `blocks`, `profiles`, `sysmon-config`, `backup`, `restore`, `inventory`, `integrity`, `upgrade`, and `-version`. |
 | `cmd/packsign` | Offline workstation ed25519 signing tool (`keygen`, `sign`, `cosign`, `verify`, `sign-release`, `verify-release`, `sign-manifest`, `verify-manifest`). Private keys are encrypted at rest (PBKDF2-SHA256 + AES-256-GCM) and never leave the workstation. |
@@ -135,7 +135,7 @@ For backwards compatibility with deployed fleets, the v1.x CLI binaries, systemd
   - *IIS / HTTP.sys*: Records site and SSL bindings (`record.json`), moves public bindings to loopback, and terminates TLS directly from the Windows certificate store via CNG (private keys are never exported). Detach restores bindings byte-for-byte.
   - *Apache httpd / nginx / Tomcat on Windows*: Uses `-Other` with pack-named `listen-line:<port>` records, hash verification, and `attach rerecord-other` for intentional config updates.
 - **Request smuggling defense & dual-pass matching:** Terminates client HTTP/1.1 & HTTP/2, rejects ambiguous framing (`Content-Length` / `Transfer-Encoding` conflicts, mismatched `Host`, decoded CR/LF), and synthesizes a clean HTTP/1.1 request to the backend. Scans both raw and normalized copies (double percent-decoding, form/multipart/JSON unescaping, pack-named base64 decoding, case/whitespace/comment folding preserving MySQL `/*!...*/`), with rolling-window streaming scans for oversized bodies.
-- **577 built-in detection signatures ([`packs/rules/core.json`](packs/rules/core.json)):** Covers **16 categories** (`sqli`, `traversal`, `ssi`, `ssti`, `cmdi`, `xxe`, `ssrf`, `xss`, `scanner`, `secretfile`, `nosql`, `ldap`, `xpath`, `rfi`, `deser`, `webshell`), including any-header (`*`) patterns for Log4j/JNDI lookups across every request header. Validated against benign and malicious corpora via `go test ./packs/` (see [`packs/README.md`](packs/README.md)).
+- **614 built-in detection signatures ([`packs/rules/core.json`](packs/rules/core.json)):** Covers **16 categories** (`sqli`, `traversal`, `ssi`, `ssti`, `cmdi`, `xxe`, `ssrf`, `xss`, `scanner`, `secretfile`, `nosql`, `ldap`, `xpath`, `rfi`, `deser`, `webshell`), including any-header (`*`) patterns for Log4j/JNDI lookups across every request header. Validated against benign and malicious corpora via `go test ./packs/` (see [`packs/README.md`](packs/README.md)).
 - **Structural path-shape rules:** Built-in front-door rules (`request.path-dots`, `request.path-cookieless`, `request.path-separator`, `request.path-long`, `request.path-quote`) catch structural exploit shapes (including IIS/ASP.NET path-normalization bugs) without needing CVE-specific regexes.
 - **Response hardening & edge controls:**
   - `banner-prod` (reduces `Server` to product name and strips `X-Powered-By`, `X-AspNet-Version`, `X-AspNetMvc-Version`), `nosniff`, clickjacking/HSTS enforcement, open-redirect and unsafe CORS reflection checks, TLS < 1.2 refusal, unexpected third-party script detection, and bulk-extraction thresholds.
@@ -200,7 +200,7 @@ Full behavioral specification: [`SPEC.md`](SPEC.md) · Security policy: [`SECURI
 | **Debian** | 12 (Bookworm) | `amd64`, `arm64` | Any web server on public port (`systemd >= 240`, `nftables` tproxy, `iproute2`, `auditd`) |
 | **Ubuntu** | 22.04 LTS, 24.04 LTS | `amd64`, `arm64` | Same as Debian |
 | **RHEL / AlmaLinux / Rocky Linux** | 9 | `amd64`, `arm64` | Same as Debian |
-| **Windows Server** | 2019, 2022 (build 17763+) | `amd64` | IIS / HTTP.sys (English UI for `netsh` HTTPS parsing) and Apache/nginx/Tomcat (`-Other`); optional Sysmon |
+| **Windows Server** | 2019, 2022, 2025 (build 17763+) | `amd64` | IIS / HTTP.sys (English UI for `netsh` HTTPS parsing) and Apache/nginx/Tomcat (`-Other`); optional Sysmon |
 
 ---
 
@@ -335,7 +335,7 @@ internal/
   summary/      Ollama summary client and strict output screening
   telegram/     plain-text notice composition and one-time callback button IDs
   watch/        fleet watcher roster, silence detection, and watcher Telegram alerts
-packs/          built-in detection rule pack (packs/rules/core.json, 577 signatures) and test corpora
+packs/          built-in detection rule pack (packs/rules/core.json, 614 signatures) and test corpora
 deploy/         systemd units, preflight, guided setup wizards (setup.sh/setup.ps1), install/upgrade/uninstall scripts
 packaging/      native Linux (.deb/.rpm, nfpm.yaml) and Windows (.msi, wea.wxs for wixl) package definitions
 scripts/        release.sh, package-linux.sh, package-windows.sh, publish-windows.sh
