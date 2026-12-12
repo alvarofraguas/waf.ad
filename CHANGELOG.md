@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- **Default `ring-slots` is 4096** (was 1024). A site's ring now holds the
+  10-second attribution window at about 400 requests a second before the
+  agent raises `ring_too_small`. A pack that sets `ring-slots` keeps its
+  value. The ring file of a front door grows from about 3 MB to about 12 MB.
+
 ## 1.0.0-beta.1 (2026-12-12)
 
 First public beta release of WAF.ad (GNU AGPLv3).
