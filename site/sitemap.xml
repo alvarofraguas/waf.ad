@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://waf.ad/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
+    <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
+  </url>
+  <url>
+    <loc>https://waf.ad/ca/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
+    <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
+  </url>
+  <url>
+    <loc>https://waf.ad/es/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
+    <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
+  </url>
+  <url>
+    <loc>https://waf.ad/fr/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
+    <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
+  </url>
+</urlset>

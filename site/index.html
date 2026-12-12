@@ -9,16 +9,104 @@
   <meta name="description" content="Protect Linux and Windows web servers with zero cloud proxy. WAF.ad stops web attacks, isolates compromises, patches vulnerable packages, and applies syntax-checked code fixes—with one-tap rollback in Telegram. GNU AGPLv3." />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/" />
+  <link rel="alternate" hreflang="en" href="https://waf.ad/" />
+  <link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
+  <link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
+  <link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
+  <link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://waf.ad/" />
   <meta property="og:title" content="WAF.ad — Autonomous WAF That Blocks, Contains &amp; Heals Your Web Servers" />
   <meta property="og:description" content="Protect Linux and Windows web servers with zero cloud proxy. Stops web attacks, isolates compromises, patches packages, and applies syntax-checked code fixes with one-tap rollback. GNU AGPLv3." />
-  <meta property="og:image" content="https://waf.ad/og-card.svg" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta property="og:site_name" content="WAF.ad" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="ca_AD" />
+  <meta property="og:locale:alternate" content="es_ES" />
+  <meta property="og:locale:alternate" content="fr_FR" />
+  <meta property="og:image" content="https://waf.ad/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:alt" content="WAF.ad — Autonomous WAF that blocks, contains, and heals your web servers. Zero cloud proxy, Linux &amp; Windows Server, 577 rules, GNU AGPLv3." />
+  <meta name="twitter:image" content="https://waf.ad/og-card.png" />
+  <meta name="twitter:image:alt" content="WAF.ad — Autonomous WAF that blocks, contains, and heals your web servers. Zero cloud proxy, Linux &amp; Windows Server, 577 rules, GNU AGPLv3." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="WAF.ad — Autonomous WAF That Blocks, Contains &amp; Heals Your Web Servers" />
   <meta name="twitter:description" content="Zero cloud proxy. Stops web attacks, isolates compromises, patches vulnerable packages, and applies syntax-checked code fixes with one-tap rollback. GNU AGPLv3." />
+
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://waf.ad/#organization",
+        "name": "WAF.ad",
+        "url": "https://waf.ad/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://waf.ad/favicon.svg"
+        },
+        "sameAs": [
+          "https://github.com/alvarofraguas/waf.ad"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://waf.ad/#website",
+        "name": "WAF.ad",
+        "url": "https://waf.ad/",
+        "inLanguage": "en",
+        "description": "Host-native autonomous Web Application Firewall (WAF), containment, posture scanner, and patching agent for Linux and Windows web servers. Zero cloud proxy, zero web-server modules, offline ed25519-signed policy packs, and one-tap rollback in Telegram.",
+        "publisher": {
+          "@id": "https://waf.ad/#organization"
+        }
+      },
+      {
+        "@type": [
+          "SoftwareApplication",
+          "SoftwareSourceCode"
+        ],
+        "@id": "https://waf.ad/#software",
+        "name": "WAF.ad",
+        "url": "https://waf.ad/",
+        "inLanguage": "en",
+        "description": "Host-native autonomous Web Application Firewall (WAF), containment, posture scanner, and patching agent for Linux and Windows web servers. Zero cloud proxy, zero web-server modules, offline ed25519-signed policy packs, and one-tap rollback in Telegram.",
+        "applicationCategory": "SecurityApplication",
+        "operatingSystem": "Linux, Windows Server",
+        "softwareVersion": "1.0.0-beta.1",
+        "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022",
+        "programmingLanguage": "Go",
+        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "isAccessibleForFree": true,
+        "downloadUrl": "https://github.com/alvarofraguas/waf.ad/releases",
+        "codeRepository": "https://github.com/alvarofraguas/waf.ad",
+        "releaseNotes": "https://github.com/alvarofraguas/waf.ad/blob/main/CHANGELOG.md",
+        "image": "https://waf.ad/og-card.png",
+        "author": {
+          "@id": "https://waf.ad/#organization"
+        },
+        "publisher": {
+          "@id": "https://waf.ad/#organization"
+        },
+        "featureList": [
+          "Single-parser HTTP/1.1 & HTTP/2 transparent reverse proxy with 577 built-in rules across 16 attack categories",
+          "Zero cloud proxy and zero web-server modules via Linux nftables redirect or Windows IIS/HTTP.sys binding move",
+          "10-second HTTP-to-OS correlation with auditd, Sysmon, and 6 local read-only database audit readers (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
+          "Offline ed25519-signed policy packs verified before parsing, with no web configuration UI and no outbound network access from the privileged agent",
+          "Simulated single-package updates (apt, dnf, winget, signed .msu) with UndoInstall and no automatic reboots",
+          "Read-only posture scan across 10 finding kinds with reversible fixes and root-pinned file operations",
+          "Optional guardrailed one-file Ollama code fix drafts with static deny-lists, native syntax checks, benign replay, and 10-minute rollback",
+          "Allowlisted Telegram button approvals (Mode 0 Approve / Mode 1 Auto with rollback) and independent fail-closed or fail-open supervisor"
+        ]
+      }
+    ]
+  }
+  </script>
 
   <style>
     :root {
@@ -209,6 +297,38 @@
       display: flex;
       align-items: center;
       gap: 8px;
+    }
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      border: 1px solid var(--line);
+    }
+    .lang-switch a {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding: 4px 6px;
+      border-radius: 3px;
+      color: var(--muted);
+      line-height: 1;
+      transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+    }
+    .lang-switch a[aria-current="page"] {
+      background: var(--indigo-soft);
+      color: var(--ink-strong);
+      border: 1px solid var(--line-strong);
+      padding: 3px 5px;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .lang-switch a:not([aria-current="page"]):hover {
+        color: var(--ink-strong);
+        background: var(--surface-elevated);
+      }
     }
 
     /* Buttons (Emil Kowalski press feedback + taste-skill step) */
@@ -1120,7 +1240,11 @@
     @media (max-width: 640px) {
       .wrap { padding: 0 16px; }
       .nav-links, .nav-actions .gh-label { display: none; }
-      .nav-actions .btn { padding: 8px 11px; font-size: 13px; }
+      .nav-actions { gap: 5px; }
+      .nav-actions .btn { padding: 7px 9px; font-size: 12px; }
+      .lang-switch { padding: 2px; gap: 1px; }
+      .lang-switch a { font-size: 10px; padding: 4px 4px; }
+      .lang-switch a[aria-current="page"] { padding: 3px 3px; }
       .hero { min-height: auto; padding: 32px 0 44px; }
       .stage-3d-wrap { height: 210px; }
       .facts-row { grid-template-columns: 1fr; gap: 10px; }
@@ -1162,6 +1286,12 @@
       </nav>
 
       <div class="nav-actions">
+        <nav class="lang-switch" aria-label="Language">
+          <a href="/" lang="en" aria-current="page" title="English">EN</a>
+          <a href="/ca/" lang="ca" title="Català">CA</a>
+          <a href="/es/" lang="es" title="Español">ES</a>
+          <a href="/fr/" lang="fr" title="Français">FR</a>
+        </nav>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">
           <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
@@ -1732,6 +1862,11 @@
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/BRAND.md" target="_blank" rel="noopener">Brand Guide</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/LICENSE" target="_blank" rel="noopener">AGPLv3</a>
+        <span aria-hidden="true">·</span>
+        <a href="/" lang="en">EN</a>
+        <a href="/ca/" lang="ca">CA</a>
+        <a href="/es/" lang="es">ES</a>
+        <a href="/fr/" lang="fr">FR</a>
       </div>
     </div>
   </footer>
@@ -1740,6 +1875,16 @@
     (() => {
       const root = document.documentElement;
       const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      /* Preserve section anchor when switching language */
+      document.querySelectorAll('.lang-switch a[href], .foot-links a[lang]').forEach((a) => {
+        a.addEventListener('click', (e) => {
+          if (window.location.hash && !a.hasAttribute('aria-current')) {
+            e.preventDefault();
+            window.location.href = a.getAttribute('href') + window.location.hash;
+          }
+        });
+      });
 
       /* ---------- 1. Theme Toggle ---------- */
       let isLight = false;
