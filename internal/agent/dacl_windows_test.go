@@ -67,9 +67,13 @@ func listOf(t *testing.T, dir string) winDACL {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := parseWinDACL(sd.String())
+	sddl, err := daclSDDL(sd)
 	if err != nil {
-		t.Fatalf("%s: %v", sd.String(), err)
+		t.Fatal(err)
+	}
+	d, err := parseWinDACL(sddl)
+	if err != nil {
+		t.Fatalf("%s: %v", sddl, err)
 	}
 	return d
 }

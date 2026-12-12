@@ -3,6 +3,8 @@
 package agent
 
 import (
+	"errors"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -11,10 +13,11 @@ import (
 const heldSDDL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
 
 // holdFile makes a quarantined file the agent's: its owner becomes SYSTEM
-// and its access list SYSTEM and Administrators only, so the site's account
-// keeps no owner's right to change the list again. The owner, group and
-// list it had are returned as SDDL for restore. The file is named in the
-// quarantine directory, which the site's account cannot enter.
+// (or BUILTIN\Administrators when called by an elevated administrator without
+// SeRestorePrivilege) and its access list SYSTEM and Administrators only, so
+// the site's account keeps no owner's right to change the list again. The
+// owner, group and list it had are returned as SDDL for restore. The file is
+// named in the quarantine directory, which the site's account cannot enter.
 func holdFile(path string) (string, error) {
 	info := windows.SECURITY_INFORMATION(windows.OWNER_SECURITY_INFORMATION |
 		windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
@@ -35,9 +38,16 @@ func holdFile(path string) (string, error) {
 	if err != nil {
 		return was, err
 	}
-	return was, windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		system, nil, dacl, nil)
+	flags := windows.SECURITY_INFORMATION(windows.OWNER_SECURITY_INFORMATION |
+		windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, flags, system, nil, dacl, nil)
+	if errors.Is(err, windows.ERROR_INVALID_OWNER) {
+		admins, aerr := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		if aerr == nil {
+			err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, flags, admins, nil, dacl, nil)
+		}
+	}
+	return was, err
 }
 
 // releaseHeld gives a held file the owner, group and access list it had.
