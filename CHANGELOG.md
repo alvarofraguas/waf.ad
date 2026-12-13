@@ -64,8 +64,9 @@
   name, a button name or another action is discarded, and the log says why.
 - **A fix's rollback window waits for a hold.** While `hold_service` holds a
   unit of the site, the window of an applied code fix stands still: the
-  site's probes are not sent or counted, and the window goes on for the time
-  it had left when the hold ends.
+  site's probes are not sent or counted. When the hold ends the window goes
+  on for the time it had left, never less than one whole check, and the fix
+  is kept only after a probe answered since then.
 - **Folding reads a path the way a file system does.** In the folded copy a
   `/` followed by more `/` or by `./` is one `/`, so a pattern such as
   `/etc/passwd` also matches `/etc//passwd` and `/etc/./passwd`, in a path,
