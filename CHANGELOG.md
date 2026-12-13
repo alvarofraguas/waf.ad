@@ -10,6 +10,12 @@
   the attribution window, as `kill_child` does. The shell alone opens its
   case. For sites whose pages start a shell in normal work. Off by default.
 
+- **More command patterns.** 96 new `cmdi` patterns: a single `&` or a `|`
+  before common Windows and POSIX commands (`whoami`, `ipconfig`,
+  `systeminfo`, `tasklist`, `net user`, `certutil` and others), and short
+  commands such as `set`, `dir` and `hostname` at the end of a value. The
+  pack now holds 727 patterns.
+
 - **A Kibana dashboard for the event files.** `docs/siem-kibana-dashboard.ndjson`
   imports a data view, ten charts and one dashboard: requests, rule hits by
   rule, source and path, and cases by state, per host.

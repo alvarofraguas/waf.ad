@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 631 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 727 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -211,6 +211,60 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `cmdi.semi-sp-id` | query-end | `;␣id` |
 | `cmdi.pipe-id` | query-end | `\|id` |
 | `cmdi.pipe-sp-id` | query-end | `\|␣id` |
+| `cmdi.amp-whoami` | query, body | `&whoami` |
+| `cmdi.amp-sp-whoami` | query, body | `& whoami` |
+| `cmdi.amp-ipconfig` | query, body | `&ipconfig` |
+| `cmdi.amp-sp-ipconfig` | query, body | `& ipconfig` |
+| `cmdi.amp-ifconfig` | query, body | `&ifconfig` |
+| `cmdi.amp-sp-ifconfig` | query, body | `& ifconfig` |
+| `cmdi.amp-systeminfo` | query, body | `&systeminfo` |
+| `cmdi.amp-sp-systeminfo` | query, body | `& systeminfo` |
+| `cmdi.amp-tasklist` | query, body | `&tasklist` |
+| `cmdi.amp-sp-tasklist` | query, body | `& tasklist` |
+| `cmdi.amp-nslookup` | query, body | `&nslookup` |
+| `cmdi.amp-sp-nslookup` | query, body | `& nslookup` |
+| `cmdi.amp-certutil` | query, body | `&certutil` |
+| `cmdi.amp-sp-certutil` | query, body | `& certutil` |
+| `cmdi.amp-netstat` | query, body | `&netstat` |
+| `cmdi.amp-sp-netstat` | query, body | `& netstat` |
+| `cmdi.amp-schtasks` | query, body | `&schtasks` |
+| `cmdi.amp-sp-schtasks` | query, body | `& schtasks` |
+| `cmdi.amp-wmic` | query, body | `&wmic` |
+| `cmdi.amp-sp-wmic` | query, body | `& wmic` |
+| `cmdi.amp-bitsadmin` | query, body | `&bitsadmin` |
+| `cmdi.amp-sp-bitsadmin` | query, body | `& bitsadmin` |
+| `cmdi.amp-mshta` | query, body | `&mshta` |
+| `cmdi.amp-sp-mshta` | query, body | `& mshta` |
+| `cmdi.amp-regsvr32` | query, body | `&regsvr32` |
+| `cmdi.amp-sp-regsvr32` | query, body | `& regsvr32` |
+| `cmdi.amp-rundll32` | query, body | `&rundll32` |
+| `cmdi.amp-sp-rundll32` | query, body | `& rundll32` |
+| `cmdi.amp-net-user` | query, body | `&net user` |
+| `cmdi.amp-sp-net-user` | query, body | `& net user` |
+| `cmdi.amp-net-localgroup` | query, body | `&net localgroup` |
+| `cmdi.amp-sp-net-localgroup` | query, body | `& net localgroup` |
+| `cmdi.pipe-ipconfig` | query, body | `\|ipconfig` |
+| `cmdi.pipe-sp-ipconfig` | query, body | `\| ipconfig` |
+| `cmdi.pipe-systeminfo` | query, body | `\|systeminfo` |
+| `cmdi.pipe-sp-systeminfo` | query, body | `\| systeminfo` |
+| `cmdi.pipe-tasklist` | query, body | `\|tasklist` |
+| `cmdi.pipe-sp-tasklist` | query, body | `\| tasklist` |
+| `cmdi.pipe-certutil` | query, body | `\|certutil` |
+| `cmdi.pipe-sp-certutil` | query, body | `\| certutil` |
+| `cmdi.pipe-net-user` | query, body | `\|net user` |
+| `cmdi.pipe-sp-net-user` | query, body | `\| net user` |
+| `cmdi.amp-set` | query-end | `&set` |
+| `cmdi.amp-sp-set` | query-end | `& set` |
+| `cmdi.amp-hostname` | query-end | `&hostname` |
+| `cmdi.amp-sp-hostname` | query-end | `& hostname` |
+| `cmdi.amp-ver` | query-end | `&ver` |
+| `cmdi.amp-sp-ver` | query-end | `& ver` |
+| `cmdi.amp-dir` | query-end | `&dir` |
+| `cmdi.amp-sp-dir` | query-end | `& dir` |
+| `cmdi.amp-env` | query-end | `&env` |
+| `cmdi.amp-sp-env` | query-end | `& env` |
+| `cmdi.amp-pwd` | query-end | `&pwd` |
+| `cmdi.amp-sp-pwd` | query-end | `& pwd` |
 
 ### `xxe`
 
