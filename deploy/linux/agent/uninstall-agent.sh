@@ -66,7 +66,7 @@ if [ -f "$audit_file" ]; then
   echo "uninstall-agent.sh: removing $audit_file"
   rm -f "$audit_file"
   if ! command -v augenrules >/dev/null 2>&1 || ! augenrules --load >/dev/null 2>&1; then
-    echo "uninstall-agent.sh: warning: \"augenrules --load\" failed; the wea_exec, wea_net and wea_site rules stay loaded until the next boot (a locked audit configuration does that)" >&2
+    echo "uninstall-agent.sh: warning: \"augenrules --load\" failed; the wea_exec, wea_net, wea_site and wea_read rules stay loaded until the next boot (a locked audit configuration does that)" >&2
   fi
 fi
 rm -f "$agent" "$agent.prev" "$agent.prev.old" "$agent.new" "$dir/notify.sock" "$dir/run.json"

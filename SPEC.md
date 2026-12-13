@@ -291,6 +291,7 @@ A request that matches nothing still becomes a case if, for that site's units, t
 
 - A site unit starts a shell or a database client that is not on the baseline.
 - A new file appears under the site, or a dump file appears outside the database directories.
+- On Linux, a site unit opens a key file or a system secret (`unit.secret-read`): `/etc/shadow`, `/etc/gshadow`, `/etc/sudoers`, the private key directories, `/root/.ssh`, and each site's own TLS key file. The installer's audit rules log the open, and a read the system refused is a case too. One case stands for a unit and a file for an hour and names the file, never what is in it. The default is `alert_only`; `hold_service` may be armed and acts only on a read that went through. A file a unit reads in normal use is named in the pack as `reads:<unit>`. Without the rules, the exec-feed `needs_help` case names the missing key `wea_read`.
 - The database audit log named below has a statement the database role must not run.
 - Linux only: a site unit opens a path the pack names as sensitive. The agent sets an auditd watch on those paths. Windows has no such rule in the first build.
 

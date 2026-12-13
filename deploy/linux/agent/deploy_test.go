@@ -227,7 +227,7 @@ func rules(t *testing.T, machine string, sites ...string) []string {
 // agent's own executable left out, and the keys internal/execfeed reads.
 func TestAuditRules(t *testing.T) {
 	root, other := t.TempDir(), t.TempDir()
-	lines := rules(t, "x86_64", "a:443:"+root, "b:8080:"+other, "c:80")
+	lines := rules(t, "x86_64", "--key-file", "/srv/keys/site.key", "a:443:"+root, "b:8080:"+other, "c:80")
 	text := strings.Join(lines, "\n")
 
 	count := func(parts ...string) int {
@@ -259,8 +259,23 @@ func TestAuditRules(t *testing.T) {
 			t.Errorf("no watch on %s:\n%s", r, text)
 		}
 	}
-	if n := count("-w "); n != 2 {
+	if n := count("-w ", "-k wea_site "); n != 2 {
 		t.Errorf("%d watches, want 2 (a site without a root has none)", n)
+	}
+	// Reads of key files and system secrets: plain watches, after every
+	// other rule, with the key file the installer was given.
+	for _, p := range []string{"/etc/shadow", "/etc/ssl/private", "/etc/letsencrypt", "/root/.ssh", "/srv/keys/site.key"} {
+		if count("-w "+p+" ", "-p r ", "-k wea_read ") != 1 {
+			t.Errorf("no read watch on %s:\n%s", p, text)
+		}
+	}
+	seenRead := false
+	for _, line := range lines {
+		read := strings.Contains(line, "-k wea_read")
+		if seenRead && !read {
+			t.Errorf("a rule follows the read watches: %s", line)
+		}
+		seenRead = seenRead || read
 	}
 	for _, line := range lines {
 		for _, banned := range []string{"success", "uid!=0", "uid=", "auid"} {
@@ -277,14 +292,14 @@ func TestAuditRules(t *testing.T) {
 			t.Errorf("rule has an empty filter slot: %q", line)
 		}
 	}
-	// The 32-bit rules are last: a kernel that refuses them has already
-	// loaded the others.
+	// The 32-bit rules are last, before the read watches: a kernel that
+	// refuses them has already loaded the others.
 	first32 := -1
 	for i, line := range lines {
 		if strings.Contains(line, "arch=b32") && first32 < 0 {
 			first32 = i
 		}
-		if first32 >= 0 && !strings.Contains(line, "arch=b32") {
+		if first32 >= 0 && !strings.Contains(line, "arch=b32") && !strings.Contains(line, "-k wea_read") {
 			t.Errorf("a rule follows the 32-bit rules: %s", line)
 		}
 	}

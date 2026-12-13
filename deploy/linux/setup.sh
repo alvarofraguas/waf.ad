@@ -1117,6 +1117,10 @@ ag_bin="$root/usr/local/bin/wea-agent"
 ag_args=(--host "$host" --pub "$pub" --pack "$pack" --bin "$bin_dir" --no-start-notify "${verify[@]}")
 [ "$no_audit_rules" -eq 0 ] || ag_args+=(--no-audit-rules)
 [ -z "$watch_url" ] || ag_args+=(--watch-url "$watch_url" --watch-ca "$watch_ca")
+# Reads of each site's key file are logged for the agent.
+for te in ${tls_entries[@]+"${tls_entries[@]}"}; do
+  [[ "${te##*:}" =~ ^/[A-Za-z0-9/._+-]*$ ]] && ag_args+=(--key-file "${te##*:}")
+done
 for s in "${sites[@]}"; do
   ag_args+=("$s")
 done

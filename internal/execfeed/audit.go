@@ -19,6 +19,9 @@ import (
 const (
 	KeyExec = "wea_exec"
 	KeyNet  = "wea_net"
+	// KeyRead is the key of the rules that log a read of a key file or a
+	// system secret by an account other than root.
+	KeyRead = "wea_read"
 )
 
 // DefaultAuditLog is the audit log, relative to the root file system.
@@ -79,6 +82,7 @@ type partial struct {
 	a0      string
 	exe     string
 	created []string
+	named   []string
 	key     string
 	cwd     string
 	args    map[int]string
@@ -441,6 +445,22 @@ func (a *Audit) finish(id string, rep *Report) {
 		// is the event either way.
 		ev.Kind = KindConnect
 		ev.Dest = p.dest
+	case hasKey(p.key, KeyRead) && len(p.named) > 0:
+		// A read the system refused is an event too: the process tried.
+		ev.Kind, ev.Failed = KindRead, !p.success
+		a.attribute(&ev)
+		for _, name := range p.named {
+			if !path.IsAbs(name) {
+				if p.cwd == "" {
+					continue
+				}
+				name = path.Join(p.cwd, name)
+			}
+			file := ev
+			file.Path = path.Clean(name)
+			rep.Events = append(rep.Events, file)
+		}
+		return
 	case p.success && len(p.created) > 0:
 		// A file that was not created is no event. One event per file.
 		ev.Kind = KindFile
@@ -779,21 +799,25 @@ func (p *partial) addExecve(rest string) {
 // maxCreated bounds the new files kept for one event.
 const maxCreated = 16
 
-// addPath keeps the name of a file the system call created. The kernel
+// addPath keeps the name of a file the system call created, and the name of
+// a file it opened without creating it. The kernel
 // writes a name with a space, a quote or a byte outside ASCII as hex; it is
 // decoded like any other field.
 func (p *partial) addPath(rest string) {
-	name, create := "", false
+	name, create, normal := "", false, false
 	eachField(rest, func(k, v string, quoted bool) {
 		switch k {
 		case "name":
 			name = decode(v, quoted)
 		case "nametype":
-			create = v == "CREATE"
+			create, normal = v == "CREATE", v == "NORMAL"
 		}
 	})
 	if create && name != "" && len(p.created) < maxCreated {
 		p.created = append(p.created, name)
+	}
+	if normal && name != "" && len(p.named) < maxCreated {
+		p.named = append(p.named, name)
 	}
 }
 

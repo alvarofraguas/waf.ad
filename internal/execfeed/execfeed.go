@@ -27,6 +27,8 @@ const (
 	KindConnect Kind = "connect"
 	// KindFile is a file a process created (Sysmon event 11).
 	KindFile Kind = "file"
+	// KindRead is a file a process opened that a read rule watches.
+	KindRead Kind = "read"
 )
 
 // Limits on one reader. A reader never holds more than these, whatever the
@@ -93,8 +95,10 @@ type Event struct {
 	Claim string
 	// Dest is the destination of a connect.
 	Dest netip.AddrPort
-	// Path is the file a KindFile event created.
-	Path string
+	// Path is the file a KindFile event created, or a KindRead event
+	// opened. Failed is true for a read the system refused.
+	Path   string
+	Failed bool
 	// Key is the audit rule key the event was logged under.
 	Key string
 }

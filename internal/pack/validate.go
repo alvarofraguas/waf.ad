@@ -102,7 +102,7 @@ var builtinPatternRules = map[string]bool{"token.no-alg": true}
 // (internal/agent, internal/checks, internal/dbaudit, internal/egress and the
 // pack store). Their source is os.
 var osRules = map[string]bool{
-	"unit.shell": true, "site.new-script": true, "block-ip.budget": true, "block-ip.not-run": true,
+	"unit.shell": true, "site.new-script": true, "unit.secret-read": true, "block-ip.budget": true, "block-ip.not-run": true,
 	"script_hash_changed": true, "secret_file": true, "private_key_header": true,
 	"script_not_read": true, "check_not_run": true,
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
@@ -465,6 +465,13 @@ func (v *validator) allowlists() {
 			for _, exe := range list {
 				if !absPath(exe) {
 					v.add(key, "%q is not an absolute program path; the agent compares the full path of the program a unit starts", exe)
+				}
+			}
+		case prefix == "reads":
+			v.unitInMap(key, rest)
+			for _, file := range list {
+				if !absPath(file) {
+					v.add(key, "%q is not an absolute path; the agent compares the full path of the file a unit reads", file)
 				}
 			}
 		case prefix == "user-storage":
