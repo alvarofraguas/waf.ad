@@ -1279,6 +1279,7 @@
       <nav class="nav-links" aria-label="Navegació principal">
         <a href="#architecture">Arquitectura</a>
         <a href="#capabilities">Capacitats</a>
+        <a href="#model">Model IA</a>
         <a href="#scope">Abast i límits</a>
         <a href="#compare">Comparativa</a>
         <a href="#quickstart">Instal·lació</a>
@@ -1580,6 +1581,89 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Where the language model sits -->
+    <section id="model" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">El model de llenguatge</div>
+          <h2>Opcional, fora del camí de les peticions, mai al comandament.</h2>
+          <p class="sec-desc">WAF.ad detecta i respon amb regles fixes. El model de llenguatge és una ajuda opcional que s&#39;executa en un únic procés sense privilegis. Aquí s&#39;indica exactament on és i què pot fer.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / ON S&#39;EXECUTA</span>
+            <h3>Només al notificador</h3>
+            <p>El notificador és el procés sense privilegis que parla amb Telegram, i l&#39;únic que crida el model. La porta d&#39;entrada i l&#39;agent root no ho fan mai. Cap petició espera un model.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">agent notify</span>
+              <span class="tag-mono">sense root</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / QUÈ FA</span>
+            <h3>Explica un cas, redacta una correcció d&#39;un fitxer</h3>
+            <p>Per a un cas que les regles ja han classificat, escriu una nota breu: què s&#39;ha vist, què sol significar, quina gravetat aparenta i què cal comprovar. Per a un error de codi que assenyala un cas, pot redactar un pedaç d&#39;un sol fitxer.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">notes de cas</span>
+              <span class="tag-mono">esborranys d&#39;un fitxer</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / QUÈ SE LI ENVIA</span>
+            <h3>Res escrit per un visitant</h3>
+            <p>Per a una nota: l&#39;id de la regla, la nostra pròpia descripció de la regla, la unitat de servei, l&#39;adreça d&#39;origen i de destinació, l&#39;acció ja presa, recomptes i hores. Ni camí, ni consulta, ni cos, ni línia de registre. Per a un esborrany: un fitxer del lloc que coincideix amb la línia base, amb els secrets emmascarats abans al host.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">camps tipats</span>
+              <span class="tag-mono">emmascarat local</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / QUÈ NO POT FER</span>
+            <h3>Decidir, actuar ni ser obeït</h3>
+            <p>No té eines. No bloqueja, no permet, no tria cap acció ni cap paquet, no executa ordres. La nota es mostra sota una etiqueta que diu que l&#39;ha escrita un model, i es descarta si conté un camí, una ordre o el nom d&#39;un botó. Un esborrany passa per les comprovacions de l&#39;agent i porta un botó de desfer.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">zero eines</span>
+              <span class="tag-mono">respostes filtrades</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / QUÈ POT APEDAÇAR</span>
+            <h3>Un error conegut, al teu propi codi</h3>
+            <p>Només es demana un esborrany quan una petició rebutjada assenyala un error corregible (injecció SQL, XSS, salt de directori, inclusió remota, mode depuració) i l&#39;agent troba aquest codi feble al fitxer. El codi de tercers, els fitxers de configuració i qualsevol línia que gestioni l&#39;inici de sessió, els permisos, les sessions o la criptografia no es modifiquen mai. Un pedaç que deixa el codi feble es descarta. La pàgina apedaçada es consulta abans i després, i diverses comprovacions fallides seguides restauren l&#39;original.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">conjunt tancat de correccions</span>
+              <span class="tag-mono">provat, amb reversió</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / SI ESTÀ APAGAT O CAIGUT</span>
+            <h3>La protecció no canvia</h3>
+            <p>Sense clau el model està apagat. La detecció, el bloqueig i les alertes funcionen igual, i una plantilla fixa ocupa el lloc de la nota. Una resposta que no passa el filtre es descarta de la mateixa manera.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">opcional</span>
+              <span class="tag-mono">plantilla fixa</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">07 / ON VAN LES DADES</span>
+            <h3>Al punt d&#39;accés que configureu</h3>
+            <p>Per defecte és el servei al núvol d&#39;Ollama amb la vostra pròpia clau, desada al fitxer d&#39;entorn del notificador. La crida inclou el nom del host i l&#39;adreça d&#39;origen del cas, i res més sobre els vostres visitants.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">la vostra clau</span>
+              <span class="tag-mono">només HTTPS</span>
             </div>
           </article>
         </div>

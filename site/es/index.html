@@ -1279,6 +1279,7 @@
       <nav class="nav-links" aria-label="Navegación principal">
         <a href="#architecture">Arquitectura</a>
         <a href="#capabilities">Capacidades</a>
+        <a href="#model">Modelo IA</a>
         <a href="#scope">Alcance</a>
         <a href="#compare">Comparativa</a>
         <a href="#quickstart">Instalar</a>
@@ -1580,6 +1581,89 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Where the language model sits -->
+    <section id="model" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">El modelo de lenguaje</div>
+          <h2>Opcional, fuera de la ruta de las peticiones, nunca al mando.</h2>
+          <p class="sec-desc">WAF.ad detecta y responde con reglas fijas. El modelo de lenguaje es una ayuda opcional que se ejecuta en un único proceso sin privilegios. Aquí se indica exactamente dónde está y qué puede hacer.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / DÓNDE SE EJECUTA</span>
+            <h3>Solo en el notificador</h3>
+            <p>El notificador es el proceso sin privilegios que habla con Telegram, y el único que llama al modelo. La puerta de entrada y el agente root nunca lo hacen. Ninguna petición espera a un modelo.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">agent notify</span>
+              <span class="tag-mono">sin root</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / QUÉ HACE</span>
+            <h3>Explica un caso, redacta un arreglo de un archivo</h3>
+            <p>Para un caso que las reglas ya han clasificado, escribe una nota breve: qué se vio, qué suele significar, qué gravedad aparenta y qué comprobar. Para un error de código que señala un caso, puede redactar un parche de un solo archivo.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">notas de caso</span>
+              <span class="tag-mono">borradores de un archivo</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / QUÉ SE LE ENVÍA</span>
+            <h3>Nada escrito por un visitante</h3>
+            <p>Para una nota: el id de la regla, nuestra propia descripción de la regla, la unidad de servicio, la dirección de origen y de destino, la acción ya tomada, recuentos y horas. Ni ruta, ni consulta, ni cuerpo, ni línea de registro. Para un borrador: un archivo del sitio que coincide con la línea base, con los secretos enmascarados antes en el host.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">campos tipados</span>
+              <span class="tag-mono">enmascarado local</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / QUÉ NO PUEDE HACER</span>
+            <h3>Decidir, actuar ni ser obedecido</h3>
+            <p>No tiene herramientas. No bloquea, no permite, no elige una acción ni un paquete, no ejecuta órdenes. La nota se muestra bajo una etiqueta que dice que la escribió un modelo, y se descarta si contiene una ruta, una orden o el nombre de un botón. Un borrador pasa por las comprobaciones del agente y lleva un botón de deshacer.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">cero herramientas</span>
+              <span class="tag-mono">respuestas filtradas</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / QUÉ PUEDE PARCHEAR</span>
+            <h3>Un error conocido, en tu propio código</h3>
+            <p>Solo se pide un borrador cuando una petición rechazada señala un error corregible (inyección SQL, XSS, salto de directorio, inclusión remota, modo depuración) y el agente encuentra ese código débil en el archivo. El código de terceros, los archivos de configuración y cualquier línea que gestione el inicio de sesión, los permisos, las sesiones o la criptografía no se modifican nunca. Un parche que deja el código débil se descarta. La página parcheada se consulta antes y después, y varias comprobaciones fallidas seguidas restauran el original.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">conjunto cerrado de arreglos</span>
+              <span class="tag-mono">probado, con reversión</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / SI ESTÁ APAGADO O CAÍDO</span>
+            <h3>La protección no cambia</h3>
+            <p>Sin clave el modelo está apagado. La detección, el bloqueo y las alertas funcionan igual, y una plantilla fija ocupa el lugar de la nota. Una respuesta que no pasa el filtro se descarta del mismo modo.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">opcional</span>
+              <span class="tag-mono">plantilla fija</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">07 / ADÓNDE VAN LOS DATOS</span>
+            <h3>Al punto de acceso que configure</h3>
+            <p>Por defecto es el servicio en la nube de Ollama con su propia clave, guardada en el archivo de entorno del notificador. La llamada incluye el nombre del host y la dirección de origen del caso, y nada más sobre sus visitantes.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">su clave</span>
+              <span class="tag-mono">solo HTTPS</span>
             </div>
           </article>
         </div>

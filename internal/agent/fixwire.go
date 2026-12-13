@@ -1167,10 +1167,16 @@ func (a *Agent) watchFixes(ctx context.Context, now time.Time) {
 			continue
 		}
 		if !rec.PausedAt.IsZero() {
-			// The hold ended: the window has the time it had left, and the
-			// next probe waits its interval so the unit can start.
+			// The hold ended: the window has the time it had left, and never
+			// less than one whole check, and the next probe waits its
+			// interval so the unit can start. What was probed before the
+			// hold does not count for the site as it runs now: a fix is
+			// kept only after a probe that was answered since.
 			rec.Until = rec.Until.Add(now.Sub(rec.PausedAt))
-			rec.PausedAt, rec.ProbeID, rec.ProbeAt, a.dirty = time.Time{}, 0, now, true
+			if least := now.Add(probeEvery + probeWait); rec.Until.Before(least) {
+				rec.Until = least
+			}
+			rec.PausedAt, rec.ProbeID, rec.ProbeAt, rec.Probed, rec.Failed, a.dirty = time.Time{}, 0, now, 0, 0, true
 			continue
 		}
 		if unit := a.unitDown(ctx, site); unit != "" {

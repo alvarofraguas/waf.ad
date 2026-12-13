@@ -1279,6 +1279,7 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#architecture">Architecture</a>
         <a href="#capabilities">Capabilities</a>
+        <a href="#model">AI model</a>
         <a href="#scope">In &amp; Out of Scope</a>
         <a href="#compare">Compare</a>
         <a href="#quickstart">Install</a>
@@ -1580,6 +1581,89 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Where the language model sits -->
+    <section id="model" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">The language model</div>
+          <h2>Optional, outside the request path, never in control.</h2>
+          <p class="sec-desc">WAF.ad detects and responds with fixed rules. A language model is an optional helper that runs in one unprivileged process. This is exactly where it sits and what it may do.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / WHERE IT RUNS</span>
+            <h3>Only in the notifier</h3>
+            <p>The notifier is the unprivileged process that talks to Telegram, and the only one that calls the model. The front door and the root agent never do. No request waits for a model.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">agent notify</span>
+              <span class="tag-mono">no root</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / WHAT IT DOES</span>
+            <h3>Explains a case, drafts a one-file fix</h3>
+            <p>For a case the rules already classified, it writes a short note: what was seen, what that usually means, how serious it looks, and what to check. For a code mistake a case points at, it can draft a patch to one file.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">case notes</span>
+              <span class="tag-mono">one-file drafts</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / WHAT IT IS SENT</span>
+            <h3>Nothing a visitor wrote</h3>
+            <p>For a note: the rule id, our own description of the rule, the service unit, the source and destination address, the action already taken, counts and times. No path, query, body or log line. For a draft: one site file that matches the baseline, with secrets masked on the host first.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">typed fields</span>
+              <span class="tag-mono">masked locally</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / WHAT IT CANNOT DO</span>
+            <h3>Decide, act, or be obeyed</h3>
+            <p>It has no tools. It does not block, allow, pick an action or a package, or run a command. A note is shown under a label saying a model wrote it, and a note that holds a path, a command or a button name is discarded. A draft goes through the agent&#39;s own checks and carries an Undo.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">zero tools</span>
+              <span class="tag-mono">screened replies</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / WHAT IT MAY PATCH</span>
+            <h3>One known mistake, in your own code</h3>
+            <p>A draft is asked for only when a rejected request names a fixable mistake (SQL injection, XSS, path traversal, remote include, debug mode) and the agent finds that weak code in the file. Third-party code, settings files and any line that handles sign-in, permissions, sessions or cryptography are never changed. A patch that leaves the weak code is dropped. The patched page is requested before and after, and repeated failed checks restore the original.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">closed set of fixes</span>
+              <span class="tag-mono">tested, with rollback</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / IF IT IS OFF OR DOWN</span>
+            <h3>Protection does not change</h3>
+            <p>With no key the model is off. Detection, blocking and alerts work the same, and a fixed template takes the place of the note. A reply that fails screening is dropped the same way.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">optional</span>
+              <span class="tag-mono">fixed template</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">07 / WHERE THE DATA GOES</span>
+            <h3>The endpoint you configure</h3>
+            <p>The default is Ollama&#39;s cloud endpoint with your own key, kept in the notifier&#39;s environment file. The call includes the host name and the source address of the case, and nothing else about your visitors.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">your key</span>
+              <span class="tag-mono">HTTPS only</span>
             </div>
           </article>
         </div>

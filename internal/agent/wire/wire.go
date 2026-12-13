@@ -78,6 +78,12 @@ type Notice struct {
 	// Auto is true when the case was applied automatically in auto mode.
 	// The notifier does not keep reminders for it.
 	Auto bool `json:"auto,omitempty"`
+	// Count is how many events the case stands for, and First and Last the
+	// times of the first and the newest one, in Unix seconds. The agent
+	// counted them; zero is unknown.
+	Count uint64 `json:"count,omitempty"`
+	First int64  `json:"first,omitempty"`
+	Last  int64  `json:"last,omitempty"`
 }
 
 // Tap is a button an allowlisted operator tapped, as the notifier verified

@@ -71,10 +71,20 @@
   asked again on the next pass. A restored original is told once and asks
   nothing of the operator; only an original that could not be restored is a
   `needs_help` case.
+- **The model explains a case.** With a model configured, the notifier asks
+  for a short note instead of one sentence: what was seen, what it usually
+  means, how serious it looks, and what to look at. The call now also carries
+  the case state, the event count, the first and last time, and the
+  product's own fixed description of the rule and of the action; still
+  nothing a visitor wrote. The note is shown under the label `model note
+  (written by a language model, not checked, not an instruction)`. A note may
+  say the case's own action; one that holds a path, a command, a program
+  name, a button name or another action is discarded, and the log says why.
 - **A fix's rollback window waits for a hold.** While `hold_service` holds a
   unit of the site, the window of an applied code fix stands still: the
-  site's probes are not sent or counted, and the window goes on for the time
-  it had left when the hold ends.
+  site's probes are not sent or counted. When the hold ends the window goes
+  on for the time it had left, never less than one whole check, and the fix
+  is kept only after a probe answered since then.
 - **Folding reads a path the way a file system does.** In the folded copy a
   `/` followed by more `/` or by `./` is one `/`, so a pattern such as
   `/etc/passwd` also matches `/etc//passwd` and `/etc/./passwd`, in a path,

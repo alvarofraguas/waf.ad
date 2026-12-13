@@ -745,6 +745,37 @@ func TestRollbackWindow(t *testing.T) {
 			t.Fatalf("a failed probe after the hold: stage %s", rec.Stage)
 		}
 	})
+	t.Run("a fix is not kept without a check after the hold", func(t *testing.T) {
+		w, _, rec, original := apply(t)
+		path := filepath.Join(w.root, "orders.php")
+		// Probed and healthy before the hold, with almost no window left.
+		w.probed(t, rec.ProbeID, 200, 200)
+		held, err := w.a.Book().Open(cases.Spec{Rule: RuleShell, Unit: "fixture.service", Action: cases.HoldService, State: cases.Containing,
+			Reason: "fixture hold"}, t0.Add(5*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := &containment{HoldUnit: "fixture.service", HeldAt: t0.Add(5 * time.Second)}
+		w.a.extra(held.ID).Contain = k
+		pause := rec.Until.Add(-time.Second)
+		w.a.watchFixes(ctx, pause)
+		k.Released = "operator"
+		resumed := pause.Add(time.Hour)
+		w.a.watchFixes(ctx, resumed)
+		if rec.Stage != fixApplied || rec.Until.Before(resumed.Add(probeEvery+probeWait)) || rec.Probed != 0 {
+			t.Fatalf("after the hold: stage %s, until %v, probed %d", rec.Stage, rec.Until.Sub(resumed), rec.Probed)
+		}
+		// The site never answers again: the fix is not kept on the
+		// strength of the probe from before the hold.
+		w.a.watchFixes(ctx, resumed.Add(probeEvery))
+		if rec.ProbeID == 0 {
+			t.Fatal("no probe after the hold")
+		}
+		w.a.watchFixes(ctx, resumed.Add(probeEvery).Add(probeWait))
+		if rec.Stage != fixRolledBack || read(t, path) != original {
+			t.Fatalf("no answer after the hold: stage %s", rec.Stage)
+		}
+	})
 	t.Run("changed by someone else", func(t *testing.T) {
 		w, c, rec, _ := apply(t)
 		path := filepath.Join(w.root, "orders.php")
