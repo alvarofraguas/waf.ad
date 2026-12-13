@@ -101,3 +101,53 @@ func TestAgentAccountIsLocalSystem(t *testing.T) {
 		}
 	}
 }
+
+// A notifier that may not open the agent's process reads the pipe's owner
+// instead: a pipe owned as the agent's are is opened, another is refused.
+func TestPipeIsCheckedByItsOwnerWhenTheServerCannotBeRead(t *testing.T) {
+	oldServer, oldOwner := serverAccount, agentOwner
+	t.Cleanup(func() { serverAccount, agentOwner = oldServer, oldOwner })
+	serverAccount = func(windows.Handle) (*windows.SID, error) { return nil, windows.ERROR_ACCESS_DENIED }
+	name := fmt.Sprintf(`\\.\pipe\wea-notify-test-owner-%d`, os.Getpid())
+	squat(t, name+"-notices")
+
+	var seen *windows.SID
+	agentOwner = func(sid *windows.SID) bool { seen = sid; return true }
+	f, err := openPipe(name+"-notices", windows.GENERIC_READ)
+	if err != nil {
+		t.Fatalf("a pipe with the expected owner was refused: %v", err)
+	}
+	f.Close()
+	// The owner of what this process creates is its account, or the
+	// Administrators group when it runs elevated or as LocalSystem.
+	if seen == nil || !(seen.Equals(selfSID(t)) || seen.IsWellKnown(windows.WinBuiltinAdministratorsSid)) {
+		t.Fatalf("owner read from the pipe: %v", seen)
+	}
+
+	agentOwner = func(*windows.SID) bool { return false }
+	if _, err := openPipe(name+"-notices", windows.GENERIC_READ); !errors.Is(err, errNotTheAgent) {
+		t.Fatalf("a pipe with another owner: %v, want errNotTheAgent", err)
+	}
+	// An error that is not a refusal is not answered by the owner.
+	serverAccount = func(windows.Handle) (*windows.SID, error) { return nil, windows.ERROR_INVALID_HANDLE }
+	agentOwner = func(*windows.SID) bool { return true }
+	if _, err := openPipe(name+"-notices", windows.GENERIC_READ); err == nil || errors.Is(err, errNotTheAgent) {
+		t.Fatalf("a server that cannot be read at all: %v", err)
+	}
+}
+
+// The default owner check takes the two owners LocalSystem's objects have.
+func TestAgentOwner(t *testing.T) {
+	for kind, want := range map[windows.WELL_KNOWN_SID_TYPE]bool{
+		windows.WinLocalSystemSid: true, windows.WinBuiltinAdministratorsSid: true,
+		windows.WinLocalServiceSid: false, windows.WinNetworkServiceSid: false, windows.WinBuiltinUsersSid: false,
+	} {
+		sid, err := windows.CreateWellKnownSid(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agentOwner(sid) != want {
+			t.Errorf("%s: owner check = %v, want %v", sid, !want, want)
+		}
+	}
+}
