@@ -191,6 +191,8 @@ type Fields struct {
 	Unit string
 	// Finding is the posture finding that names the file, if any.
 	Finding string
+	// Fix is the kind of fix the agent expects: one of Templates.
+	Fix string
 }
 
 // Check reports whether every case field is a typed value.
@@ -198,10 +200,13 @@ func (f Fields) Check() error {
 	for _, v := range []struct {
 		name, value string
 		required    bool
-	}{{"rule", f.Rule, true}, {"unit", f.Unit, true}, {"finding", f.Finding, false}} {
+	}{{"rule", f.Rule, true}, {"unit", f.Unit, true}, {"finding", f.Finding, false}, {"fix", f.Fix, false}} {
 		if v.value == "" && v.required || !typed(v.value) {
 			return fmt.Errorf("%w: %s", ErrBadFields, v.name)
 		}
+	}
+	if f.Fix != "" && !ValidTemplate(f.Fix) {
+		return fmt.Errorf("%w: fix", ErrBadFields)
 	}
 	return nil
 }

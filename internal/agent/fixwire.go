@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -79,6 +81,9 @@ const (
 	// probeWait is how long a probe may stay unanswered before it counts
 	// as a failed check.
 	probeWait = 2 * time.Minute
+	// failedChecks is how many checks in a row must fail before the
+	// original is restored.
+	failedChecks = 3
 )
 
 // Stages of a fix.
@@ -106,6 +111,12 @@ type fixRecord struct {
 	Unit    string `json:"unit"`
 	Finding string `json:"finding,omitempty"`
 	Stage   string `json:"stage"`
+	// Want is the kind of fix the case calls for, and Weak the number of
+	// lines of the file that hold its mistake. Left is how many the drafted
+	// fix leaves.
+	Want string `json:"want,omitempty"`
+	Weak int    `json:"weak,omitempty"`
+	Left int    `json:"left,omitempty"`
 
 	Request     uint64    `json:"request,omitempty"`
 	RequestedAt time.Time `json:"requested_at,omitzero"`
@@ -135,6 +146,10 @@ type fixRecord struct {
 	ProbeAt time.Time `json:"probe_at,omitzero"`
 	// Probed counts the probes answered inside the window.
 	Probed int `json:"probed,omitempty"`
+	// Failed counts the checks in a row that failed. A failed check is
+	// asked again on the next pass; failedChecks in a row restore the
+	// original.
+	Failed int `json:"failed,omitempty"`
 	// PausedAt is when the agent's own hold of a unit of the site began to
 	// keep the window from being checked. Zero when it is running.
 	PausedAt time.Time `json:"paused_at,omitzero"`
@@ -263,7 +278,12 @@ func typedName(s string) string {
 // fixCandidate takes a file a case points at. Nothing is sent from here:
 // an eligible file is queued as a draft for the notifier, and a file that
 // is not the baseline's opens the case that offers Quarantine.
-func (a *Agent) fixCandidate(site Site, path, rule, unit, finding string, now time.Time) {
+//
+// want is the kind of fix the case calls for, or "" for a case that names
+// a file and not a kind of mistake. A file is eligible only when the
+// mistake is written in it (codefix.Weak) and the file is one a fix may
+// change (codefix.ForbiddenFile).
+func (a *Agent) fixCandidate(site Site, path, rule, unit, finding string, want codefix.Template, now time.Time) {
 	p := a.store.Current()
 	if p == nil || site.Root == "" || !listed(p.Site.Allowlists[KeyFixSites], site.Name) {
 		return
@@ -317,8 +337,52 @@ func (a *Agent) fixCandidate(site Site, path, rule, unit, finding string, now ti
 		}
 		return
 	}
-	rec.Stage = fixDrafting
+	rel, err := filepath.Rel(site.Root, path)
+	if err != nil {
+		return
+	}
+	var at []int
+	if want == "" {
+		want, at, _ = codefix.AnyWeak(lang, src)
+	} else {
+		at = codefix.Weak(lang, want, src)
+	}
+	if len(at) == 0 {
+		// The request was refused at the door and nothing in the file reads
+		// as the mistake: there is nothing a fix would repair.
+		a.logf("site %s: %s holds no code a fix answers for rule %s; it is not sent", site.Name, path, rec.Rule)
+		return
+	}
+	if why, no := codefix.ForbiddenFile(filepath.ToSlash(rel), want); no {
+		a.logf("site %s: %s is %s; a fix does not change it", site.Name, path, why)
+		return
+	}
+	rec.Want, rec.Weak, rec.Stage = string(want), len(at), fixDrafting
 	a.st.Drafts[key] = rec
+}
+
+// fixProbes are the addresses asked before and after a fix of a file: the
+// site's own probes and, when the file is a page of the site, the page
+// itself, by a plain GET with no query. The page is asked at the address of
+// the first probe.
+func fixProbes(site Site, file string) []string {
+	if len(site.Probes) == 0 || len(site.Probes) >= wire.MaxProbes {
+		return site.Probes
+	}
+	docRoot := filepath.Join(site.Root, filepath.FromSlash(site.DocRoot))
+	rel, err := filepath.Rel(docRoot, file)
+	u, perr := url.Parse(site.Probes[0])
+	if err != nil || perr != nil || !within(docRoot, file) {
+		return site.Probes
+	}
+	page := *u
+	page.Path = path.Join("/", site.URLBase, filepath.ToSlash(rel))
+	page.RawPath, page.RawQuery, page.Fragment = "", "", ""
+	s := page.String()
+	if !wire.LoopbackURL(s) || listed(site.Probes, s) {
+		return site.Probes
+	}
+	return append(append([]string(nil), site.Probes...), s)
 }
 
 // readSite reads a page under a site root by handle: a regular file that
@@ -391,7 +455,7 @@ func (a *Agent) sendDrafts(now time.Time) {
 		}
 		masked, _ := codefix.MaskSecrets(src)
 		rec.Request = a.nextRequest()
-		line, err := wire.EncodeDraft(wire.Draft{ID: rec.Request, Rule: rec.Rule, Unit: rec.Unit, Finding: rec.Finding,
+		line, err := wire.EncodeDraft(wire.Draft{ID: rec.Request, Rule: rec.Rule, Unit: rec.Unit, Finding: rec.Finding, Fix: rec.Want,
 			Name: filepath.Base(rec.Path), Lang: rec.Lang}, masked)
 		if err != nil {
 			a.logf("site %s: draft request for %s not sent: %v", rec.Site, rec.Path, err)
@@ -405,7 +469,7 @@ func (a *Agent) sendDrafts(now time.Time) {
 		}
 		rec.link, rec.RequestedAt, rec.Tries = a.linkN, now, rec.Tries+1
 		// What the site answers before the fix, to compare with later.
-		rec.BeforeID = a.probe(site.Probes)
+		rec.BeforeID = a.probe(fixProbes(site, rec.Path))
 		return
 	}
 }
@@ -450,6 +514,21 @@ func (a *Agent) handleDrafted(ctx context.Context, m wire.Drafted, now time.Time
 		return
 	}
 	lang := codefix.Lang(rec.Lang)
+	// What a fix may not be, whatever the mode and whoever taps: a change
+	// to a line that signs a visitor in, checks what they may do or does
+	// cryptography, and a change that leaves the mistake in the file.
+	if why, no := codefix.Protected(patch); no {
+		a.logf("site %s: the drafted fix for %s was not accepted: %s", rec.Site, rec.Path, why)
+		return
+	}
+	want := codefix.Template(rec.Want)
+	if src, err := readSite(site.Root, rec.Path); err != nil || sumOf(src) != rec.SHA256 {
+		delete(a.st.FixSeen, rec.Key)
+		return
+	} else if rec.Left = len(codefix.Weak(lang, want, patch.Result)); codefix.StillWeak(lang, want, src, patch) {
+		a.logf("site %s: the drafted fix for %s was not accepted: the code it was drafted for is still in the file", rec.Site, rec.Path)
+		return
+	}
 	switch err := a.syntaxOK(ctx, site, rec.Path, lang, filepath.Base(rec.Path), patch.Result); {
 	case errors.Is(err, syntax.ErrNoSyntaxCheck):
 		rec.NoSyntax = true
@@ -463,11 +542,12 @@ func (a *Agent) handleDrafted(ctx context.Context, m wire.Drafted, now time.Time
 	}
 	limit := threshold(p, thresholdFixLines, 0)
 	autoSite := a.isAutoSite(rec.Site)
-	// Auto mode lifts the template and local-syntax-checker requirements (e.g.
-	// standalone .aspx/.jsp files that have no single-file compiler), relying
-	// on diff validation, the deny-list, the changed-line cap, and loopback
-	// health probes with automatic rollback. If a syntax checker DOES exist
-	// and fails, the draft was already rejected above.
+	// Nothing is applied by itself but a fix the agent recognizes as the
+	// kind the case called for. Auto mode lifts the pack's template list and
+	// the local-syntax-checker requirement (standalone .aspx/.jsp files have
+	// no single-file compiler), relying on diff validation, the deny-list,
+	// the changed-line cap, and loopback probes with automatic rollback. If
+	// a syntax checker does exist and fails, the draft was rejected above.
 	autoLimit := limit
 	if autoLimit == 0 {
 		autoLimit = defaultAutoFixLines
@@ -478,16 +558,24 @@ func (a *Agent) handleDrafted(ctx context.Context, m wire.Drafted, now time.Time
 	if why, weakens := codefix.RemovedCheck(patch); weakens {
 		rec.Weakens = why
 	}
-	rec.Auto = len(site.Probes) > 0 && a.env.WriteAs != nil && rec.Weakens == "" &&
+	expected := rec.Template != "" && rec.Template == rec.Want
+	// A site that did not answer before the fix cannot show what the fix
+	// did to it: such a fix waits for the operator.
+	answered := len(rec.Before) > 0
+	for _, s := range rec.Before {
+		answered = answered && !failing(s)
+	}
+	rec.Auto = answered && len(site.Probes) > 0 && a.env.WriteAs != nil && rec.Weakens == "" && expected &&
 		((autoSite && rec.Added+rec.Removed <= autoLimit) ||
-			(!rec.NoSyntax && rec.Template != "" && listed(p.Site.Allowlists[KeyFixTemplates], rec.Template) && rec.Added+rec.Removed <= limit))
+			(!rec.NoSyntax && listed(p.Site.Allowlists[KeyFixTemplates], rec.Template) && rec.Added+rec.Removed <= limit))
 
 	what := fmt.Sprintf("drafted fix of %s for rule %s: +%d -%d lines", filepath.Base(rec.Path), rec.Rule, rec.Added, rec.Removed)
-	if rec.Template != "" {
-		what += ", template " + rec.Template
+	what += ". Checks: " + fixReport(rec, len(fixProbes(site, rec.Path)), len(site.Probes))
+	if !answered && len(site.Probes) > 0 {
+		what += ". The site did not answer every probe before the fix, so the fix could not be checked after it: it waits for the operator"
 	}
-	if rec.NoSyntax {
-		what += ", no syntax check exists for this file"
+	if !expected {
+		what += ". It is not the kind of fix the case called for: it waits for the operator in every mode"
 	}
 	if rec.Weakens != "" {
 		what += ", " + rec.Weakens + ": it waits for the operator in every mode"
@@ -523,6 +611,38 @@ func (a *Agent) handleDrafted(ctx context.Context, m wire.Drafted, now time.Time
 	}
 	x := a.extra(c.ID)
 	x.Site, x.Path, x.Fix, x.Detail = site.Name, rec.Path, rec, detail
+}
+
+// fixReport says what the agent checked about a drafted fix, for the
+// operator who reads the case: every item is the agent's own reading of
+// the file and the diff, none is the model's word.
+func fixReport(rec *fixRecord, probes, own int) string {
+	parts := []string{
+		"the file is the approved one",
+		fmt.Sprintf("%s code found on %d line(s), %d left after the fix", rec.Want, rec.Weak, rec.Left),
+	}
+	switch {
+	case rec.Template == "":
+		parts = append(parts, "the diff is not one of the fix templates")
+	case rec.Template == rec.Want:
+		parts = append(parts, "the diff is the template "+rec.Template)
+	default:
+		parts = append(parts, "the diff is the template "+rec.Template+", not "+rec.Want)
+	}
+	if rec.NoSyntax {
+		parts = append(parts, "no syntax check exists for this file")
+	} else {
+		parts = append(parts, "syntax check passed")
+	}
+	switch {
+	case probes == 0:
+		parts = append(parts, "no probe is configured, so nothing is asked of the site after it")
+	case probes > own:
+		parts = append(parts, fmt.Sprintf("%d address(es) asked before and after, the page itself among them", probes))
+	default:
+		parts = append(parts, fmt.Sprintf("%d address(es) asked before and after", probes))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // validated makes the real diff from the masked one and validates it
@@ -739,7 +859,7 @@ func (a *Agent) writeFix(ctx context.Context, rec *fixRecord, site Site, now tim
 	}
 	delete(a.st.FixWrites, rec.Key)
 	rec.Applied, rec.AppliedAt, rec.Until, rec.Stage = &applied, now, now.Add(a.fixWindow()), fixApplied
-	rec.ProbeID, rec.ProbeAt, rec.Probed = a.probe(site.Probes), now, 0
+	rec.ProbeID, rec.ProbeAt, rec.Probed = a.probe(fixProbes(site, rec.Path)), now, 0
 	// The patched content is the site's own from now on: the script-hash
 	// check does not report the agent's own fix.
 	a.rebase(site, rec.Path, applied.Patched)
@@ -875,19 +995,25 @@ func rollbackReason(err error) string {
 // needs_help case of that fix.
 func (a *Agent) rollBack(ctx context.Context, id uint64, rec *fixRecord, site Site, why string, now time.Time) {
 	x := a.extra(id)
+	// A restored original is a finished event: the operator is told once
+	// and nothing waits on a tap. Only an original that is not back needs
+	// somebody.
+	state := cases.Open
 	reason := "A code fix failed a check inside its rollback window. The original file was restored byte for byte."
 	if err := a.restoreOriginal(ctx, rec, site); err != nil {
 		a.logf("case %d: rollback of %s did not finish: %v", id, rec.Path, err)
+		state = cases.NeedsHelp
 		reason = "A code fix failed a check inside its rollback window and the original file could not be restored."
 		x.Detail = "check failed (" + why + "); the original was not restored: " + rollbackReason(err)
 		rec.Stage = fixKept
 	} else {
 		rec.Stage = fixRolledBack
-		x.Detail = "check failed (" + why + "); the original of " + filepath.Base(rec.Path) + " was restored byte for byte."
+		x.Detail = "check failed (" + why + "); the original of " + filepath.Base(rec.Path) + " was restored byte for byte." +
+			" Nothing is asked of you. The same content is not drafted again; a changed file is looked at anew."
 	}
 	base := hashKey(RuleFixRolledBack, rec.Key+"\x00"+rec.SHA256)
 	if c, created, err := a.book.OpenOnce(cases.Spec{Key: base, Rule: RuleFixRolledBack, Unit: site.Name,
-		Action: cases.AlertOnly, State: cases.NeedsHelp, Reason: reason}, now); err == nil && created {
+		Action: cases.AlertOnly, State: state, Reason: reason}, now); err == nil && created {
 		hx := a.extra(c.ID)
 		hx.Site, hx.Path, hx.Detail = site.Name, rec.Path, x.Detail
 	}
@@ -930,7 +1056,7 @@ func (a *Agent) handleProbed(ctx context.Context, m wire.Probed, now time.Time) 
 		}
 		rec.ProbeID, a.dirty = 0, true
 		site, ok := a.site(rec.Site)
-		if !ok || len(m.Status) != len(site.Probes) {
+		if !ok || len(m.Status) != len(fixProbes(site, rec.Path)) {
 			return
 		}
 		if !rec.PausedAt.IsZero() || a.siteHeld(site) {
@@ -939,13 +1065,23 @@ func (a *Agent) handleProbed(ctx context.Context, m wire.Probed, now time.Time) 
 			return
 		}
 		rec.Probed++
-		if i, bad := newlyFailing(rec.Before, m.Status); bad {
-			what := "the health probe"
-			if i > 0 {
-				what = fmt.Sprintf("replayed request %d", i)
-			}
-			a.rollBack(ctx, id, rec, site, fmt.Sprintf("%s answered %d", what, m.Status[i]), now)
+		i, bad := newlyFailing(rec.Before, m.Status)
+		if !bad {
+			rec.Failed = 0
+			return
 		}
+		if rec.Failed++; rec.Failed < failedChecks {
+			// A server that reloads a changed page fails requests for a
+			// moment. The same addresses are asked again on the next pass,
+			// and the original comes back only when every one of the
+			// checks in a row fails.
+			return
+		}
+		what := fmt.Sprintf("probe %d of the site", i+1)
+		if i >= len(site.Probes) {
+			what = "the patched page"
+		}
+		a.rollBack(ctx, id, rec, site, fmt.Sprintf("%s answered %d in %d checks in a row", what, m.Status[i], rec.Failed), now)
 		return
 	}
 	a.Dropped++
@@ -1054,12 +1190,16 @@ func (a *Agent) watchFixes(ctx context.Context, now time.Time) {
 				a.rollBack(ctx, id, rec, site, "no probe was answered inside the window", now)
 				continue
 			}
+			if rec.Failed > 0 {
+				a.rollBack(ctx, id, rec, site, "the last check inside the window failed", now)
+				continue
+			}
 			rec.Stage, a.dirty = fixKept, true
 			x.Detail = fmt.Sprintf("fix of %s kept: the rollback window ended with no failed check. Undo fix still restores the original.", filepath.Base(rec.Path))
 			continue
 		}
-		if rec.ProbeID == 0 && len(site.Probes) > 0 && now.Sub(rec.ProbeAt) >= probeEvery {
-			rec.ProbeID, rec.ProbeAt, a.dirty = a.probe(site.Probes), now, true
+		if rec.ProbeID == 0 && len(site.Probes) > 0 && (rec.Failed > 0 || now.Sub(rec.ProbeAt) >= probeEvery) {
+			rec.ProbeID, rec.ProbeAt, a.dirty = a.probe(fixProbes(site, rec.Path)), now, true
 		}
 	}
 }

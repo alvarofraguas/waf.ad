@@ -19,6 +19,7 @@ import (
 	"web-edge-agent/internal/build"
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/checks"
+	"web-edge-agent/internal/codefix"
 	"web-edge-agent/internal/dbaudit"
 	"web-edge-agent/internal/egress"
 	"web-edge-agent/internal/execfeed"
@@ -752,8 +753,10 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 			a.st.Windows[key] = window{CaseID: c.ID, Until: rec.Time.Add(a.duplicateWindow())}
 			x.Sent, a.dirty = "", true
 			if action == cases.Reject {
-				if path, ok := pageOf(site, rec.Path); ok {
-					a.fixCandidate(site, path, rec.Rule, site.Name, "", rec.Time)
+				if want, fixable := codefix.FixFor(rec.Rule); fixable {
+					if path, ok := pageOf(site, rec.Path); ok {
+						a.fixCandidate(site, path, rec.Rule, site.Name, "", want, rec.Time)
+					}
 				}
 			}
 			return
@@ -790,10 +793,11 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 	a.st.Windows[key] = window{CaseID: c.ID, Until: rec.Time.Add(a.duplicateWindow())}
 	// The page a signed pattern matched is a candidate for a code fix. The
 	// request path only selects one of the site's own files: the file is
-	// sent only when its hash is the baseline's or an approved deploy's.
-	if action == cases.Reject {
+	// sent only when its hash is the baseline's or an approved deploy's,
+	// and only for a rule whose family names a mistake a fix answers.
+	if want, fixable := codefix.FixFor(rec.Rule); fixable && action == cases.Reject {
 		if path, ok := pageOf(site, rec.Path); ok {
-			a.fixCandidate(site, path, rec.Rule, site.Name, "", rec.Time)
+			a.fixCandidate(site, path, rec.Rule, site.Name, "", want, rec.Time)
 		}
 	}
 }

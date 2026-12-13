@@ -1,0 +1,137 @@
+package codefix
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestFixFor(t *testing.T) {
+	for rule, want := range map[string]Template{
+		"sqli.union-select-query": TemplateSQL,
+		"xss.script-tag":          TemplateEscape,
+		"traversal.dot-dot":       TemplatePath,
+		"rfi.remote-include":      TemplatePath,
+	} {
+		if got, ok := FixFor(rule); !ok || got != want {
+			t.Errorf("%s: %q %v, want %q", rule, got, ok, want)
+		}
+	}
+	for _, rule := range []string{"scanner.tool-name", "cmdi.shell-word", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
+		if got, ok := FixFor(rule); ok && rule != "sqli" {
+			t.Errorf("%s: a fix of kind %q answers it", rule, got)
+		}
+	}
+}
+
+func TestForbiddenFile(t *testing.T) {
+	for _, rel := range []string{
+		"vendor/lib/db.php", "app/node_modules/x/index.js", "wp-includes/query.php", "wp-admin/edit.php",
+		"lib/site-packages/orm/base.py", ".git/hooks/post-merge.py", "static/app.min.js",
+		"wp-config.php", "config.php", "app/settings.py", "inc/database.php", `inc\Config.PHP`,
+	} {
+		if _, no := ForbiddenFile(rel, TemplateSQL); !no {
+			t.Errorf("%s: a fix may change it", rel)
+		}
+	}
+	for _, rel := range []string{"orders.php", "shop/cart/view.php", "app/views.py", "reconfigure.php", "vendors.php", "admin/users.jsp"} {
+		if why, no := ForbiddenFile(rel, TemplateSQL); no {
+			t.Errorf("%s: forbidden as %s", rel, why)
+		}
+	}
+	// A settings file is open to the fix that turns a debug flag off, and
+	// to no other; third-party code is closed to it too.
+	if _, no := ForbiddenFile("app/settings.py", TemplateDebug); no {
+		t.Error("debug-off may not change a settings file")
+	}
+	if _, no := ForbiddenFile("vendor/app/settings.py", TemplateDebug); !no {
+		t.Error("debug-off may change third-party code")
+	}
+}
+
+func TestProtected(t *testing.T) {
+	for _, line := range []string{
+		`if (!password_verify($pass, $row['hash'])) {`,
+		`session_start();`,
+		`    if not check_password_hash(user.pw, form.pw):`,
+		`if (!hmac.compare_digest(a, b)) {`,
+		`const ok = crypto.timingSafeEqual(a, b);`,
+		`if (!current_user_can('edit_posts')) {`,
+		`MessageDigest md = MessageDigest.getInstance("SHA-256");`,
+		`before_action :authenticate_user!`,
+	} {
+		for _, p := range []*Patch{{AddedLines: []string{line}}, {RemovedLines: []string{line}}} {
+			if _, no := Protected(p); !no {
+				t.Errorf("a fix may change: %s", line)
+			}
+		}
+	}
+	for _, line := range []string{
+		`$stmt = $db->prepare("SELECT id FROM users WHERE password = ?");`,
+		`$stmt->bind_param('s', $session);`,
+		`echo htmlspecialchars($row['login']);`,
+		`// password_verify( is called by the caller`,
+		`$authorized_by = $row['authorize'];`,
+	} {
+		if why, no := Protected(&Patch{AddedLines: []string{line}}); no {
+			t.Errorf("%s: %s", line, why)
+		}
+	}
+}
+
+func TestWeak(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		lang Lang
+		kind Template
+		src  string
+		want int
+	}{
+		{"php statement joined to a value", PHP, TemplateSQL, "<?php\n$r = $db->query(\"SELECT a FROM t WHERE id = \" . $id);\n", 1},
+		{"php prepared statement", PHP, TemplateSQL, "<?php\n$s = $db->prepare(\"SELECT a FROM t WHERE id = ?\");\n$s->bind_param('i', $id);\n", 0},
+		{"php fixed statement", PHP, TemplateSQL, "<?php\n$r = $db->query(\"SELECT a FROM t WHERE live = 1\");\n", 0},
+		{"python formatted statement", Python, TemplateSQL, "cur.execute(\"SELECT a FROM t WHERE id = %s\" % ident)\n", 1},
+		{"python bound statement", Python, TemplateSQL, "cur.execute(\"SELECT a FROM t WHERE id = %s\", (ident,))\n", 0},
+		{"a comment is not code", PHP, TemplateSQL, "<?php\n// $db->query(\"SELECT a FROM t WHERE id = \" . $id);\n", 0},
+		{"php value written out", PHP, TemplateEscape, "<?php\necho $_GET['name'];\necho htmlspecialchars($row['item']);\necho 'fixed text';\n", 1},
+		{"aspx value written out", CSharp, TemplateEscape, "<div><%= Request[\"q\"] %></div>\n<div><%: Request[\"q\"] %></div>\n", 1},
+		{"php open by a value", PHP, TemplatePath, "<?php\n$f = fopen($dir . $_GET['f'], 'r');\n", 1},
+		{"php open by fixed text", PHP, TemplatePath, "<?php\n$f = fopen('/var/data/list.txt', 'r');\ninclude 'header.php';\n", 0},
+		{"php open after a check", PHP, TemplatePath, "<?php\n$p = realpath($dir . '/' . $name);\nif (strpos($p, $dir) !== 0) { exit; }\n$f = fopen($p, 'r');\n", 0},
+		{"debug flag on", Python, TemplateDebug, "DEBUG = True\nALLOWED = ['x']\n", 1},
+		{"debug flag off", Python, TemplateDebug, "DEBUG = False\n", 0},
+	} {
+		if got := Weak(c.lang, c.kind, []byte(c.src)); len(got) != c.want {
+			t.Errorf("%s: lines %v, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// The fixture page holds a statement built from a value; the fixture fix
+// binds it, and the file it leaves holds none.
+func TestStillWeak(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("testdata", "orders.php"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff, err := os.ReadFile(filepath.Join("testdata", "param.diff"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := Weak(PHP, TemplateSQL, src); len(at) != 1 {
+		t.Fatalf("lines of the fixture: %v", at)
+	}
+	if kind, _, ok := AnyWeak(PHP, src); !ok || kind != TemplateSQL {
+		t.Fatalf("kind found in the fixture: %q", kind)
+	}
+	p, err := Validate(File{Name: "orders.php", Lang: PHP, Source: src}, diff, Limits{OperatorApproved: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if StillWeak(PHP, TemplateSQL, src, p) {
+		t.Error("the fixture fix leaves the statement built from a value")
+	}
+	if !StillWeak(PHP, TemplateSQL, src, &Patch{Result: src}) || !StillWeak(PHP, TemplateSQL, src, nil) {
+		t.Error("a patch that changes nothing passes")
+	}
+}

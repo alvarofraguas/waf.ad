@@ -354,7 +354,11 @@ func (a *Agent) finding(ctx context.Context, site Site, f posture.Finding, seen 
 		// A finding that names a code file and has no plan of its own is a
 		// candidate for a code fix. A key file is never one.
 		if tier == tierReport && f.Kind != posture.KindTLSKey {
-			a.fixCandidate(site, f.Path, rule, site.Name, string(f.Kind), now)
+			var want codefix.Template
+			if f.Kind == posture.KindDebug {
+				want = codefix.TemplateDebug
+			}
+			a.fixCandidate(site, f.Path, rule, site.Name, string(f.Kind), want, now)
 		}
 	}
 	if len(auto) > 0 {

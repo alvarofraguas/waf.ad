@@ -1008,7 +1008,7 @@ func (a *Agent) hold(ctx context.Context, s Signal, now time.Time) (covered bool
 	}
 	// The script under a held service is a candidate for a code fix.
 	if site, ok := a.site(x.Site); ok && s.Path != "" {
-		a.fixCandidate(site, s.Path, s.Rule, s.Unit, "", now)
+		a.fixCandidate(site, s.Path, s.Rule, s.Unit, "", "", now)
 	}
 	held, _ := a.book.Get(c.ID)
 	a.checkRelease(ctx, held, now)

@@ -179,7 +179,7 @@ func TestRequestCarriesMaskedFileAndNoTools(t *testing.T) {
 		t.Fatal("first message is not the fixed instructions")
 	}
 	user := body.Messages[1].Content
-	wantHead := "rule: sqli-concat-01\nunit: php-fpm.service\nfinding: posture.sql-concat\nfile: orders.php\nlanguage: php\n" + fileOpens
+	wantHead := "rule: sqli-concat-01\nunit: php-fpm.service\nfinding: posture.sql-concat\nfix: \nfile: orders.php\nlanguage: php\n" + fileOpens
 	if body.Messages[1].Role != "user" || !strings.HasPrefix(user, wantHead) || !strings.HasSuffix(user, fileShuts) {
 		t.Fatalf("user message is not the template:\n%s", user)
 	}

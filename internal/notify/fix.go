@@ -130,7 +130,7 @@ func (n *Notifier) drafted(ctx context.Context, m wire.Draft) []byte {
 	client := &draft.Client{Endpoint: n.cfg.Endpoint, Model: n.cfg.Model, Key: n.cfg.Key, HTTP: n.http}
 	ctx, cancel := context.WithTimeout(ctx, draftTime)
 	defer cancel()
-	diff, err := client.Draft(ctx, file, codefix.Fields{Rule: m.Rule, Unit: m.Unit, Finding: m.Finding})
+	diff, err := client.Draft(ctx, file, codefix.Fields{Rule: m.Rule, Unit: m.Unit, Finding: m.Finding, Fix: m.Fix})
 	switch {
 	case err == nil:
 		return answer(diff, "")

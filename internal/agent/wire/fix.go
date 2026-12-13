@@ -65,9 +65,11 @@ type Draft struct {
 	Rule    string `json:"rule"`
 	Unit    string `json:"unit"`
 	Finding string `json:"finding,omitempty"`
-	Name    string `json:"name"`
-	Lang    string `json:"lang"`
-	Source  string `json:"source"`
+	// Fix is the kind of fix the agent expects.
+	Fix    string `json:"fix,omitempty"`
+	Name   string `json:"name"`
+	Lang   string `json:"lang"`
+	Source string `json:"source"`
 }
 
 // Drafted answers a Draft. Diff is base64 and set only when OK.
@@ -172,7 +174,7 @@ func (d Draft) check() error {
 	if d.Type != TypeDraft || d.V != Version || d.ID == 0 {
 		return drop("not a version %d draft request", Version)
 	}
-	if !typedField(d.Rule, true) || !typedField(d.Unit, true) || !typedField(d.Finding, false) || !typedField(d.Lang, true) {
+	if !typedField(d.Rule, true) || !typedField(d.Unit, true) || !typedField(d.Finding, false) || !typedField(d.Fix, false) || !typedField(d.Lang, true) {
 		return drop("a draft field is not a typed value")
 	}
 	if d.Name == "" || len(d.Name) > 255 || !plain(d.Name, 255) || strings.ContainsAny(d.Name, `/\`) {
