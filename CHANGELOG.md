@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Request rate per source** (`cap.request-rate`). The front door counts
+  each source's requests in a short window, over every connection and
+  protocol, and answers 429 past the site's number: 1000 requests in 10
+  seconds by default (`source-rate-requests`, `source-rate-seconds`; 0 turns
+  it off). Trusted networks are not counted, and clients behind a trusted
+  hop are counted one by one.
 - **Who can read the site's TLS key** (`posture.tls_key_readable_by_web_account`,
   Linux). The posture scan reports the key file a site is served with when
   the account its web workers run as can read it, and says how: as owner,

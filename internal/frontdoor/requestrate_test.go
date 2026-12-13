@@ -1,0 +1,90 @@
+package frontdoor
+
+import (
+	"net/netip"
+	"testing"
+	"time"
+
+	"web-edge-agent/internal/pack"
+)
+
+// Section 9: one source may send the site's number of requests in the
+// request window. The next ones are answered 429 until the window ends; the
+// window is reported once; another source and a trusted network are not
+// affected; 0 turns the limit off.
+func TestRequestRatePerSource(t *testing.T) {
+	s := newSite(t, func(p *pack.Pack) {
+		p.Site.Thresholds["source-rate-requests"] = 3
+		p.Site.Thresholds["source-rate-seconds"] = 10
+		p.Site.TrustedNetworks = []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	})
+	for i := 0; i < 3; i++ {
+		want(t, s.do(srcA, get("/")), 200)
+	}
+	before := len(s.web.got())
+	want(t, s.do(srcA, get("/")), 429)
+	want(t, s.do(srcA, get("/other")), 429)
+	if len(s.web.got()) != before {
+		t.Fatal("a request over the limit reached the web server")
+	}
+	if n := s.count(RuleCapRequests); n != 1 {
+		t.Fatalf("%d reports of one window", n)
+	}
+	want(t, s.do(srcB, get("/")), 200)
+	for i := 0; i < 6; i++ {
+		want(t, s.do("198.51.100.20", get("/")), 200)
+	}
+	// A later window starts the count again, and is reported again once the
+	// duplicate window of the first report is over.
+	s.advance(61 * time.Second)
+	for i := 0; i < 3; i++ {
+		want(t, s.do(srcA, get("/")), 200)
+	}
+	want(t, s.do(srcA, get("/")), 429)
+	if n := s.count(RuleCapRequests); n != 2 {
+		t.Fatalf("%d reports of two windows", n)
+	}
+
+	off := newSite(t, func(p *pack.Pack) { p.Site.Thresholds["source-rate-requests"] = 0 })
+	for i := 0; i < 20; i++ {
+		want(t, off.do(srcA, get("/")), 200)
+	}
+}
+
+// The count is fixed memory: a source that is counting is kept when the
+// table is full, and a source the table cannot hold is not limited.
+func TestRequestRateTable(t *testing.T) {
+	cfg := &Config{RateRequests: 2, RateSeconds: 10, NewConnsPerSec: 1, ConnsPerSource: 1, ConnsTotal: 1}
+	c := NewCaps()
+	now := time.Unix(1_800_000_000, 0)
+	a := netip.MustParseAddr("203.0.113.7")
+	for i := 0; i < 2; i++ {
+		if over, _ := c.Request(cfg, a, now); over {
+			t.Fatal("under the limit")
+		}
+	}
+	if over, first := c.Request(cfg, a, now); !over || !first {
+		t.Fatal("the request that crossed the limit")
+	}
+	if over, first := c.Request(cfg, a, now.Add(time.Second)); !over || first {
+		t.Fatal("a later request of the same window")
+	}
+	// An IPv6 source is counted by its /64.
+	for i, addr := range []string{"2001:db8::1", "2001:db8::2", "2001:db8::3"} {
+		if over, _ := c.Request(cfg, netip.MustParseAddr(addr), now); over != (i == 2) {
+			t.Fatalf("%s: over=%v", addr, over)
+		}
+	}
+	for i := 0; len(c.sources) < maxSources; i++ {
+		c.Request(cfg, netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), now)
+	}
+	if over, _ := c.Request(cfg, netip.MustParseAddr("192.0.2.200"), now.Add(2*time.Second)); over {
+		t.Fatal("a source the full table does not hold was limited")
+	}
+	if over, _ := c.Request(cfg, a, now.Add(2*time.Second)); !over {
+		t.Fatal("a counting source was dropped from the full table")
+	}
+	if len(c.sources) > maxSources {
+		t.Fatalf("%d sources", len(c.sources))
+	}
+}

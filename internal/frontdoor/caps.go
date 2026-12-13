@@ -25,6 +25,10 @@ type sourceCaps struct {
 	ws     int
 	second int64 // the second the rate window covers
 	opened int   // connections opened in that second
+	// rateUntil is the second the request window ends at, and requests
+	// the requests counted in it.
+	rateUntil int64
+	requests  uint64
 }
 
 // NewCaps returns an empty cap table.
@@ -36,7 +40,7 @@ func (c *Caps) get(key netip.Addr, now time.Time) *sourceCaps {
 	}
 	if len(c.sources) >= maxSources {
 		for k, s := range c.sources {
-			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() {
+			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil {
 				delete(c.sources, k)
 			}
 		}
@@ -94,6 +98,29 @@ func (c *Caps) Release(cfg *Config, src netip.Addr) {
 		s.conns--
 		c.total--
 	}
+}
+
+// Request counts one request of src in the request window of the site. over
+// is true for each request past the site's number in that window, and first
+// only for the one that crossed it, so a window is reported once. A source
+// on the trusted network, and a trusted hop that stands for many clients
+// under its own address, are not counted. A table that is full counts
+// nothing for a source it does not hold: the connection caps still bound it.
+func (c *Caps) Request(cfg *Config, src netip.Addr, now time.Time) (over, first bool) {
+	if cfg.RateRequests == 0 || cfg.Trusted(src) || inPrefixes(cfg.TrustedHops, src) {
+		return false, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.get(sourceKey(src), now)
+	if s == nil {
+		return false, false
+	}
+	if sec := now.Unix(); sec >= s.rateUntil {
+		s.rateUntil, s.requests = sec+cfg.RateSeconds, 0
+	}
+	s.requests++
+	return s.requests > cfg.RateRequests, s.requests == cfg.RateRequests+1
 }
 
 // AdmitWebSocket counts an upgraded connection under its own cap.
