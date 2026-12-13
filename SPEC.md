@@ -398,6 +398,8 @@ These raise one `needs_help` case each, and the rules that depend on them do not
 - The pack in force has expired.
 - A database audit log named by the pack is missing. Statement rules do not pretend to run. The agent does not turn the log on.
 
+On Linux the posture scan also looks at the private key file each site is served with (`tls_key` in the host wiring; setup writes it). A web server reads its key before it gives up root, so the account its workers and the application run as has no need of the file. When that account can read it, as its owner, through one of its groups, or because every account can, and can pass through every directory above it, the case `posture.tls_key_readable_by_web_account` says which. A key every account can read comes with a plan that takes that away, and the plan waits for approval. A key read through a group has no plan: who belongs in the group is the operator's to say.
+
 A new scheduled task, a new systemd unit, a new cron file, a new SSH authorized-key line, or a new IIS module is `alert_only`. The agent does not delete it. Removing an authorized key or a task waits for an operator button.
 
 ## 13. Telegram

@@ -1181,6 +1181,14 @@ write_agent_json() {
       if [ "$has_https" -eq 1 ]; then
         printf ',\n      "https": true'
       fi
+      # The key file the site's port is served with, for the posture scan.
+      local te
+      for te in ${tls_entries[@]+"${tls_entries[@]}"}; do
+        if [ "${te%%:*}" = "$port" ]; then
+          printf ',\n      "tls_key": "%s"' "$(json_escape "${te##*:}")"
+          break
+        fi
+      done
       if [ "${#det_configs[@]}" -gt 0 ]; then
         printf ',\n      "configs": ['
         local ci=0 ce ckind cpath csvc

@@ -407,7 +407,7 @@ func TestPostureRuleIDsAreKnownToThePackValidator(t *testing.T) {
 	for kind := range map[posture.Kind]bool{
 		posture.KindSecretFile: true, posture.KindCredential: true, posture.KindWorldWritable: true, posture.KindCodeWritable: true,
 		posture.KindExecUpload: true, posture.KindDebug: true, posture.KindListing: true, posture.KindVersion: true,
-		posture.KindAdminConsole: true, posture.KindMissingHeader: true,
+		posture.KindAdminConsole: true, posture.KindMissingHeader: true, posture.KindTLSKey: true,
 	} {
 		rule := PostureRulePrefix + string(kind)
 		if !ruleRE.MatchString(rule) {

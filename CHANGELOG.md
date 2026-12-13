@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Who can read the site's TLS key** (`posture.tls_key_readable_by_web_account`,
+  Linux). The posture scan reports the key file a site is served with when
+  the account its web workers run as can read it, and says how: as owner,
+  through a group, or because every account can. Setup records the key file
+  as `tls_key` in the host wiring.
 - **Secret values are left out of request records.** The bytes of a query and
   a body the front door keeps in its ring no longer hold the value of a field
   named as a password, token, key, session, one-time code or card field, nor

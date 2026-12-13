@@ -41,6 +41,7 @@ const (
 	KindVersion       Kind = "version_disclosure"
 	KindAdminConsole  Kind = "exposed_admin_console"
 	KindMissingHeader Kind = "missing_security_header"
+	KindTLSKey        Kind = "tls_key_readable_by_web_account"
 )
 
 var reasons = map[Kind]string{
@@ -54,6 +55,7 @@ var reasons = map[Kind]string{
 	KindVersion:       "The server announces its software or version.",
 	KindAdminConsole:  "An admin console is reachable without a restriction.",
 	KindMissingHeader: "A security header is not set.",
+	KindTLSKey:        "The web account can read the site's TLS private key.",
 }
 
 // ConfigKind says how a configuration file is read.
@@ -155,6 +157,10 @@ type Target struct {
 	// HTTPS is true when the site is served over TLS. A server configuration
 	// that turns TLS on sets it as well.
 	HTTPS bool
+	// TLSKeys are the private key files the site is served with. A web
+	// server reads its key before it gives up root, so the account its
+	// workers and the application run as has no need of it.
+	TLSKeys []string
 	// Limit caps the findings of one kind. Zero means 500.
 	Limit int
 }
@@ -279,6 +285,7 @@ func Scan(t Target) (Report, error) {
 	}
 	s.uploadDirs()
 	s.headers()
+	s.tlsKeys()
 
 	r := Report{Site: t.Site, Unread: s.unread}
 	for _, f := range s.out {

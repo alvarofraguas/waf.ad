@@ -116,7 +116,7 @@ var osRules = map[string]bool{
 	// The cases of the posture scan and of the code fixes (SPEC sections
 	// 11.1 and 12).
 	"posture.exposed_secret_file": true, "posture.credential_in_config": true, "posture.world_writable": true,
-	"posture.code_writable_by_web_account": true, "posture.executable_upload_dir": true, "posture.debug_mode_on": true,
+	"posture.code_writable_by_web_account": true, "posture.tls_key_readable_by_web_account": true, "posture.executable_upload_dir": true, "posture.debug_mode_on": true,
 	"posture.directory_listing_on": true, "posture.version_disclosure": true, "posture.exposed_admin_console": true,
 	"posture.missing_security_header": true, "posture.service_runs_as_root": true,
 	"codefix.fix": true, "codefix.file-not-approved": true, "codefix.rolled-back": true,
