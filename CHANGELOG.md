@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A Kibana dashboard for the event files.** `docs/siem-kibana-dashboard.ndjson`
+  imports a data view, ten charts and one dashboard: requests, rule hits by
+  rule, source and path, and cases by state, per host.
+
 ## 1.0.0-beta.5 (2026-12-13)
 
 ### Added

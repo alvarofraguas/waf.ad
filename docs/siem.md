@@ -119,6 +119,19 @@ output.elasticsearch:
 
 `overwrite_keys` makes the event's own `@timestamp` the time of the document. With Elastic Agent, add a Custom Logs (Filestream) integration with the same paths and the same `ndjson` parser.
 
+### Kibana dashboard
+
+[`siem-kibana-dashboard.ndjson`](siem-kibana-dashboard.ndjson) is a dashboard for the events Filebeat delivers: requests over time by outcome and by status, rule hits over time, by rule, by source address, by path and per host, and cases by state, per host and over time.
+
+In Kibana, open Stack Management, Saved Objects, Import, and choose the file. Or with the API:
+
+```sh
+curl -u USER -X POST 'https://kibana.example:5601/api/saved_objects/_import?overwrite=true' \
+  -H 'kbn-xsrf: true' -F file=@siem-kibana-dashboard.ndjson
+```
+
+The import adds a data view named "WAF.ad events" over `filebeat-*`, ten charts and the dashboard "WAF.ad overview". With another index name, change the data view after the import. Made for Kibana 9; version 8.9 and later import it too.
+
 ### Splunk Universal Forwarder
 
 `inputs.conf`:
