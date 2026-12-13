@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Private keys in responses** (`response.site-key`, `response.private-key`).
+  The front door reads every response for a private key as it relays it. A
+  response that carries a piece of the site's own TLS key is cut before that
+  part is sent (`reject` by default). A response that carries any PEM private
+  key is reported (`alert_only`; a pack may arm `reject`). gzip and deflate
+  responses are decoded to be read.
 - **54 patterns in the rule pack** (631 in all). `sqli`: a delay call after
   `,`, `|`, `-`, `*` or `=`, `benchmark(`, `ascii(substr`, `ord(mid(`, and a
   string closed into `'||(` or `'||if(`. `traversal`: `/proc/thread-self/`,
