@@ -347,6 +347,12 @@ if [ "$only" = refresh ]; then
   [ "$(uname -s)" = "Linux" ] || die "this script installs on Linux"
   [ "$(id -u)" -eq 0 ] || die "run as root"
   load_audit_rules
+  # The agent keeps a record of this file. The installer wrote it, so the
+  # record is updated for it, and for nothing else.
+  if [ "$audit" -eq 1 ] && [ -f "$audit_file" ] && [ -f /var/lib/wea-agent/integrity.json ]; then
+    "$agent_bin" integrity -dir /var/lib/wea-agent -config "$etc/agent.json" -accept -only audit:wea.rules >/dev/null \
+      || warn "the integrity record was not updated for $audit_file: the agent will report the file as changed"
+  fi
   exit 0
 fi
 
