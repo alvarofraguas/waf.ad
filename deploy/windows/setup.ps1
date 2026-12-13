@@ -57,7 +57,7 @@ param(
     [string] $HostName = '',
     [string] $Site = '',
     [switch] $Other,
-    [string] $Map = '',
+    [Alias('Map')] [string[]] $MapList = @(),
     [string[]] $Sites = @(),
     [string[]] $Tls = @(),
     [string[]] $TlsThumbprint = @(),
@@ -89,6 +89,10 @@ param(
     [string] $NotifierAccount = 'NT SERVICE\wea-notify',
     [switch] $SkipHealthCheck
 )
+
+# -Map takes a list, so that 80:8080,443:8443 may be written without quotes:
+# PowerShell reads the comma as a list of two values.
+[string] $Map = @($MapList | Where-Object { $_ }) -join ','
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'

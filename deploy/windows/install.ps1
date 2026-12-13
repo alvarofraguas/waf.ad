@@ -117,7 +117,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $HostName,
     # PUBLIC:LOOPBACK[,PUBLIC:LOOPBACK..]: each public web port of the site
     # and the free loopback port the site moves to.
-    [Parameter(Mandatory = $true)] [string] $Map,
+    [Parameter(Mandatory = $true)] [Alias('Map')] [string[]] $MapList,
     # Signed pack for this host, and the operator public key.
     [Parameter(Mandatory = $true)] [string] $Pack,
     [Parameter(Mandatory = $true)] [string] $Pub,
@@ -165,6 +165,10 @@ param(
     # Install programs no signed manifest vouches for (a build of your own).
     [switch] $Unverified
 )
+
+# -Map takes a list, so that 80:8080,443:8443 may be written without quotes:
+# PowerShell reads the comma as a list of two values.
+[string] $Map = @($MapList | Where-Object { $_ }) -join ','
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
