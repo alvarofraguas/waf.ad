@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,8 +52,12 @@ func TestEventsAreJSONLines(t *testing.T) {
 	if got := read(t, path); len(got) != 101 {
 		t.Fatalf("after a second open: %d lines", len(got))
 	}
-	if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o007 != 0 {
-		t.Fatalf("the file is open to every account: %v", st.Mode())
+	// On Windows the file takes the access list of its directory, and the
+	// mode bits say nothing of it.
+	if runtime.GOOS != "windows" {
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o007 != 0 {
+			t.Fatalf("the file is open to every account: %v", st.Mode())
+		}
 	}
 }
 
