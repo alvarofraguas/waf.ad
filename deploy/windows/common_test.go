@@ -285,17 +285,30 @@ func TestWindowsUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 	for _, want := range []string{
 		"& $agentExe integrity -dir $AgentDataDir -config $agentCfg -accept -only $only",
 		"Save-Integrity @(@(if ($hasFrontdoorPrev) { 'binary:frontdoor' }) + @(if ($hasAttachPrev) { 'binary:attach' }))",
-		"Save-Integrity @(@(if ($doFrontdoor) { 'binary:frontdoor' }) + @(if ($doAttach) { 'binary:attach' }))",
+		"$replacedItems = @(@(if ($doFrontdoor) { 'binary:frontdoor' }) + @(if ($doAttach) { 'binary:attach' }))",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("upgrade-frontdoor.ps1 no longer holds %s", want)
 		}
 	}
-	// Recorded only once the new programs passed the check.
-	healthy := strings.Index(text, "Invoke-WeaSwap -Stop { Stop-AllServices } -Start { Start-AllServices } -Moves $moves")
-	record := strings.Index(text, "Save-Integrity @(@(if ($doFrontdoor)")
-	if healthy < 0 || record < healthy {
-		t.Error("upgrade-frontdoor.ps1 records the programs before they passed the check")
+	// The record follows the programs: once after the swap and before the
+	// check, so the agent never sees new programs under an old record, and
+	// once more when a failed check puts the previous programs back.
+	swap := strings.Index(text, "Invoke-WeaSwap -Stop { Stop-AllServices } -Start { Start-AllServices } -Moves $moves")
+	record := strings.Index(text, "Save-Integrity $replacedItems")
+	check := -1
+	if record >= 0 {
+		check = record + strings.Index(text[record:], "if (Test-Healthy)")
+	}
+	if swap < 0 || record < swap || check < record {
+		t.Error("upgrade-frontdoor.ps1 does not record the programs between the swap and the check")
+	}
+	if n := strings.Count(text, "Save-Integrity $replacedItems"); n != 2 {
+		t.Errorf("upgrade-frontdoor.ps1 records the replaced programs %d times, want 2: after the swap and after a put-back", n)
+	}
+	back := strings.LastIndex(text, "Save-Integrity $replacedItems")
+	if moved := strings.LastIndex(text[:back], "Invoke-WeaSwap"); moved <= record {
+		t.Error("upgrade-frontdoor.ps1 does not record the previous programs after it puts them back")
 	}
 	if strings.Contains(text, "-accept |") || strings.Contains(text, "-accept\n") {
 		t.Error("upgrade-frontdoor.ps1 accepts the whole record")

@@ -179,3 +179,34 @@ The agent opens one `needs_help` case when no audit log exists at the path in
        auditctl -l | grep wea_
 
 The agent picks up the feed on its next pass (within 10 seconds).
+
+On Windows the feed is Sysmon. The agent installs no Sysmon; it writes the
+configuration and checks that the service runs with it.
+
+1. Write the configuration for this host's sites:
+
+       & 'C:\Program Files\wea\agent.exe' sysmon-config -config C:\ProgramData\wea-agent\agent.json -out C:\ProgramData\wea-agent\sysmon.xml
+
+2. Install Sysmon with it.
+
+   Windows Server 2019 and 2022: download Sysmon from Microsoft Sysinternals,
+   then
+
+       .\Sysmon64.exe -accepteula -i C:\ProgramData\wea-agent\sysmon.xml
+
+   Windows Server 2025 carries Sysmon as an optional feature, and the
+   download does not install there. Enable the feature, load the
+   configuration, and restart the host once so the event channel exists:
+
+       Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All
+       & "$env:SystemRoot\System32\sysmon.exe" -accepteula -i C:\ProgramData\wea-agent\sysmon.xml
+       Restart-Computer
+
+   If the feature is not offered, install the current Windows updates first.
+
+3. Record the configuration the service now runs with:
+
+       & 'C:\Program Files\wea\agent.exe' integrity -dir C:\ProgramData\wea-agent -config C:\ProgramData\wea-agent\agent.json -accept -only sysmon:config
+
+The agent accepts the service under either name, `Sysmon64` (the download)
+or `Sysmon` (the feature).

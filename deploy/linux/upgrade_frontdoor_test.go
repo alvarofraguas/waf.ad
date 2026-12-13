@@ -384,14 +384,17 @@ func TestUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 		t.Fatalf("rollback:\n%s", got)
 	}
 
-	// A failed upgrade puts the old programs back: nothing new to record.
+	// The record follows the programs. A failed upgrade records the new
+	// programs when they go in, before the check, and the previous ones
+	// when they come back: the agent never sees programs the record does
+	// not hold.
 	os.Remove(log)
 	bad, badFd, badAt := h.buildBoth("BAD", "v4", "GOOD", "v4")
 	if out, code := h.upgrade(append(agentArgs, "--sha256-frontdoor", badFd, "--sha256-attach", badAt, "--bin", bad)...); code != 3 {
 		t.Fatalf("failed upgrade: exit %d: %s", code, out)
 	}
-	if got := readLog(t, log); strings.Contains(got, "-accept") {
-		t.Fatalf("a failed upgrade changed the record:\n%s", got)
+	if got := readLog(t, log); strings.Count(got, "-accept -only binary:frontdoor,binary:attach") != 2 {
+		t.Fatalf("a failed upgrade records the programs twice, in and back:\n%s", got)
 	}
 }
 

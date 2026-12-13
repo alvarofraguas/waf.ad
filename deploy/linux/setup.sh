@@ -1064,6 +1064,18 @@ if [ "${#sites[@]}" -eq 0 ]; then
   first_root="${det_doc_roots[0]:-}"
   sites=("${det_servers[0]:-site}:$first_pub${first_root:+:$first_root}")
 fi
+# A mapped port that no site names gets a front door and no site of its own:
+# say so now, the result is easy to miss later.
+IFS=, read -r -a map_check <<<"$map"
+for pair in "${map_check[@]}"; do
+  p="${pair%%:*}"
+  named=0
+  for s in "${sites[@]}"; do
+    rest="${s#*:}"
+    [ "${rest%%:*}" = "$p" ] && named=1
+  done
+  [ "$named" -eq 1 ] || echo "setup.sh: warning: port $p is mapped but no --site names it; add --site NAME:${p}[:ROOT] for the site on that port" >&2
+done
 if [ "${#probes[@]}" -eq 0 ]; then
   # Plain-HTTP loopback health probes (required by agent.json LoopbackURL).
   IFS=, read -r -a map_pairs <<<"$map"

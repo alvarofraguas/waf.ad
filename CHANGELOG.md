@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Front door upgrade: the integrity record follows the programs.** The
+  upgrade scripts record the new programs as soon as they are in place, and
+  the previous ones when a failed check puts them back. The agent no longer
+  reports a change of its own programs while an upgrade is checked.
+- **Setup wizards warn about a mapped port with no site.** `setup.sh` and
+  `setup.ps1` name each mapped port that no site entry covers.
+
+### Documentation
+
+- The runbook describes the Sysmon feed on Windows, with the steps for
+  Windows Server 2025, where Sysmon is an optional feature.
+
 ## 1.0.0-beta.5 (2026-12-13)
 
 ### Added
