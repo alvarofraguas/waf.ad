@@ -196,7 +196,7 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 		// One event opens one case. With hold_service armed the held case
 		// (or the needs_help case of an owner that cannot be mapped) stands
 		// for the shell; no alert case opens beside it.
-		if action == cases.HoldService && a.hold(ctx, s, now) {
+		if action == cases.HoldService && a.holdNow(s) && a.hold(ctx, s, now) {
 			return
 		}
 		// An off-baseline shell is a case from the first signal and stays
@@ -592,8 +592,34 @@ func (a *Agent) watchChild(ctx context.Context, s Signal, now time.Time) {
 	}
 }
 
+// ThresholdHoldSecond is the site threshold that makes hold_service wait,
+// for a shell, as kill_child does: 1 holds the unit only when a new file or
+// a forbidden connection from the same unit falls inside the attribution
+// window of the shell. A page that starts a shell in its normal work then
+// opens a case and stops nothing. 0, the default, holds on the shell alone.
+const ThresholdHoldSecond = "hold-second-signal"
+
+// holdNow reports whether a shell holds its unit at once. With the
+// threshold set and no second signal near it, the shell is kept for
+// second() and the case of the shell opens as it does with nothing armed.
+func (a *Agent) holdNow(s Signal) bool {
+	p := a.store.Current()
+	if p == nil || threshold(p, ThresholdHoldSecond, 0) == 0 || s.Unit == "" {
+		return true
+	}
+	if t, ok := a.seconds[s.Unit]; ok && near(t, s.At) {
+		return true
+	}
+	if a.holds == nil {
+		a.holds = map[string]Signal{}
+	}
+	a.holds[s.Unit] = s
+	return false
+}
+
 // second records a second signal of a unit and runs the kill_child cases of
-// that unit that were waiting for it.
+// that unit that were waiting for it, and the hold a shell of that unit
+// waits for.
 func (a *Agent) second(ctx context.Context, s Signal, now time.Time) {
 	if s.Unit == "" {
 		return
@@ -602,6 +628,12 @@ func (a *Agent) second(ctx context.Context, s Signal, now time.Time) {
 		a.seconds = map[string]time.Time{}
 	}
 	a.seconds[s.Unit] = s.At
+	if shell, ok := a.holds[s.Unit]; ok {
+		delete(a.holds, s.Unit)
+		if near(shell.At, s.At) && a.armed(shell) == cases.HoldService {
+			a.hold(ctx, shell, now)
+		}
+	}
 	for _, c := range a.book.List() {
 		x := a.extras[c.ID]
 		if c.State == cases.Watching && c.Action == cases.KillChild && c.Unit == s.Unit && x != nil && x.Contain != nil && near(x.Contain.At, s.At) {
@@ -625,6 +657,11 @@ func (a *Agent) expireWatching(now time.Time) {
 	for unit, t := range a.seconds {
 		if now.Sub(t) > time.Hour {
 			delete(a.seconds, unit)
+		}
+	}
+	for unit, shell := range a.holds {
+		if now.Sub(shell.At) > cases.AttributionWindow {
+			delete(a.holds, unit)
 		}
 	}
 }

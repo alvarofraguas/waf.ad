@@ -246,7 +246,10 @@ type Agent struct {
 	// seconds holds, per unit, when its last second signal (a new file or a
 	// forbidden connection) was seen. It is rebuilt from the feed.
 	seconds map[string]time.Time
-	feed    feedReader
+	// holds are, per unit, the shells that wait for a second signal before
+	// the unit is held (the "hold-second-signal" threshold).
+	holds map[string]Signal
+	feed  feedReader
 	// audit is the Linux exec feed reader, built on its first pass.
 	audit *execfeed.Audit
 	// sysmon is the Windows exec feed reader, built on its first pass.

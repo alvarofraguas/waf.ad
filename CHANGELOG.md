@@ -4,6 +4,12 @@
 
 ### Added
 
+- **`hold_service` can wait for a second signal.** With the pack threshold
+  `hold-second-signal` set to 1, a shell from a site unit holds the unit only
+  when a new file or a forbidden connection from the same unit falls inside
+  the attribution window, as `kill_child` does. The shell alone opens its
+  case. For sites whose pages start a shell in normal work. Off by default.
+
 - **More command patterns.** 96 new `cmdi` patterns: a single `&` or a `|`
   before common Windows and POSIX commands (`whoami`, `ipconfig`,
   `systeminfo`, `tasklist`, `net user`, `certutil` and others), and short

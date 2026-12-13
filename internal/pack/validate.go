@@ -219,6 +219,7 @@ var thresholdRanges = map[string][2]uint64{
 	"event-log":                     {0, 2},
 	"event-log-megabytes":           {1, 4096},
 	"notice-summary-minutes":        {0, 24 * 60},
+	"hold-second-signal":            {0, 1},
 	"source-rate-seconds":           {1, 3600},
 	"header-timeout-seconds":        {1, 3600},
 	"observe-seconds":               {0, maxSeconds},
