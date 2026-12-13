@@ -352,6 +352,7 @@ func (a *Agent) enqueue(now time.Time) {
 			// back says so, even when its state did not change.
 			stamp += "@" + x.Detail
 		}
+		a.logCase(c, x, stamp)
 		urgent := needsOperator(c, offer)
 		switch {
 		case x.Sent == stamp:

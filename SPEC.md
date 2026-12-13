@@ -429,6 +429,19 @@ Each host's notifier sends a heartbeat every minute to the fleet watcher, outbou
 
 A `needs_help` or approval case that has had no operator tap is notified again after 15 minutes and then every hour, and after the escalation delay is also sent to the escalation chat the notifier names. Auto-applied cases (auto mode) are not reminded: they carry only Undo and Acknowledge buttons, neither of which is an approval. A notifier that receives HTTP 409 from `getUpdates` (another poller holds its bot) raises one local `needs_help` case and tells the watcher, so stolen polling does not silently stop approvals.
 
+### 13.2 Event files for a SIEM
+
+The product can write its events to files a log forwarder reads, one JSON object per line. It opens no connection to a SIEM: the forwarder is the site's own, and neither the front door nor the root agent makes an outbound call for this.
+
+The files are off unless the pack's site part sets the threshold `event-log`: `1` writes each case and each hit, `2` writes every request the front door answered as well. `event-log-megabytes` (1 to 4096, default 64) is the size at which a file is rotated; three rotated files are kept.
+
+- The front door writes `events.jsonl` in its state directory, one file per public port: a `wafad.hit` line for each request or condition a rule matched (also one the hit queue folds into an earlier record), and with `2` a `wafad.request` line for each request, with the status it was answered with.
+- The agent writes `events.jsonl` in its own directory: a `wafad.case` line when a case opens and each time its state or its detail changes, whether or not a message is sent for it.
+
+A line holds what the front door's request record holds and no more: the request line, the client address, the status and the rule. It holds no header, no body, and no value of a secret field. Field names follow the Elastic Common Schema where it has one; the product's own fields are under `wafad.`.
+
+The front door never waits for the disk. An event goes to a bounded buffer and a writer of its own; an event that finds the buffer full is counted and dropped, and the request is answered as usual. `docs/siem.md` has the fields and the forwarder configuration.
+
 ## 14. Model
 
 Endpoint: `https://ollama.com/v1/chat/completions`.

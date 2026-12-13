@@ -14,6 +14,8 @@ import (
 // a transition. Source, Destination and Item are typed values the agent
 // chose; they are the only parts that travel in a notice.
 type extra struct {
+	// Logged is what the event file last said of the case (eventlog.go).
+	Logged      string `json:"logged,omitempty"`
 	Site        string `json:"site,omitempty"`
 	Source      string `json:"source,omitempty"`
 	Destination string `json:"destination,omitempty"`

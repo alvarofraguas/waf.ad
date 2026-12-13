@@ -216,6 +216,8 @@ var thresholdRanges = map[string][2]uint64{
 	"h2-streams":                    {1, 1 << 16},
 	"websockets-per-source":         {1, 1 << 20},
 	"source-rate-requests":          {0, 1 << 32},
+	"event-log":                     {0, 2},
+	"event-log-megabytes":           {1, 4096},
 	"source-rate-seconds":           {1, 3600},
 	"header-timeout-seconds":        {1, 3600},
 	"observe-seconds":               {0, maxSeconds},

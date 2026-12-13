@@ -22,6 +22,7 @@ import (
 	"web-edge-agent/internal/codefix"
 	"web-edge-agent/internal/dbaudit"
 	"web-edge-agent/internal/egress"
+	"web-edge-agent/internal/eventlog"
 	"web-edge-agent/internal/execfeed"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
@@ -181,6 +182,9 @@ func HostEnv() *Env {
 
 // Agent is the state of "agent run". It is driven from one goroutine.
 type Agent struct {
+	// events is the event file, opened at the first line (eventlog.go).
+	events *eventlog.Log
+
 	dir string
 	cfg *Config
 	env *Env
@@ -501,6 +505,8 @@ func (a *Agent) save(now time.Time, counters bool) error {
 
 // Close saves the agent's state.
 func (a *Agent) Close() error {
+	a.events.Close()
+	a.events = nil
 	return a.Save()
 }
 

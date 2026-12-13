@@ -22,6 +22,7 @@ import (
 	"time"
 
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/eventlog"
 )
 
 // Options are what the program around the core supplies. None of it is
@@ -41,6 +42,9 @@ type Options struct {
 	StateDir string
 	// OnEvent is called for each new hit record. It must not block.
 	OnEvent func(Event)
+	// EventLog is the file the pack's "event-log" threshold turns on
+	// (eventlog.go). Nil writes nothing.
+	EventLog *eventlog.Log
 	// BackendTimeout bounds each wait on the web server. IdleTimeout bounds
 	// each wait on the client outside the request head.
 	BackendTimeout time.Duration
@@ -350,6 +354,7 @@ func (s *Server) Tick() {
 // duplicate window is the same record with a higher count (section 6.6).
 func (s *Server) emit(ev Event) {
 	cfg := s.rt.Load().cfg
+	s.logHit(cfg, ev)
 	path := ev.Path
 	if len(path) > maxRecPath {
 		path = path[:maxRecPath]
@@ -1159,7 +1164,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// (redact.go).
 	seq := s.ring.Put(&Record{Time: tx.now, Source: tx.src, Method: req.Method, Path: path, Flags: tx.flags, Capped: redactRecord(capped)})
 	status := 0
-	defer func() { s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped)) }()
+	defer func() {
+		s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped))
+		s.logRequest(cfg, tx.now, tx.src, req.Method, path, status, tx.flags)
+	}()
 
 	rid := requestID()
 	answered := false // true once the web server was sent a whole request
