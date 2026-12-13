@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.4 (2026-12-13)
 
 ### Added
 
@@ -12,6 +12,12 @@
   door never waits for the disk to write them. Off by default.
   `docs/siem.md` has the fields and ready configuration for Filebeat,
   Splunk, Wazuh and rsyslog.
+
+### Changed
+
+- **Windows scripts: `-Map` takes a list.** `install.ps1`, `setup.ps1` and
+  `uninstall.ps1` take the port map as a list of `PUBLIC:LOOPBACK` pairs,
+  so two ports are written `-Map 80:8080,443:8443` with or without quotes.
 
 ## 1.0.0-beta.3 (2026-12-13)
 
