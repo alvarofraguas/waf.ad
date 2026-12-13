@@ -30,9 +30,9 @@
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:type" content="image/png" />
-  <meta property="og:image:alt" content="WAF.ad — Autonomous WAF that blocks, contains, and heals your web servers. Zero cloud proxy, Linux &amp; Windows Server, 631 rules, GNU AGPLv3." />
+  <meta property="og:image:alt" content="WAF.ad — Autonomous WAF that blocks, contains, and heals your web servers. Zero cloud proxy, Linux &amp; Windows Server, signed rule pack, GNU AGPLv3." />
   <meta name="twitter:image" content="https://waf.ad/og-card.png" />
-  <meta name="twitter:image:alt" content="WAF.ad — Autonomous WAF that blocks, contains, and heals your web servers. Zero cloud proxy, Linux &amp; Windows Server, 631 rules, GNU AGPLv3." />
+  <meta name="twitter:image:alt" content="WAF.ad — Autonomous WAF that blocks, contains, and heals your web servers. Zero cloud proxy, Linux &amp; Windows Server, signed rule pack, GNU AGPLv3." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="WAF.ad — Autonomous WAF That Blocks, Contains &amp; Heals Your Web Servers" />
   <meta name="twitter:description" content="Zero cloud proxy. Stops web attacks, isolates compromises, patches vulnerable packages, and applies syntax-checked code fixes with one-tap rollback. GNU AGPLv3." />
@@ -94,7 +94,7 @@
           "@id": "https://waf.ad/#organization"
         },
         "featureList": [
-          "Single-parser HTTP/1.1 & HTTP/2 transparent reverse proxy with 631 built-in rules across 16 attack categories",
+          "Single-parser HTTP/1.1 & HTTP/2 transparent reverse proxy with a signed pack of built-in rules across 16 attack categories",
           "Zero cloud proxy and zero web-server modules via Linux nftables redirect or Windows IIS/HTTP.sys binding move",
           "10-second HTTP-to-OS correlation with auditd, Sysmon, and 6 local read-only database audit readers (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
           "Offline ed25519-signed policy packs verified before parsing, with no web configuration UI and no outbound network access from the privileged agent",
@@ -1325,8 +1325,8 @@
           </div>
           <div class="facts-row">
             <div>
-              <div class="fact-num">631<span> rules</span></div>
-              <div class="fact-lbl">16 attack categories in <code>core.json</code></div>
+              <div class="fact-num">16<span> families</span></div>
+              <div class="fact-lbl">of signed attack rules in <code>core.json</code></div>
             </div>
             <div>
               <div class="fact-num">1<span> ext dep</span></div>
@@ -1364,8 +1364,8 @@
                 <div class="dm-v blk" id="statBlocked">0</div>
               </div>
               <div class="dm-cell">
-                <div class="dm-k">Built-in rules</div>
-                <div class="dm-v ind">631</div>
+                <div class="dm-k">Rule families</div>
+                <div class="dm-v ind">16</div>
               </div>
             </div>
             <div class="demo-feed" id="simFeed"></div>
@@ -1444,7 +1444,7 @@
                 <rect class="box" x="186" y="54" width="198" height="84" rx="8" fill="var(--surface)" stroke="var(--indigo)" stroke-width="2.2"/>
                 <text x="285" y="80" text-anchor="middle" font-size="13" font-weight="800" fill="var(--ink-strong)" font-family="var(--font-sans)">frontdoor</text>
                 <text x="285" y="98" text-anchor="middle" font-size="10" fill="var(--indigo)" font-family="var(--font-mono)">unprivileged · public port</text>
-                <text x="285" y="116" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-mono)">single parser · 631 rules</text>
+                <text x="285" y="116" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-mono)">single parser · signed rules</text>
               </g>
 
               <!-- Web server -->
@@ -1521,7 +1521,7 @@
           <article class="cap-card">
             <span class="cap-num">01 / EDGE PROXY</span>
             <h3>Single-parser HTTP/1.1 &amp; H2 re-writer</h3>
-            <p>Rejects ambiguous framing, mismatched hosts, and decoded CR/LF; scans raw and normalized copies against 631 signatures and structural path-shape checks; hardens responses with signed rules.</p>
+            <p>Rejects ambiguous framing, mismatched hosts, and decoded CR/LF; scans raw and normalized copies against the signed rule pack and structural path-shape checks; hardens responses with signed rules.</p>
             <div class="cap-tags">
               <span class="tag-mono">csp-strict</span>
               <span class="tag-mono">error-generic</span>
@@ -1763,7 +1763,7 @@
               <h3>Open Source (Public Beta)</h3>
               <p class="ed-sub">Complete host WAF, containment engine, posture scanner, and patching tools for internet-facing web servers.</p>
               <ul class="ed-list">
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Transparent Linux &amp; Windows Server front door + 631 built-in signatures</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Transparent Linux &amp; Windows Server front door + built-in signed rule pack</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>OS telemetry correlation, posture scanner, and simulated package updates</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Telegram button controls, optional Ollama summaries/diffs, and Fleet Watcher</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Reproducible builds, CycloneDX 1.5 SBOM &amp; Authenticode-signed Windows releases</li>
