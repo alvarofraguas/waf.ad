@@ -555,6 +555,23 @@ func TestExecFeedConfigWindows(t *testing.T) {
 			t.Errorf("%s: %+v", name, list)
 		}
 	}
+	// Where Windows ships Sysmon as a feature the service is named Sysmon:
+	// the feed is there under that name too.
+	f2 := newFixture(t)
+	f2.addPack(5, nil)
+	f2.host.outputs["sc.exe query Sysmon"] = strings.ReplaceAll(sysmonUp, "Sysmon64", "Sysmon")
+	f2.host.outputs[askHash] = recordedHash
+	env2 := f2.host.env()
+	env2.GOOS = "windows"
+	a2, err := Open(f2.dir, f2.cfg, env2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a2.Close() })
+	a2.Tick(ctx, t0, true)
+	if list := feedCases(a2); len(list) != 0 {
+		t.Errorf("Sysmon as a Windows feature: %+v", list)
+	}
 	// The configuration is loaded: the case ends by itself.
 	a, f := run("", "")
 	f.host.outputs[askHash] = recordedHash

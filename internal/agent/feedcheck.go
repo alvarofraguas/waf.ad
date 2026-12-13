@@ -150,7 +150,7 @@ func (c feedCheck) Run() ([]checks.Finding, error) {
 	a := c.a
 	ctx := context.Background()
 	daemon := checks.ExecFeed{OS: a.env.GOOS, Status: func() (string, error) {
-		return a.env.Output(ctx, a.feedCommand())
+		return a.feedStatus(ctx)
 	}}
 	found, err := daemon.Run()
 	if err != nil || len(found) > 0 {
