@@ -444,6 +444,19 @@ type siteCert struct {
 	cert, key     string
 	loaded        *tls.Certificate
 	certAt, keyAt time.Time
+	// onKey is given the key file each time it is loaded, so the front
+	// door knows the key it must not relay.
+	onKey func(file []byte)
+}
+
+// watchKey sets onKey and gives it the key file now.
+func (c *siteCert) watchKey(fn func(file []byte)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onKey = fn
+	if file, err := os.ReadFile(c.key); err == nil {
+		fn(file)
+	}
 }
 
 func (c *siteCert) get() (*tls.Certificate, error) {
@@ -465,6 +478,11 @@ func (c *siteCert) get() (*tls.Certificate, error) {
 		return c.loaded, orLoaded(c.loaded, err)
 	}
 	c.loaded, c.certAt, c.keyAt = &pair, ci.ModTime(), ki.ModTime()
+	if c.onKey != nil {
+		if file, err := os.ReadFile(c.key); err == nil {
+			c.onKey(file)
+		}
+	}
 	return c.loaded, nil
 }
 
@@ -676,6 +694,9 @@ func run(args []string, stderr io.Writer) error {
 	srv, err := frontdoor.New(cfg, frontdoor.Options{Dial: dial, RingMem: ringMem, QueueMem: queueMem, StateDir: o.stateDir, H2C: o.h2c, FaultLog: faults, Log: stderr, RejectLog: stderr})
 	if err != nil {
 		return err
+	}
+	if sc, ok := cert.(*siteCert); ok {
+		sc.watchKey(srv.SetSiteKey)
 	}
 	recordInForce(o, sequence, packRaw, stderr)
 	inForceHash := frontdoor.PackHash(packRaw)

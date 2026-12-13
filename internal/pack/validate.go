@@ -90,6 +90,7 @@ var frontDoorRules = map[string]bool{
 	"origin.foreign":    true,
 	"response.location": true, "response.cors": true, "response.frame": true, "response.hsts": true,
 	"response.script-host": true, "response.disclosure": true, "response.error-detail": true,
+	"response.private-key": true, "response.site-key": true,
 	"tls.old": true, "volume.source": true, "observe.daily": true,
 }
 
