@@ -1638,7 +1638,17 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">05 / S&#39;IL EST ÉTEINT OU EN PANNE</span>
+            <span class="cap-num">05 / CE QU&#39;IL PEUT CORRIGER</span>
+            <h3>Une erreur connue, dans votre propre code</h3>
+            <p>Un brouillon n&#39;est demandé que lorsqu&#39;une requête rejetée désigne une erreur corrigeable (injection SQL, XSS, traversée de répertoire, inclusion distante, mode débogage) et que l&#39;agent trouve ce code faible dans le fichier. Le code tiers, les fichiers de configuration et toute ligne qui gère la connexion, les permissions, les sessions ou la cryptographie ne sont jamais modifiés. Un correctif qui laisse le code faible est écarté. La page corrigée est interrogée avant et après, et plusieurs vérifications échouées de suite restaurent l&#39;original.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ensemble fermé de correctifs</span>
+              <span class="tag-mono">testé, avec retour arrière</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / S&#39;IL EST ÉTEINT OU EN PANNE</span>
             <h3>La protection ne change pas</h3>
             <p>Sans clé, le modèle est éteint. La détection, le blocage et les alertes fonctionnent de la même façon, et un modèle de texte fixe remplace la note. Une réponse qui échoue au filtre est écartée de la même manière.</p>
             <div class="cap-tags">
@@ -1648,7 +1658,7 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">06 / OÙ VONT LES DONNÉES</span>
+            <span class="cap-num">07 / OÙ VONT LES DONNÉES</span>
             <h3>Au point d&#39;accès que vous configurez</h3>
             <p>Par défaut, c&#39;est le service cloud d&#39;Ollama avec votre propre clé, conservée dans le fichier d&#39;environnement du notificateur. L&#39;appel contient le nom de l&#39;hôte et l&#39;adresse source du cas, et rien d&#39;autre sur vos visiteurs.</p>
             <div class="cap-tags">

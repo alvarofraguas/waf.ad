@@ -23,6 +23,12 @@ const maxReply = 1 << 20
 // instructions is the fixed part of the call.
 const instructions = "You repair one security mistake in one source file. " +
 	"The mistake is the kind named by the rule field. " +
+	"The fix field, when set, names the one kind of repair that is accepted: " +
+	"parameterize-sql binds the values of an SQL statement as parameters, " +
+	"escape-output wraps a value written into a page in the language's encoder, " +
+	"canonicalize-path resolves a file name and checks it stays under its directory before the open, " +
+	"debug-off turns a debug flag off. A diff of another kind is discarded. " +
+	"Do not change a line that signs a visitor in, checks what a visitor may do, or does cryptography. " +
 	"Reply with a unified diff of that one file and nothing else: no explanation, no commands, no other file. " +
 	"Keep the change as small as the repair allows. " +
 	"Do not add network calls, process execution, eval or dynamic code, new includes or imports, file writes, or encoded literals. " +
@@ -61,8 +67,8 @@ func Prepare(model string, file codefix.File, f codefix.Fields) ([]byte, *codefi
 		return nil, nil, err
 	}
 	masked, mask := codefix.MaskSecrets(file.Source)
-	user := fmt.Sprintf("rule: %s\nunit: %s\nfinding: %s\nfile: %s\nlanguage: %s\n%s%s%s",
-		f.Rule, f.Unit, f.Finding, file.Name, file.Lang, fileOpens, masked, fileShuts)
+	user := fmt.Sprintf("rule: %s\nunit: %s\nfinding: %s\nfix: %s\nfile: %s\nlanguage: %s\n%s%s%s",
+		f.Rule, f.Unit, f.Finding, f.Fix, file.Name, file.Lang, fileOpens, masked, fileShuts)
 	body, err := json.Marshal(request{
 		Model: model,
 		Messages: []message{

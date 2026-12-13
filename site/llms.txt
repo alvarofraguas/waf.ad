@@ -23,6 +23,8 @@ WAF.ad deploys two Go binaries on the protected host and opens no new public por
 - **What it is sent**: for a note, values the agent chose (rule id, unit, source, destination, action, state, counts, times) and the product's own fixed description of the rule and the action. No path, query, body or log line. For a draft, one baseline-verified site file with secrets masked on the host.
 - **What it cannot do**: it has no tools; it does not choose an action, a package, a command or a target. A note is shown under a label saying a model wrote it, and is discarded if it holds a path, a command, a program name, a button name or another action.
 
+A code fix draft is asked for only when a rejected request names a fixable mistake (SQL injection, XSS, path traversal, remote include, debug mode) and the agent finds that weak code in the file. Third-party code, settings files, and lines that handle sign-in, permissions, sessions or cryptography are never changed. A patch that leaves the weak code is dropped. The patched page is requested before and after the fix, and repeated failed checks restore the original.
+
 ## Supported OS & Web Servers
 
 - **Web servers (lab-tested with nginx, Apache httpd, and IIS)**: nginx, Apache httpd, IIS / HTTP.sys, Caddy, Apache Tomcat, and any other Linux HTTP/1.1 or HTTP/2 listener on the mapped web port (including LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, or standalone language runtimes).

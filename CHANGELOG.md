@@ -4,6 +4,19 @@
 
 ### Added
 
+- **A written policy for model-drafted code fixes.** The agent now decides
+  what a fix may be before the model is asked and after it answers. A page
+  is sent only for a rule whose family names a mistake a fix answers (`sqli`,
+  `xss`, `traversal`, `rfi`, a debug-mode finding) and only when that weak
+  code is written in the file. Third-party code, generated files and
+  settings files are never changed, and neither is a line that signs a
+  visitor in, checks what they may do, or does cryptography. A fix that
+  leaves the weak code in the file is dropped. Only a fix of the expected
+  kind applies by itself; any other waits for the operator in every mode.
+- **Every fix is tested, and the case says how.** The case lists what the
+  agent checked. The patched page itself is asked with the site's probes,
+  before the fix and through the rollback window. A fix applies by itself
+  only on a site that answered before it.
 - **Reads of key files and system secrets** (`unit.secret-read`, Linux). The
   installer's audit rules now log an open of `/etc/shadow`, `/etc/gshadow`,
   `/etc/sudoers`, the private key directories, `/root/.ssh` and each site's
@@ -53,6 +66,11 @@
 
 ### Changed
 
+- **A fix is rolled back on three failed checks in a row, not one.** A
+  server that reloads a changed page fails a request or two; the check is
+  asked again on the next pass. A restored original is told once and asks
+  nothing of the operator; only an original that could not be restored is a
+  `needs_help` case.
 - **The model explains a case.** With a model configured, the notifier asks
   for a short note instead of one sentence: what was seen, what it usually
   means, how serious it looks, and what to look at. The call now also carries

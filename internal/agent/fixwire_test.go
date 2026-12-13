@@ -169,7 +169,13 @@ func sentOf[T any](t *testing.T, w *wired) []T {
 // hit files one rejected request for the page, as the front door reports it.
 func (w *wired) hit(t *testing.T, path string, at int) {
 	t.Helper()
-	writeQueue(t, w.cfg.Sites[0].HitQueue, 8, []hitLine{{At: at, Source: "203.0.113.9", Rule: "fixture.path-marker",
+	w.hitRule(t, "sqli.fixture-marker", path, at)
+}
+
+// hitRule is hit for a rule of another family.
+func (w *wired) hitRule(t *testing.T, rule, path string, at int) {
+	t.Helper()
+	writeQueue(t, w.cfg.Sites[0].HitQueue, 8, []hitLine{{At: at, Source: "203.0.113.9", Rule: rule,
 		Action: "reject", Flags: frontdoor.FlagHit, Path: path}})
 	w.a.PollHits(t0.Add(time.Duration(at) * time.Second))
 }
@@ -199,8 +205,53 @@ func (w *wired) answer(t *testing.T, id uint64, fixture string, now time.Time) {
 	w.a.HandleLine(context.Background(), bytes.TrimSpace(line), now)
 }
 
+// probed answers a probe. The statuses are those of the site's own probes;
+// the patched page, which is asked after them, answers 200.
 func (w *wired) probed(t *testing.T, id uint64, status ...int) {
 	t.Helper()
+	w.probedPage(t, id, 200, status...)
+}
+
+// healthy answers the probe that went out with the draft: every address
+// answers 200.
+func (w *wired) healthy(t *testing.T) {
+	t.Helper()
+	probes := sentOf[wire.Probe](t, w)
+	if len(probes) == 0 {
+		t.Fatal("no probe went out with the draft")
+	}
+	last := probes[len(probes)-1]
+	w.probedPage(t, last.ID, 200, make200(len(last.URLs)-1)...)
+}
+
+func make200(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = 200
+	}
+	return out
+}
+
+// fails answers failedChecks checks in a row with the same statuses.
+func (w *wired) fails(t *testing.T, rec *fixRecord, page int, status ...int) {
+	t.Helper()
+	for i := 0; i < failedChecks; i++ {
+		if rec.ProbeID == 0 {
+			w.a.watchFixes(context.Background(), w.host.now)
+		}
+		if rec.ProbeID == 0 {
+			t.Fatalf("no probe after %d failed check(s)", i)
+		}
+		if i > 0 && rec.Stage != fixApplied {
+			t.Fatalf("the original came back after %d failed check(s)", i)
+		}
+		w.probedPage(t, rec.ProbeID, page, status...)
+	}
+}
+
+func (w *wired) probedPage(t *testing.T, id uint64, page int, status ...int) {
+	t.Helper()
+	status = append(append([]int(nil), status...), page)
 	line, err := wire.EncodeProbed(id, status)
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +291,7 @@ func TestCodeFixWaitsForTheOperatorByDefault(t *testing.T) {
 	w.hit(t, "/orders.php?id=1%20or%201", 1)
 	d := w.draft(t, t0.Add(2*time.Second))
 	masked, err := d.Bytes()
-	if err != nil || d.Name != "orders.php" || d.Lang != "php" || d.Rule != "fixture.path-marker" || d.Unit != "fixture-site" {
+	if err != nil || d.Name != "orders.php" || d.Lang != "php" || d.Rule != "sqli.fixture-marker" || d.Unit != "fixture-site" {
 		t.Fatalf("draft request: %+v, %v", d, err)
 	}
 	for _, line := range w.link.lines {
@@ -258,7 +309,7 @@ func TestCodeFixWaitsForTheOperatorByDefault(t *testing.T) {
 	}
 	// The before-probe went out with the draft, to loopback only.
 	probes := sentOf[wire.Probe](t, w)
-	if len(probes) != 1 || len(probes[0].URLs) != 2 || probes[0].URLs[0] != probeHealth {
+	if len(probes) != 1 || len(probes[0].URLs) != 3 || probes[0].URLs[0] != probeHealth || probes[0].URLs[2] != "http://127.0.0.1:8080/orders.php" {
 		t.Fatalf("probes: %+v", probes)
 	}
 	w.probed(t, probes[0].ID, 200, 200)
@@ -493,12 +544,23 @@ func TestArmedTemplateAppliesAndRollsBackOnAFailedProbe(t *testing.T) {
 		t.Fatal("no probe inside the window")
 	}
 	w.probed(t, rec.ProbeID, 500, 404)
+	if read(t, path) == original || rec.Stage != fixApplied || rec.Failed != 1 {
+		t.Fatalf("one failed check restored the original: %s", rec.Stage)
+	}
+	// A check that passes again clears it.
+	w.a.watchFixes(context.Background(), w.host.now)
+	w.probed(t, rec.ProbeID, 200, 404)
+	if rec.Failed != 0 || rec.Stage != fixApplied {
+		t.Fatalf("after a check that passed: %s, %d failed", rec.Stage, rec.Failed)
+	}
+	w.host.now = t0.Add(80 * time.Second)
+	w.fails(t, rec, 200, 500, 404)
 	if read(t, path) != original || rec.Stage != fixRolledBack {
 		t.Fatalf("a failed health probe did not restore the original: %s", rec.Stage)
 	}
 	help := w.one(t, RuleFixRolledBack)
-	if help.State != cases.NeedsHelp || !strings.Contains(w.a.extras[help.ID].Detail, "the health probe answered 500") {
-		t.Fatalf("needs_help case: %s %q", help.State, w.a.extras[help.ID].Detail)
+	if help.State != cases.Open || !strings.Contains(w.a.extras[help.ID].Detail, "probe 1 of the site answered 500 in 3 checks in a row") {
+		t.Fatalf("rollback case: %s %q", help.State, w.a.extras[help.ID].Detail)
 	}
 	if c, _ = w.a.book.Get(c.ID); offers(w.a, c) != "acknowledge" || w.a.fixedHash(path) != "" {
 		t.Fatalf("after rollback the fix case offers %s", offers(w.a, c))
@@ -677,7 +739,8 @@ func TestRollbackWindow(t *testing.T) {
 			t.Fatal("no probe after the hold")
 		}
 		// A check that fails now is the fix's again.
-		w.probed(t, rec.ProbeID, 500, 500)
+		w.host.now = resumed.Add(probeEvery)
+		w.fails(t, rec, 500, 500, 500)
 		if rec.Stage != fixRolledBack || read(t, path) != original {
 			t.Fatalf("a failed probe after the hold: stage %s", rec.Stage)
 		}
@@ -850,14 +913,15 @@ func capLines(n uint64) func(*pack.SitePart) {
 	}
 }
 
-// Auto mode: a checked fix applies without a tap even when no template is
-// armed, says so, and offers its undo.
+// Auto mode: a checked fix of the kind the case called for applies without
+// a tap even when the pack arms no template, says so, and offers its undo.
 func TestAutoSiteAppliesACheckedFixWithoutATemplate(t *testing.T) {
 	w := newWired(t, "linux", ordersSite, fixSites(autoMode))
 	path := filepath.Join(w.root, "orders.php")
 	original := read(t, path)
 	w.hit(t, "/orders.php", 1)
 	d := w.draft(t, t0.Add(2*time.Second))
+	w.healthy(t)
 	w.answer(t, d.ID, "param.masked.diff", t0.Add(3*time.Second))
 	c := w.one(t, RuleFix)
 	if c.State != cases.Open || offers(w.a, c) != "undo_fix,acknowledge" || read(t, path) == original {
@@ -883,6 +947,9 @@ func TestAutoSiteKeepsTheChecks(t *testing.T) {
 		original := read(t, filepath.Join(w.root, "orders.php"))
 		w.hit(t, "/orders.php", 1)
 		d := w.draft(t, t0.Add(2*time.Second))
+		if len(w.cfg.Sites[0].Probes) > 0 {
+			w.healthy(t)
+		}
 		w.answer(t, d.ID, "param.masked.diff", t0.Add(3*time.Second))
 		c := w.one(t, RuleFix)
 		if c.State != cases.NeedsHelp || offers(w.a, c) != "apply_fix,discard_fix" || len(w.writes) != 0 ||
@@ -905,8 +972,9 @@ func TestAutoSiteAppliesNoSyntaxFixWithinCap(t *testing.T) {
 	w := newWired(t, "windows", aspxSite, fixSites(autoMode))
 	path := filepath.Join(w.root, "Search.aspx")
 	original := read(t, path)
-	w.hit(t, "/Search.aspx", 1)
+	w.hitRule(t, "xss.fixture-marker", "/Search.aspx", 1)
 	d := w.draft(t, t0.Add(2*time.Second))
+	w.healthy(t)
 	line, err := wire.EncodeDrafted(d.ID, []byte(diff), "")
 	if err != nil {
 		t.Fatal(err)
@@ -945,6 +1013,7 @@ func TestCodefixRebasesSiblingSitesSharingRoot(t *testing.T) {
 
 	w.hit(t, "/orders.php", 1)
 	d := w.draft(t, t0.Add(2*time.Second))
+	w.healthy(t)
 	w.answer(t, d.ID, "param.masked.diff", t0.Add(3*time.Second))
 	c := w.one(t, RuleFix)
 	patchedSum := sumOf([]byte(read(t, path)))
@@ -978,6 +1047,7 @@ func TestFixThatRemovesACheckWaitsForTheTap(t *testing.T) {
 		original := read(t, path)
 		w.hit(t, "/orders.php", 1)
 		d := w.draft(t, t0.Add(2*time.Second))
+		w.healthy(t)
 		w.answer(t, d.ID, "uncheck.masked.diff", t0.Add(3*time.Second))
 		c := w.one(t, RuleFix)
 		if c.State != cases.NeedsHelp || offers(w.a, c) != "apply_fix,discard_fix" || len(w.writes) != 0 || read(t, path) != original {
