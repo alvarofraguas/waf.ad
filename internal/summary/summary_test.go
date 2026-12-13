@@ -108,7 +108,7 @@ func TestSummarizeRecordedResponse(t *testing.T) {
 		t.Fatal("first message is not the fixed instructions")
 	}
 	want := "rule: auth-burst-01\nunit: nginx.service\nsource: 203.0.113.7\ndestination: www.example.test\naction: reject_auth"
-	if body.Messages[1].Role != "user" || body.Messages[1].Content != want {
+	if body.Messages[1].Role != "user" || !strings.HasPrefix(body.Messages[1].Content, want+"\nwhat the action does: ") {
 		t.Fatalf("fields message = %q", body.Messages[1].Content)
 	}
 	if bytes.Contains(r.sent[0], []byte(testKey)) {
@@ -421,4 +421,82 @@ func FuzzScreen(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A note may explain: plain verbs, the case's own action, several sentences.
+// It is still discarded for anything that could be carried out or followed.
+func TestScreenNote(t *testing.T) {
+	f := Fields{Rule: "sqli.or-sleep-body", Unit: "nginx.service", Source: "203.0.113.7", Action: cases.Reject}
+	keep := []string{
+		"The front door rejected 42 requests from 203.0.113.7 that matched sqli.or-sleep-body. That pattern is typical of someone testing whether a form reaches the database. The count over a few minutes suggests an automated tool. Look at whether the same source also appears in database alerts.",
+		"One source keeps probing nginx.service. Nothing was allowed through, so the risk looks low for now.",
+		"The requests were stopped; they did not start or run anything on the host.",
+		"This looks like a scan \u2014 not a targeted attempt. It\u2019s likely automated.",
+	}
+	for _, s := range keep {
+		got, err := ScreenNote(s, f)
+		if err != nil || got == "" {
+			t.Errorf("discarded %q: %v", s, err)
+		}
+		for i := 0; i < len(got); i++ {
+			if got[i] < 0x20 || got[i] > 0x7e {
+				t.Errorf("kept a byte outside plain ASCII in %q", got)
+			}
+		}
+	}
+	for name, s := range map[string]string{
+		"another action":   "The source should get block_ip next.",
+		"another, spaced":  "Consider Hold Service for this unit.",
+		"a button":         "Tap Release hold when ready.",
+		"a path":           "Check /var/log/nginx/access.log for more.",
+		"a windows path":   `Look in C:\inetpub\logs for more.`,
+		"a web address":    "See https://example.test for details.",
+		"a file name":      "Open access.log and look for the source.",
+		"a command":        "Use iptables to drop the source.",
+		"a flag":           "List the rules with -L to confirm.",
+		"shell syntax":     "Look at the log | filter by source.",
+		"an option":        "Set max_connections=10 for the site.",
+		"an address":       "Also look at 198.51.100.9 in the records.",
+		"too long":         strings.Repeat("This is a sentence. ", 60),
+		"empty":            "  ",
+		"control bytes":    "A line\x00with a control byte.",
+		"unfinished think": "<think>the operator should",
+	} {
+		if got, err := ScreenNote(s, f); !errors.Is(err, ErrDiscarded) || got != "" {
+			t.Errorf("%s: kept %q, err %v", name, got, err)
+		}
+	}
+	// The case's own action, in any form, is an echo.
+	own := Fields{Rule: "unit.shell", Unit: "nginx.service", Action: cases.HoldService}
+	if _, err := ScreenNote("The service was stopped by hold_service after a shell started under it.", own); err != nil {
+		t.Errorf("the case's own action discarded the note: %v", err)
+	}
+}
+
+// The call carries the product's own words for the rule and the action, and
+// what the agent counted; a rule with no words adds none.
+func TestRequestCarriesDescriptionAndCounts(t *testing.T) {
+	f := Fields{Rule: "sqli.or-sleep-body", Unit: "nginx.service", Source: "203.0.113.7", Action: cases.Reject,
+		State: "contained", Count: 42, First: 1796551200, Last: 1796551500}
+	raw, err := Request(testModel, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body request
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	got := body.Messages[1].Content
+	for _, want := range []string{"what the rule detects: " + Describe("sqli.x"), "what the action does: ", "case state: contained",
+		"events counted: 42", "first seen (UTC): 2026-12-06 10:00:00", "last seen (UTC): 2026-12-06 10:05:00", "span in seconds: 300"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the call lacks %q:\n%s", want, got)
+		}
+	}
+	if Describe("sqli.x") == "" || Describe("db_forbidden_statement") == "" || Describe("unit.shell") == Describe("unit.secret-read") || Describe("made-up.rule") != "" {
+		t.Error("rule descriptions")
+	}
+	if _, err := Request(testModel, Fields{Rule: "r", Unit: "u", Action: cases.Reject, State: "not a state"}); !errors.Is(err, ErrBadFields) {
+		t.Errorf("a state that is not a typed value: %v", err)
+	}
 }

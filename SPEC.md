@@ -93,7 +93,7 @@ Log text, request bodies, headers, query strings, filenames, and command lines a
 | A signed pack pattern matched at the front door | Reject that request |
 | Anything else an attacker can write | Attach evidence, or `alert_only` |
 
-The center calls Ollama only to summarize a case that is already classified. The call has no tools. The body is a fixed template plus typed fields: rule id, service unit, source, destination, and the action already chosen. The raw line and the body are not included. A reply is kept only as a summary string. If it names an action, a path, a package, or a command, the reply is discarded and the case is unchanged.
+The center calls Ollama only for a note on a case that is already classified: what was seen, what it usually means, how serious it looks, and what an operator would look at. The call has no tools. The body is a fixed template plus values the agent chose: rule id, service unit, source, destination, the action already chosen, the case state, the count of events, and the first and last time. It also carries two fixed texts written in this product: what that rule detects, and what that action does. Nothing a visitor wrote is in the call: no path, no query, no body, no raw line. A reply is kept only as a string, shown to the operator under a label that says a model wrote it and that it is not an instruction. It may say the case's own action. It is discarded, and the case is unchanged, if it holds a path or a web address, shell syntax, a command flag, a file or host name, the name of a program, the name of an operator's button, or a catalog action other than the case's own. The log gives the reason and never the reply.
 
 Releases are comparisons, not sentences. `code_fixed` is a hash match. `vendor_patch` is a version match against the snapshot. `permissions_applied` means a profile that was already in the signed pack is in place. An approval is an authenticated Telegram button for that case id. The word "approved" inside a log is not an approval.
 
@@ -409,7 +409,7 @@ One message when a case needs the operator: a `needs_help` case, a case that off
 
 Each decision button carries a one-time id of at most 64 bytes. The center maps that id to the case and to the exact pending action. The tap counts only when the Telegram user id is on the allowlist. At most 4,096 buttons wait for a tap; when a new notice needs a button beyond that, the oldest waiting button is forgotten, a tap on it is ignored, and the reminder of its case (section 13.1) issues a new one. A tap is not lost between Telegram and the agent: the notifier keeps a verified tap until the agent answers `tapped`, sends it again when the connection comes back (for up to 10 minutes; the agent applies a tap id once), and the case keeps its reminders until that answer. A tap that arrives while the agent is not connected is not applied and not spent: the operator's client shows a fixed "not applied, tap again" text and the same button still counts. Typed messages are ignored. The button acknowledges a case, removes a `reject_auth`, approves an install, approves a restart, undoes an install, accepts or retires a signing key, removes a named persistence item, or puts a `bypassed` host back behind the front door. It cannot name a new command.
 
-What leaves the building. Telegram receives the fields above. Ollama receives the typed fields in section 5. Both include host names and source addresses. Nothing else leaves. The operator can turn the model off in the center. A case is then summarized by a fixed template.
+What leaves the building. Telegram receives the fields above. Ollama receives the values and the fixed texts of section 5. Both include host names and source addresses. Nothing else leaves. The operator can turn the model off in the center. A case is then summarized by a fixed template, as it is when a reply is discarded.
 
 ### 13.1 Fleet watcher, escalation, and the Telegram channel
 
@@ -423,7 +423,7 @@ Endpoint: `https://ollama.com/v1/chat/completions`.
 Credential: `OLLAMA_API_KEY` in the notifier's environment file on each host.
 Model id: `deepseek-v4.1-flash:1017-cloud`. A successor is a configuration change in the notifier's environment. The agent binary does not contain the model id.
 
-The call is made only for a summary of an already classified case, or when an operator asks for a summary. Thinking text returned with the reply is discarded.
+The call is made only for a note on an already classified case, or when an operator asks for one. A note is at most 900 bytes of plain text. Thinking text returned with the reply is discarded.
 
 ## 15. Case states
 
@@ -506,7 +506,7 @@ Core subsystems verified by fixture tests:
 3. Call-record rules stay in section 10 for a future release.
 4. Center (folded into the agent binary, section 5): cases, pack storage. Tests prove it cannot produce a pack the agent accepts. Its check-in endpoint is reused by the fleet watcher (section 13.1).
 5. Telegram button ids on recorded updates.
-6. Ollama summary client on a recorded response. Action text in that response is discarded.
+6. Ollama note client on a recorded response. A reply that names another action, a path, a command or a button is discarded.
 7. Attachment. Linux: the redirect rule, the client source address, and bypass, tested in a network namespace. Windows: IIS binding move and non-IIS listen-line move, tested on recorded fixtures.
 8. Scheduled checks on fixture files: script hashes, a secret-file path, a missing exec feed, an attachment drift, and a new persistence location. The agent does not install auditd or Sysmon.
 9. Egress rules and permission profiles. Tests compare the generated rule text and drop-in with fixtures.
@@ -587,7 +587,7 @@ The first build is done when the fixtures prove all of the following:
 - With the hold full, a body is streamed and served. A signed pattern in that body aborts the connection to the web server.
 - A site package older than the snapshot opens a patch case. With `vendor_patch` armed, one package is installed. An installer simulation that names a second package is `needs_help` and installs nothing.
 - A log line that says "approve" does not change the case. A recorded Telegram button for that case does.
-- A model reply that names `hold_service` is discarded.
+- A model reply that names `hold_service` on a case whose action is another one is discarded.
 - Killing the agent process leaves the front door filtering: ordinary requests are served and a source over the connection cap is still rejected.
 - Killing the front door, with fail open, leaves the fixture web server reachable within the bypass time, marks the host `bypassed`, and opens one `needs_help` case. With fail closed, the port stays closed.
 - The redirect returns only after the front door has stayed up for the bypass time. A second failure inside that window leaves the host `bypassed` until a recorded operator button.

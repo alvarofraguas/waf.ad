@@ -224,3 +224,114 @@ func dropThinking(s string) (string, bool) {
 		s = s[:i] + " " + s[i+j+len(shut):]
 	}
 }
+
+// MaxNote is the longest case note kept, in bytes.
+const MaxNote = 900
+
+// programWords are names of programs. A note that names one is discarded:
+// a program name is the start of a command. Unlike commandWords the list
+// leaves out plain English verbs and nouns, which a note needs.
+var programWords = wordSet(
+	"sudo", "bash", "zsh", "powershell", "pwsh", "python3", "perl",
+	"systemctl", "pkill", "killall", "taskkill",
+	"iptables", "ip6tables", "nft", "nftables", "ufw", "firewalld", "netsh", "curl", "wget", "scp",
+	"chmod", "chown", "chattr", "icacls", "awk",
+	"aptitude", "dpkg", "yum", "dnf", "rpm", "zypper", "pacman", "pip3", "npm",
+	"choco", "winget", "msiexec", "kubectl", "auditctl", "journalctl",
+)
+
+// plainPunctuation maps the typographic punctuation a model writes to ASCII.
+var plainPunctuation = strings.NewReplacer(
+	"\u2018", "'", "\u2019", "'", "\u201c", "", "\u201d", "", "\"", "",
+	"\u2013", ", ", "\u2014", ", ", "\u2026", ".", "\u00a0", " ",
+	// A semicolon between two clauses reads as a comma.
+	"; ", ", ",
+)
+
+// ScreenNote decides whether reply text may be shown as the model's note on
+// the case described by f. It returns the note as one line of printable
+// ASCII, or ErrDiscarded.
+//
+// A note may say what the case's action was and may use plain verbs; the
+// operator reads it under a label that says a model wrote it, and nothing
+// reads it but the operator. It is still discarded when it holds what could
+// be carried out or followed: a path or a web address, shell syntax, a
+// command flag, a file or host name, the name of a program, the name of an
+// operator's button, a catalog action other than the case's own, or one of
+// names.
+func ScreenNote(reply string, f Fields, names ...string) (string, error) {
+	text, ok := dropThinking(reply)
+	if !ok {
+		return "", discard("unfinished thinking text")
+	}
+	text = strings.Join(strings.Fields(plainPunctuation.Replace(text)), " ")
+	if text == "" {
+		return "", discard("empty")
+	}
+	if len(text) > MaxNote {
+		return "", discard("too long")
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] < 0x20 || text[i] > 0x7e {
+			return "", discard("not plain ASCII text")
+		}
+	}
+	echo := map[string]bool{f.Rule: true, f.Unit: true, f.Source: true, f.Destination: true, string(f.Action): true}
+	delete(echo, "")
+	var rest []string
+	for _, tok := range strings.Fields(text) {
+		if v := strings.Trim(tok, `.,;:!?()'`); echo[v] {
+			tok = strings.Replace(tok, v, "", 1)
+		}
+		rest = append(rest, tok)
+	}
+	residue := strings.ToLower(strings.Join(rest, " "))
+	if strings.ContainsAny(residue, `/\~`) {
+		return "", discard("names a path")
+	}
+	if strings.ContainsAny(residue, "`$|;&<>=*{}[]#^%@_") {
+		return "", discard("names a command")
+	}
+	for i := 0; i < len(residue); i++ {
+		switch residue[i] {
+		case '.', ':':
+			// A dot or a colon with a letter or digit straight after it is
+			// a file name, a host name, an address or a version number.
+			if i+1 < len(residue) && alnum(residue[i+1]) {
+				return "", discard("names a file, host, or version")
+			}
+		case '-':
+			if (i == 0 || residue[i-1] == ' ') && i+1 < len(residue) && (alnum(residue[i+1]) || residue[i+1] == '-') {
+				return "", discard("names a command")
+			}
+		}
+	}
+	words := strings.FieldsFunc(residue, func(r rune) bool { return !alnum(byte(r)) })
+	for _, w := range words {
+		if programWords[w] {
+			return "", discard("names a program")
+		}
+	}
+	squashed := strings.Join(words, "")
+	// The case's own action may be said. Another action of the catalog is
+	// advice to act and discards the note. "reject" alone is a plain word.
+	for _, e := range cases.Catalog() {
+		if e.Action == f.Action || e.Action == cases.Reject {
+			continue
+		}
+		if strings.Contains(squashed, strings.ReplaceAll(string(e.Action), "_", "")) {
+			return "", discard("names another action")
+		}
+	}
+	for _, d := range decisionNames {
+		if strings.Contains(squashed, d) {
+			return "", discard("names an operator decision")
+		}
+	}
+	for _, n := range names {
+		if hasPhrase(words, n) {
+			return "", discard("names a listed package")
+		}
+	}
+	return text, nil
+}
