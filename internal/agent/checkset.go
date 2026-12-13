@@ -109,6 +109,24 @@ func (a *Agent) feedCommand() []string {
 	return []string{"auditctl", "-s"}
 }
 
+// sysmonFeature asks for Sysmon under the name it has where Windows ships
+// it as a feature of its own (Windows Server 2025): the service is Sysmon
+// there, and Sysmon64 where the 64-bit program of the download installed it.
+var sysmonFeature = []string{"sc.exe", "query", "Sysmon"}
+
+// feedStatus returns the status text of the exec feed. On Windows it is the
+// answer for the first of Sysmon's two service names that runs.
+func (a *Agent) feedStatus(ctx context.Context) (string, error) {
+	out, err := a.env.Output(ctx, a.feedCommand())
+	if a.env.GOOS != "windows" || err == nil && checks.SysmonRunning(out) {
+		return out, err
+	}
+	if other, otherErr := a.env.Output(ctx, sysmonFeature); otherErr == nil && checks.SysmonRunning(other) {
+		return other, nil
+	}
+	return out, err
+}
+
 // buildChecks assembles the scheduled checks and the audit readers from the
 // configuration and the pack in force. Every check only reads. The agent
 // does not install the exec feed, an audit log or an engine.
