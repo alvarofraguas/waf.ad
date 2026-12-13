@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 614 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 631 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -258,6 +258,11 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xss.svg-onload` | query, body | `<svg/onload` |
 | `xss.img-probe` | query, body | `<img src=x` |
 | `xss.document-cookie` | query, body | `document.cookie` |
+| `xss.meta-refresh` | query, body | `<meta http-equiv` |
+| `xss.base-tag` | query, body | `<base href` |
+| `xss.form-tag` | query | `<form` |
+| `xss.object-tag` | query | `<object` |
+| `xss.embed-tag` | query | `<embed` |
 
 ### `scanner`
 
@@ -299,8 +304,8 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `secretfile.htpasswd` | path | `/.htpasswd` |
 | `secretfile.htaccess` | path | `/.htaccess` |
 | `secretfile.aws-dir` | path | `/.aws/` |
-| `secretfile.ssh-dir` | path | `/.ssh/` |
-| `secretfile.id-rsa` | path | `/id_rsa` |
+| `secretfile.ssh-dir` | path, query, body | `/.ssh/` |
+| `secretfile.id-rsa` | path, query, body | `/id_rsa` |
 | `secretfile.bash-history` | path | `/.bash_history` |
 | `secretfile.npmrc` | path | `/.npmrc` |
 | `secretfile.wp-config-suffix` | path | `/wp-config.php.` |
@@ -322,6 +327,9 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `secretfile.sql-db` | path | `/db.sql` |
 | `secretfile.backup-zip` | path | `/backup.zip` |
 | `secretfile.backup-tar` | path | `/backup.tar.gz` |
+| `secretfile.private-key-pem` | query, body | `privkey.pem` |
+| `secretfile.ssl-private` | query, body | `/ssl/private/` |
+| `secretfile.letsencrypt` | query, body | `/letsencrypt/` |
 
 ### `nosql`
 

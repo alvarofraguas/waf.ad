@@ -108,7 +108,7 @@ The **WAF.ad** emblem is a four-facet geometric **W** ribbon:
 
 ## 6. Voice & Messaging
 
-- **Direct and factual:** Lead with verifiable engineering facts (614 signatures, single external dependency, ed25519 verify-before-parse, deterministic rollback). Avoid hype or vague "AI magic" claims — be explicit that optional Ollama models never choose or execute actions.
+- **Direct and factual:** Lead with verifiable engineering facts (631 signatures, single external dependency, ed25519 verify-before-parse, deterministic rollback). Avoid hype or vague "AI magic" claims — be explicit that optional Ollama models never choose or execute actions.
 - **Security-first, availability-second:** Emphasize defense-in-depth, zero-edit deployment, fail-closed/fail-open resilience, and one-tap Undo.
 - **Clear licensing distinction:** Clearly distinguish the GNU AGPLv3 open-source release from commercial licensing available at `https://waf.ad`.
 
