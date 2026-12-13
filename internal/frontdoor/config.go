@@ -223,6 +223,12 @@ func productToken(v string) string {
 type Config struct {
 	Hosts map[string]bool
 
+	// EventLog says what the front door writes to its event file: 0
+	// nothing, 1 each hit, 2 each hit and each request. EventLogBytes is
+	// the size at which the file is rotated.
+	EventLog      int
+	EventLogBytes int64
+
 	MaxBody         int64
 	Window          int
 	CappedBytes     int
@@ -362,6 +368,8 @@ var thresholdDefaults = map[string]uint64{
 	"h2-streams":                    100,
 	"websockets-per-source":         200,
 	"source-rate-requests":          1000,
+	"event-log":                     0,
+	"event-log-megabytes":           64,
 	"source-rate-seconds":           10,
 	"header-timeout-seconds":        10,
 	"observe-seconds":               7 * 24 * 3600,
@@ -408,6 +416,8 @@ var thresholdBounds = map[string][2]uint64{
 	"h2-streams":                   {1, 1 << 16},
 	"websockets-per-source":        {1, 1 << 20},
 	"source-rate-requests":         {0, 1 << 32},
+	"event-log":                    {0, 2},
+	"event-log-megabytes":          {1, 4096},
 	"source-rate-seconds":          {1, 3600},
 	"header-timeout-seconds":       {1, 3600},
 	"login-failures":               {1, 1024},
@@ -517,6 +527,8 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		H2Streams:            int(th("h2-streams")),
 		WSPerSource:          int(th("websockets-per-source")),
 		RateRequests:         th("source-rate-requests"),
+		EventLog:             int(th("event-log")),
+		EventLogBytes:        int64(th("event-log-megabytes")) << 20,
 		RateSeconds:          int64(th("source-rate-seconds")),
 		HeaderTimeout:        seconds(th("header-timeout-seconds")),
 		ObservePeriod:        seconds(th("observe-seconds")),

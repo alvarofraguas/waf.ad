@@ -339,7 +339,7 @@ packs/          built-in detection rule pack (packs/rules/core.json) and test co
 deploy/         systemd units, preflight, guided setup wizards (setup.sh/setup.ps1), install/upgrade/uninstall scripts
 packaging/      native Linux (.deb/.rpm, nfpm.yaml) and Windows (.msi, wea.wxs for wixl) package definitions
 scripts/        release.sh, package-linux.sh, package-windows.sh, publish-windows.sh
-docs/           release.md, runbook.md, keys.md, assets/ (brand wordmarks)
+docs/           release.md, runbook.md, keys.md, siem.md, assets/ (brand wordmarks)
 .github/        CI workflows (vet, race tests, Windows tests, govulncheck, reproducible release build, weekly vuln scan)
 SPEC.md         behavioral specification
 SECURITY.md     security policy and vulnerability reporting
@@ -358,6 +358,7 @@ LICENSE         GNU Affero General Public License v3.0
 - [`deploy/linux/agent/README.md`](deploy/linux/agent/README.md) — Agent installation, auditd rules, and sandbox verification
 - [`deploy/linux/watch/README.md`](deploy/linux/watch/README.md) — Standalone Fleet Watcher setup and enrollment
 - [`packs/README.md`](packs/README.md) — Detection rule pack format, categories, and test corpora
+- [`docs/siem.md`](docs/siem.md) — Event files for a SIEM: fields and forwarder configuration
 - [`docs/runbook.md`](docs/runbook.md) — Day-2 incident response and operator runbook
 - [`docs/keys.md`](docs/keys.md) — Secret inventory and signing-key rotation procedures
 - [`docs/release.md`](docs/release.md) — Reproducible builds, Authenticode signing, and release verification

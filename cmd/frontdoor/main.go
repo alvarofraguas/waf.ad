@@ -89,6 +89,7 @@ import (
 	"web-edge-agent/cmd/frontdoor/operator"
 	"web-edge-agent/internal/attach"
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/eventlog"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 	"web-edge-agent/internal/service"
@@ -691,7 +692,11 @@ func run(args []string, stderr io.Writer) error {
 		dial = backendTLSDialer(connect, cert, backendHandshakeTimeout)
 	}
 	faults := &faultLog{path: filepath.Join(o.stateDir, faultLogName), max: faultLogMax, stderr: stderr}
-	srv, err := frontdoor.New(cfg, frontdoor.Options{Dial: dial, RingMem: ringMem, QueueMem: queueMem, StateDir: o.stateDir, H2C: o.h2c, FaultLog: faults, Log: stderr, RejectLog: stderr})
+	// The event file a log forwarder reads. Nothing is created until the
+	// pack turns it on ("event-log").
+	events := eventlog.Open(filepath.Join(o.stateDir, frontdoor.EventLogName))
+	defer events.Close()
+	srv, err := frontdoor.New(cfg, frontdoor.Options{EventLog: events, Dial: dial, RingMem: ringMem, QueueMem: queueMem, StateDir: o.stateDir, H2C: o.h2c, FaultLog: faults, Log: stderr, RejectLog: stderr})
 	if err != nil {
 		return err
 	}

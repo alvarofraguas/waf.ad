@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Event files for a SIEM.** With the pack threshold `event-log` set, the
+  front door and the agent write their events as JSON lines to files a log
+  forwarder reads: `1` writes each case and each hit, `2` every request as
+  well. Field names follow the Elastic Common Schema. The files are rotated
+  by size (`event-log-megabytes`), hold no header or body, and the front
+  door never waits for the disk to write them. Off by default.
+  `docs/siem.md` has the fields and ready configuration for Filebeat,
+  Splunk, Wazuh and rsyslog.
+
 ## 1.0.0-beta.3 (2026-12-13)
 
 ### Fixed
