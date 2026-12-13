@@ -109,11 +109,15 @@ func TestPipeIsCheckedByItsOwnerWhenTheServerCannotBeRead(t *testing.T) {
 	t.Cleanup(func() { serverAccount, agentOwner = oldServer, oldOwner })
 	serverAccount = func(windows.Handle) (*windows.SID, error) { return nil, windows.ERROR_ACCESS_DENIED }
 	name := fmt.Sprintf(`\\.\pipe\wea-notify-test-owner-%d`, os.Getpid())
-	squat(t, name+"-notices")
+	// A squatted pipe has one instance and takes one client: each open
+	// below has a pipe of its own.
+	for _, kind := range []string{"-own", "-other", "-unread"} {
+		squat(t, name+kind)
+	}
 
 	var seen *windows.SID
 	agentOwner = func(sid *windows.SID) bool { seen = sid; return true }
-	f, err := openPipe(name+"-notices", windows.GENERIC_READ)
+	f, err := openPipe(name+"-own", windows.GENERIC_READ)
 	if err != nil {
 		t.Fatalf("a pipe with the expected owner was refused: %v", err)
 	}
@@ -125,13 +129,13 @@ func TestPipeIsCheckedByItsOwnerWhenTheServerCannotBeRead(t *testing.T) {
 	}
 
 	agentOwner = func(*windows.SID) bool { return false }
-	if _, err := openPipe(name+"-notices", windows.GENERIC_READ); !errors.Is(err, errNotTheAgent) {
+	if _, err := openPipe(name+"-other", windows.GENERIC_READ); !errors.Is(err, errNotTheAgent) {
 		t.Fatalf("a pipe with another owner: %v, want errNotTheAgent", err)
 	}
 	// An error that is not a refusal is not answered by the owner.
 	serverAccount = func(windows.Handle) (*windows.SID, error) { return nil, windows.ERROR_INVALID_HANDLE }
 	agentOwner = func(*windows.SID) bool { return true }
-	if _, err := openPipe(name+"-notices", windows.GENERIC_READ); err == nil || errors.Is(err, errNotTheAgent) {
+	if _, err := openPipe(name+"-unread", windows.GENERIC_READ); !errors.Is(err, windows.ERROR_INVALID_HANDLE) {
 		t.Fatalf("a server that cannot be read at all: %v", err)
 	}
 }
