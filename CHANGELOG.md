@@ -12,6 +12,19 @@
   pack names what a unit reads in normal use as `reads:<unit>`, and may arm
   `hold_service`. An installed host gets the rules by running the installer
   again; until then one `needs_help` case names the missing key.
+- **Request rate per source** (`cap.request-rate`). The front door counts
+  each source's requests in a short window, over every connection and
+  protocol, and answers 429 past the site's number: 1000 requests in 10
+  seconds by default (`source-rate-requests`, `source-rate-seconds`; 0 turns
+  it off). Trusted networks are not counted, and clients behind a trusted
+  hop are counted one by one.
+- **Repeated database statements are one case, with their source.** A
+  `db_forbidden_statement` case now stands for a unit and a statement rule:
+  further statements raise its count and the operator is told again once per
+  duplicate-hit window. The agent names the source of the statements from
+  the front door's ring when one source is the only one present in three
+  passes in a row (`statement_source_passes`), and a pack may arm `block_ip`
+  for `db_forbidden_statement` to drop that source for an hour.
 - **Who can read the site's TLS key** (`posture.tls_key_readable_by_web_account`,
   Linux). The posture scan reports the key file a site is served with when
   the account its web workers run as can read it, and says how: as owner,

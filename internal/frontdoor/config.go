@@ -35,6 +35,9 @@ const (
 	RuleCapConnections = "cap.connections"
 	RuleCapRate        = "cap.new-connections"
 	RuleCapWebSocket   = "cap.websockets"
+	// RuleCapRequests: a source sent more requests in the request window
+	// than the site allows one source (section 9).
+	RuleCapRequests    = "cap.request-rate"
 	RuleLoginAbuse     = "login.abuse"
 	RuleLoginAccount   = "login.account"
 	RuleLoginAfter     = "login.success-after-failures"
@@ -115,7 +118,7 @@ var knownMarks = map[string]bool{
 // decided before a path is known, per source rather than per request, or by
 // the operator's own entry.
 var notExcepted = map[string]bool{
-	RuleFraming: true, RuleCapConnections: true, RuleCapRate: true, RuleCapWebSocket: true,
+	RuleFraming: true, RuleCapConnections: true, RuleCapRate: true, RuleCapWebSocket: true, RuleCapRequests: true,
 	RuleLoginAbuse: true, RuleObserveDaily: true, RuleDenyPath: true, RuleConcentration: true,
 }
 
@@ -229,11 +232,15 @@ type Config struct {
 	HoldTotal       int64
 	DuplicateWindow time.Duration
 
-	ConnsPerSource  int
-	ConnsTotal      int
-	NewConnsPerSec  int
-	H2Streams       int
-	WSPerSource     int
+	ConnsPerSource int
+	ConnsTotal     int
+	NewConnsPerSec int
+	H2Streams      int
+	WSPerSource    int
+	// RateRequests is the most requests one source may send in RateSeconds;
+	// 0 is no limit.
+	RateRequests    uint64
+	RateSeconds     int64
 	HeaderTimeout   time.Duration
 	ObservePeriod   time.Duration
 	KnownSourceFor  time.Duration
@@ -354,6 +361,8 @@ var thresholdDefaults = map[string]uint64{
 	"new-connections-per-second":    50,
 	"h2-streams":                    100,
 	"websockets-per-source":         200,
+	"source-rate-requests":          1000,
+	"source-rate-seconds":           10,
 	"header-timeout-seconds":        10,
 	"observe-seconds":               7 * 24 * 3600,
 	"known-source-seconds":          30 * 24 * 3600,
@@ -398,6 +407,8 @@ var thresholdBounds = map[string][2]uint64{
 	"new-connections-per-second":   {1, 1 << 20},
 	"h2-streams":                   {1, 1 << 16},
 	"websockets-per-source":        {1, 1 << 20},
+	"source-rate-requests":         {0, 1 << 32},
+	"source-rate-seconds":          {1, 3600},
 	"header-timeout-seconds":       {1, 3600},
 	"login-failures":               {1, 1024},
 	"session-slots":                {1, 1 << 20},
@@ -505,6 +516,8 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		NewConnsPerSec:       int(th("new-connections-per-second")),
 		H2Streams:            int(th("h2-streams")),
 		WSPerSource:          int(th("websockets-per-source")),
+		RateRequests:         th("source-rate-requests"),
+		RateSeconds:          int64(th("source-rate-seconds")),
 		HeaderTimeout:        seconds(th("header-timeout-seconds")),
 		ObservePeriod:        seconds(th("observe-seconds")),
 		KnownSourceFor:       seconds(th("known-source-seconds")),
