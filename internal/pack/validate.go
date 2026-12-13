@@ -77,7 +77,7 @@ func (v *validator) add(key, format string, args ...any) {
 // frontDoorRules are the rule ids of the front door's own observations
 // (internal/frontdoor/config.go). Their source is front_door.
 var frontDoorRules = map[string]bool{
-	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true,
+	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true,
 	"cap.total-connections": true, "frontdoor.panic": true, "frontdoor.accept-retry": true,
 	"login.abuse": true, "login.account": true, "login.success-after-failures": true, "login.spray": true,
 	"login.new-source": true, "login.second-step": true,
@@ -215,6 +215,8 @@ var thresholdRanges = map[string][2]uint64{
 	"new-connections-per-second":    {1, 1 << 20},
 	"h2-streams":                    {1, 1 << 16},
 	"websockets-per-source":         {1, 1 << 20},
+	"source-rate-requests":          {0, 1 << 32},
+	"source-rate-seconds":           {1, 3600},
 	"header-timeout-seconds":        {1, 3600},
 	"observe-seconds":               {0, maxSeconds},
 	"known-source-seconds":          {0, maxSeconds},
@@ -396,7 +398,7 @@ var codefixTemplates = map[string]bool{
 // notExcepted are the front-door rules an "except:<rule id>" entry cannot
 // name (frontdoor.notExcepted): the front door refuses a pack that does.
 var notExcepted = map[string]bool{
-	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true,
+	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true,
 	"login.abuse": true, "observe.daily": true, "edge.deny-path": true, "source.concentration": true,
 }
 
