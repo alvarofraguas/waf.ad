@@ -228,7 +228,11 @@ type Agent struct {
 	cursors      map[string]*checks.Cursor
 	checkErrs    map[string][]string
 	watchers     []*dbaudit.Watcher
-	baseline     *baseline
+	// runs holds, per unit, the passes in a row that had a forbidden
+	// statement, and auditAt the time of the audit pass before this one.
+	runs     map[string]*statementRun
+	auditAt  time.Time
+	baseline *baseline
 	// baselineStamp is the size and time of baseline.json when it was
 	// last read or written; another stamp means "agent baseline -accept".
 	baselineStamp string
@@ -554,6 +558,9 @@ func (a *Agent) forget(c cases.Case) {
 		key := hitKey(x.Site, c.Rule, c.Action, x.Source)
 		if w, ok := a.st.Windows[key]; ok && w.CaseID == c.ID {
 			delete(a.st.Windows, key)
+		}
+		if w, ok := a.st.Windows[x.Fold]; ok && x.Fold != "" && w.CaseID == c.ID {
+			delete(a.st.Windows, x.Fold)
 		}
 	}
 	delete(a.extras, c.ID)

@@ -43,6 +43,9 @@ type extra struct {
 	Count  uint64    `json:"count,omitempty"`
 	Told   uint64    `json:"told,omitempty"`
 	LastAt time.Time `json:"last_at,omitzero"`
+	// Fold is the window key of a case that stands for repeats of one
+	// database statement rule.
+	Fold string `json:"fold,omitempty"`
 	// Sent is the state last queued for the operator, and when it was queued
 	// or delivered.
 	Sent   string    `json:"sent,omitempty"`
