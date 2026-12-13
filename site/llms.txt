@@ -16,6 +16,13 @@ WAF.ad deploys two Go binaries on the protected host and opens no new public por
 - **`packsign` & `packsnap`** (Operator Workstation): Offline `ed25519` signing tools. The private signing key never leaves the operator workstation; hosts hold only the public key and verify packs before parsing (`agent addpack`). `packsnap` / `packsnap windows` match host inventories (`agent inventory`) against KEV, Debian, USN, CSAF, and MSRC monthly advisories.
 - **Transparent Attachment & Availability (`attach`)**: Linux attaches via `nftables` port redirect without modifying web-server configuration files; Windows moves IIS/HTTP.sys bindings (keeping TLS private keys in Windows CNG without exporting) or listen lines with byte-identical detach. An independent 1/s supervisor probes each front door; fail-closed Linux hosts load a pre-network drop table (`boot-guard.nft`) across reboots, while fail-open hosts retain kernel rate limits and re-attach with backoff. New sites and newly added rules start in a 7-day observe window by default (framing rejects and connection caps always enforce).
 
+## Where the Language Model Sits
+
+- **Optional and outside the request path**: only `agent notify`, the unprivileged notifier, calls a model. The front door and the root agent never do, and no request waits for one. With no key the model is off and a fixed template is used; detection, blocking and alerts are the same.
+- **What it does**: writes a short note on a case the rules already classified (what was seen, what it usually means, how serious it looks, what to check), and can draft a one-file code fix that the agent applies only through its own checks.
+- **What it is sent**: for a note, values the agent chose (rule id, unit, source, destination, action, state, counts, times) and the product's own fixed description of the rule and the action. No path, query, body or log line. For a draft, one baseline-verified site file with secrets masked on the host.
+- **What it cannot do**: it has no tools; it does not choose an action, a package, a command or a target. A note is shown under a label saying a model wrote it, and is discarded if it holds a path, a command, a program name, a button name or another action.
+
 ## Supported OS & Web Servers
 
 - **Web servers (lab-tested with nginx, Apache httpd, and IIS)**: nginx, Apache httpd, IIS / HTTP.sys, Caddy, Apache Tomcat, and any other Linux HTTP/1.1 or HTTP/2 listener on the mapped web port (including LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, or standalone language runtimes).

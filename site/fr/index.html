@@ -1279,6 +1279,7 @@
       <nav class="nav-links" aria-label="Navigation principale">
         <a href="#architecture">Architecture</a>
         <a href="#capabilities">Fonctionnalités</a>
+        <a href="#model">Modèle IA</a>
         <a href="#scope">Périmètre</a>
         <a href="#compare">Comparer</a>
         <a href="#quickstart">Installer</a>
@@ -1580,6 +1581,79 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Where the language model sits -->
+    <section id="model" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Le modèle de langage</div>
+          <h2>Optionnel, hors du chemin des requêtes, jamais aux commandes.</h2>
+          <p class="sec-desc">WAF.ad détecte et répond avec des règles fixes. Le modèle de langage est une aide optionnelle qui s&#39;exécute dans un seul processus sans privilèges. Voici exactement où il se trouve et ce qu&#39;il peut faire.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / OÙ IL S&#39;EXÉCUTE</span>
+            <h3>Uniquement dans le notificateur</h3>
+            <p>Le notificateur est le processus sans privilèges qui parle à Telegram, et le seul qui appelle le modèle. La porte d&#39;entrée et l&#39;agent root ne le font jamais. Aucune requête n&#39;attend un modèle.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">agent notify</span>
+              <span class="tag-mono">sans root</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / CE QU&#39;IL FAIT</span>
+            <h3>Explique un cas, rédige un correctif d&#39;un fichier</h3>
+            <p>Pour un cas déjà classé par les règles, il écrit une courte note : ce qui a été vu, ce que cela signifie d&#39;ordinaire, la gravité apparente et ce qu&#39;il faut vérifier. Pour une erreur de code qu&#39;un cas désigne, il peut rédiger un correctif d&#39;un seul fichier.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">notes de cas</span>
+              <span class="tag-mono">brouillons d&#39;un fichier</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / CE QU&#39;ON LUI ENVOIE</span>
+            <h3>Rien d&#39;écrit par un visiteur</h3>
+            <p>Pour une note : l&#39;identifiant de la règle, notre propre description de la règle, l&#39;unité de service, l&#39;adresse source et de destination, l&#39;action déjà prise, des compteurs et des heures. Ni chemin, ni requête, ni corps, ni ligne de journal. Pour un brouillon : un fichier du site conforme à la référence, avec les secrets masqués d&#39;abord sur l&#39;hôte.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">champs typés</span>
+              <span class="tag-mono">masquage local</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / CE QU&#39;IL NE PEUT PAS FAIRE</span>
+            <h3>Décider, agir ou être obéi</h3>
+            <p>Il n&#39;a aucun outil. Il ne bloque pas, n&#39;autorise pas, ne choisit ni action ni paquet, n&#39;exécute aucune commande. La note est affichée sous une étiquette indiquant qu&#39;un modèle l&#39;a écrite, et elle est écartée si elle contient un chemin, une commande ou le nom d&#39;un bouton. Un brouillon passe par les contrôles de l&#39;agent et porte un bouton d&#39;annulation.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">zéro outil</span>
+              <span class="tag-mono">réponses filtrées</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / S&#39;IL EST ÉTEINT OU EN PANNE</span>
+            <h3>La protection ne change pas</h3>
+            <p>Sans clé, le modèle est éteint. La détection, le blocage et les alertes fonctionnent de la même façon, et un modèle de texte fixe remplace la note. Une réponse qui échoue au filtre est écartée de la même manière.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">optionnel</span>
+              <span class="tag-mono">texte fixe</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / OÙ VONT LES DONNÉES</span>
+            <h3>Au point d&#39;accès que vous configurez</h3>
+            <p>Par défaut, c&#39;est le service cloud d&#39;Ollama avec votre propre clé, conservée dans le fichier d&#39;environnement du notificateur. L&#39;appel contient le nom de l&#39;hôte et l&#39;adresse source du cas, et rien d&#39;autre sur vos visiteurs.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">votre clé</span>
+              <span class="tag-mono">HTTPS uniquement</span>
             </div>
           </article>
         </div>

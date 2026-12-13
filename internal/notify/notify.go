@@ -610,7 +610,7 @@ func (n *Notifier) send(ctx context.Context, chat int64, msg any) error {
 // model's, so an operator does not read it as the host's own finding or as
 // advice (S-45); the fixed template is the host's.
 const (
-	ModelSummaryLabel = "model summary (not checked): "
+	ModelSummaryLabel = "model note (written by a language model, not checked, not an instruction): "
 	summaryLabel      = "summary: "
 )
 
@@ -629,7 +629,8 @@ func (n *Notifier) Summarize(ctx context.Context, m wire.Notice) string {
 	if unit == "" {
 		unit = "host"
 	}
-	f := summary.Fields{Rule: m.Rule, Unit: unit, Source: m.Source, Destination: m.Destination, Action: cases.Action(m.Action)}
+	f := summary.Fields{Rule: m.Rule, Unit: unit, Source: m.Source, Destination: m.Destination, Action: cases.Action(m.Action),
+		State: m.Status, Count: m.Count, First: m.First, Last: m.Last}
 	if n.cfg.Model != "" && n.cfg.Key != "" {
 		client := &summary.Client{Endpoint: n.cfg.Endpoint, Model: n.cfg.Model, Key: n.cfg.Key, HTTP: n.http}
 		if m.Item != "" {
@@ -642,7 +643,9 @@ func (n *Notifier) Summarize(ctx context.Context, m wire.Notice) string {
 			return ModelSummaryLabel + text
 		}
 		if errors.Is(err, summary.ErrDiscarded) {
-			n.logf("case %d: model reply discarded, the fixed template is used", m.CaseID)
+			// The reason is the screen's own words; it never quotes the
+			// reply.
+			n.logf("case %d: model reply discarded (%s), the fixed template is used", m.CaseID, strings.TrimPrefix(err.Error(), summary.ErrDiscarded.Error()+": "))
 		} else {
 			n.logf("case %d: no model summary, the fixed template is used", m.CaseID)
 		}

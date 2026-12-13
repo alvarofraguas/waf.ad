@@ -388,6 +388,10 @@ func (a *Agent) enqueue(now time.Time) {
 		n := wire.Notice{CaseID: c.ID, Host: a.cfg.Host, Rule: clip(wire.Visible(c.Rule)), Unit: clip(wire.Visible(c.Unit)), Status: string(c.State),
 			Action: string(c.Action), Source: clip(wire.Visible(x.Source)), Destination: clip(wire.Visible(x.Destination)),
 			Item: clip(wire.Visible(x.Item)), Path: clip(wire.Visible(x.Path)), Detail: clip(wire.Visible(x.Detail)), Auto: a.isAutoApplied(x)}
+		n.Count, n.First = x.Count, c.OpenedAt.Unix()
+		if !x.LastAt.IsZero() {
+			n.Last = x.LastAt.Unix()
+		}
 		for _, k := range offer {
 			n.Offer = append(n.Offer, string(k))
 			if k == telegram.ApproveInstall {
