@@ -298,37 +298,78 @@
       align-items: center;
       gap: 8px;
     }
-    .lang-switch {
+    /* Menus: one for the product sections, one for the language */
+    .nav-menu, .lang-switch { position: relative; }
+    .nav-menu > summary, .lang-switch > summary {
+      list-style: none;
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 2px;
-      padding: 3px;
-      border-radius: var(--r-sm);
-      background: var(--surface);
-      border: 1px solid var(--line);
+      gap: 6px;
+      user-select: none;
+      transition: color var(--dur-fast) ease, border-color var(--dur-fast) ease;
     }
-    .lang-switch a {
+    .nav-menu > summary::-webkit-details-marker, .lang-switch > summary::-webkit-details-marker { display: none; }
+    .nav-menu > summary { padding: 4px 0; }
+    .nav-menu .burger, .nav-menu .lbl-mobile { display: none; }
+    .caret { transition: transform var(--dur-ui) var(--ease-out); }
+    details[open] > summary .caret { transform: rotate(180deg); }
+    details[open] > summary { color: var(--ink-strong); }
+    .menu-panel {
+      position: absolute;
+      top: calc(100% + 12px);
+      left: -14px;
+      z-index: 70;
+      min-width: 220px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--r-md);
+      box-shadow: var(--shadow-panel);
+    }
+    .lang-switch .menu-panel { left: auto; right: 0; min-width: 160px; }
+    .menu-panel a, .nav-links .menu-panel a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--r-sm);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink);
+      white-space: nowrap;
+      transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+    }
+    .nav-links .menu-panel a::after { display: none; }
+    .nav-links .menu-panel .only-mobile { display: none; }
+    .menu-panel a[aria-current="page"] { background: var(--indigo-soft); color: var(--ink-strong); }
+    .menu-panel .code {
       font-family: var(--mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
-      padding: 4px 6px;
-      border-radius: 3px;
       color: var(--muted);
-      line-height: 1;
-      transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+      min-width: 20px;
     }
-    .lang-switch a[aria-current="page"] {
-      background: var(--indigo-soft);
-      color: var(--ink-strong);
-      border: 1px solid var(--line-strong);
-      padding: 3px 5px;
+    .lang-switch > summary {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--muted);
     }
     @media (hover: hover) and (pointer: fine) {
-      .lang-switch a:not([aria-current="page"]):hover {
-        color: var(--ink-strong);
-        background: var(--surface-elevated);
-      }
+      .nav-menu > summary:hover { color: var(--ink-strong); }
+      .lang-switch > summary:hover { border-color: var(--line-strong); color: var(--ink-strong); }
+      .menu-panel a:hover { background: var(--indigo-soft); color: var(--ink-strong); }
     }
 
     /* Buttons (Emil Kowalski press feedback + taste-skill step) */
@@ -1237,14 +1278,48 @@
       }
       .cap-grid { grid-template-columns: repeat(2, 1fr); }
     }
+    @media (max-width: 860px) {
+      .nav-actions .gh-label { display: none; }
+      .nav-links { gap: 18px; }
+    }
     @media (max-width: 640px) {
       .wrap { padding: 0 16px; }
-      .nav-links, .nav-actions .gh-label { display: none; }
-      .nav-actions { gap: 5px; }
+      .nav-links > a, .nav-actions .lang-switch, .nav-actions .btn-secondary { display: none; }
+      .nav-inner { gap: 6px; }
+      .nav-links { order: 3; }
+      .nav-actions { gap: 6px; margin-left: auto; }
       .nav-actions .btn { padding: 7px 9px; font-size: 12px; }
-      .lang-switch { padding: 2px; gap: 1px; }
-      .lang-switch a { font-size: 10px; padding: 4px 4px; }
-      .lang-switch a[aria-current="page"] { padding: 3px 3px; }
+      .nav-menu > summary {
+        width: 36px; height: 36px; padding: 0;
+        justify-content: center;
+        border-radius: var(--r-sm);
+        border: 1px solid var(--line);
+        background: var(--surface);
+      }
+      .nav-menu .burger { display: block; }
+      .nav-menu .caret, .nav-menu .lbl-desktop { display: none; }
+      .nav-menu .lbl-mobile {
+        display: block;
+        position: absolute;
+        width: 1px; height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      .nav-links .menu-panel .only-mobile { display: flex; }
+      .nav-menu .menu-panel { position: fixed; top: 60px; left: 16px; right: 16px; }
+      .menu-langs {
+        gap: 4px;
+        margin-top: 5px;
+        padding-top: 6px;
+        border-top: 1px solid var(--line);
+      }
+      .nav-links .menu-panel .menu-langs a {
+        flex: 1;
+        justify-content: center;
+        font-family: var(--mono);
+        font-size: 12px;
+        letter-spacing: 0.04em;
+      }
       .hero { min-height: auto; padding: 32px 0 44px; }
       .stage-3d-wrap { height: 210px; }
       .facts-row { grid-template-columns: 1fr; gap: 10px; }
@@ -1277,23 +1352,40 @@
       </a>
 
       <nav class="nav-links" aria-label="Navigation principale">
-        <a href="#architecture">Architecture</a>
-        <a href="#capabilities">Fonctionnalités</a>
-        <a href="#model">Modèle IA</a>
-        <a href="#siem">SIEM</a>
-        <a href="#scope">Périmètre</a>
+        <details class="nav-menu">
+          <summary><span class="lbl-desktop">Produit</span><span class="lbl-mobile">Menu</span><svg class="caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg class="burger" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+          <div class="menu-panel">
+            <a href="#architecture">Architecture</a>
+            <a href="#capabilities">Fonctionnalités</a>
+            <a href="#model">Modèle IA</a>
+            <a href="#siem">SIEM</a>
+            <a href="#scope">Périmètre</a>
+            <a class="only-mobile" href="#compare">Comparer</a>
+            <a class="only-mobile" href="#quickstart">Installer</a>
+            <a class="only-mobile" href="#licensing">Licences</a>
+            <a class="only-mobile" href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
+            <div class="menu-langs only-mobile" role="group" aria-label="Langue">
+              <a href="/" lang="en" title="English">EN</a>
+              <a href="/ca/" lang="ca" title="Català">CA</a>
+              <a href="/es/" lang="es" title="Español">ES</a>
+              <a href="/fr/" lang="fr" aria-current="page" title="Français">FR</a>
+            </div>
+          </div>
+        </details>
         <a href="#compare">Comparer</a>
-        <a href="#quickstart">Installer</a>
         <a href="#licensing">Licences</a>
       </nav>
 
       <div class="nav-actions">
-        <nav class="lang-switch" aria-label="Langue">
-          <a href="/" lang="en" title="English">EN</a>
-          <a href="/ca/" lang="ca" title="Català">CA</a>
-          <a href="/es/" lang="es" title="Español">ES</a>
-          <a href="/fr/" lang="fr" aria-current="page" title="Français">FR</a>
-        </nav>
+        <details class="lang-switch">
+          <summary aria-label="Langue">FR<svg class="caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <nav class="menu-panel" aria-label="Langue">
+            <a href="/" lang="en"><span class="code">EN</span>English</a>
+            <a href="/ca/" lang="ca"><span class="code">CA</span>Català</a>
+            <a href="/es/" lang="es"><span class="code">ES</span>Español</a>
+            <a href="/fr/" lang="fr" aria-current="page"><span class="code">FR</span>Français</a>
+          </nav>
+        </details>
         <button class="icon-btn" id="themeToggle" type="button" aria-label="Basculer entre thème clair et sombre" title="Changer de thème">
           <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
@@ -2017,13 +2109,29 @@
       const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       /* Preserve section anchor when switching language */
-      document.querySelectorAll('.lang-switch a[href], .foot-links a[lang]').forEach((a) => {
+      document.querySelectorAll('.lang-switch a[href], .menu-langs a[href], .foot-links a[lang]').forEach((a) => {
         a.addEventListener('click', (e) => {
           if (window.location.hash && !a.hasAttribute('aria-current')) {
             e.preventDefault();
             window.location.href = a.getAttribute('href') + window.location.hash;
           }
         });
+      });
+
+      /* Menus close on a choice, a click outside, or Escape */
+      const menus = document.querySelectorAll('details.nav-menu, details.lang-switch');
+      menus.forEach((m) => {
+        m.addEventListener('toggle', () => {
+          if (m.open) menus.forEach((o) => { if (o !== m) o.open = false; });
+        });
+        m.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => { m.open = false; }));
+      });
+      document.addEventListener('click', (e) => {
+        menus.forEach((m) => { if (m.open && !m.contains(e.target)) m.open = false; });
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        menus.forEach((m) => { if (m.open) { m.open = false; m.querySelector('summary').focus(); } });
       });
 
       /* ---------- 1. Theme Toggle ---------- */
