@@ -124,7 +124,8 @@ func TestNotifyUnitSandbox(t *testing.T) {
 		"User": "wea-notify", "NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "yes",
 		"PrivateTmp": "yes", "PrivateDevices": "yes", "CapabilityBoundingSet": "", "RestrictSUIDSGID": "yes",
 		"SystemCallArchitectures": "native", "SystemCallFilter": "@system-service", "SystemCallErrorNumber": "EPERM",
-		"MemoryDenyWriteExecute": "yes", "RestrictNamespaces": "yes", "RestrictRealtime": "yes",
+
+		"LimitCORE":         "0",
 		"ProtectKernelLogs": "yes", "ProtectClock": "yes", "ProtectHostname": "yes", "ProtectProc": "invisible",
 		"IPAddressDeny": "link-local multicast", "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
 	} {

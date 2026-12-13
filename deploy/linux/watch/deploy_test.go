@@ -87,6 +87,7 @@ func TestUnitSandbox(t *testing.T) {
 		"RestrictSUIDSGID":        "yes",
 		"LockPersonality":         "yes",
 		"MemoryDenyWriteExecute":  "yes",
+		"LimitCORE":               "0",
 		"SystemCallArchitectures": "native",
 		"SystemCallFilter":        "@system-service | ~@privileged",
 		"StateDirectory":          "wea-watch",

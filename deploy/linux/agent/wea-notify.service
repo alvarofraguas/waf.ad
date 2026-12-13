@@ -56,6 +56,8 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 MemoryDenyWriteExecute=yes
+# No core file: one would hold what this process holds in memory.
+LimitCORE=0
 RestrictNamespaces=yes
 RestrictRealtime=yes
 ProtectKernelLogs=yes

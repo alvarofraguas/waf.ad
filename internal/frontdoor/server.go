@@ -1146,9 +1146,11 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if len(path) > maxRecPath {
 		path = path[:maxRecPath]
 	}
-	seq := s.ring.Put(&Record{Time: tx.now, Source: tx.src, Method: req.Method, Path: path, Flags: tx.flags, Capped: capped})
+	// The record keeps what was sent without the values of secret fields
+	// (redact.go).
+	seq := s.ring.Put(&Record{Time: tx.now, Source: tx.src, Method: req.Method, Path: path, Flags: tx.flags, Capped: redactRecord(capped)})
 	status := 0
-	defer func() { s.ring.SetResult(seq, uint16(status), tx.flags, capped) }()
+	defer func() { s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped)) }()
 
 	rid := requestID()
 	answered := false // true once the web server was sent a whole request

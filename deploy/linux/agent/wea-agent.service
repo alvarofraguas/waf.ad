@@ -16,6 +16,8 @@ Documentation=file:/usr/local/share/doc/wea-agent/README.md
 After=network.target
 
 [Service]
+# No core file: one would hold what this process holds in memory.
+LimitCORE=0
 Type=simple
 User=root
 ExecStart=/usr/local/bin/wea-agent run -dir /var/lib/wea-agent -config /etc/wea-agent/agent.json

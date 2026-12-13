@@ -256,7 +256,7 @@ Adding a frame-denial header, adding strict transport security, adding `X-Conten
 
 ## 8. Authentication abuse
 
-The counter lives in the front door. The agent hears about it when a threshold is crossed. Passwords are not written to the ring, the case, or Telegram. The count is of the site's own login responses. It is not read from a product ban list.
+The counter lives in the front door. The agent hears about it when a threshold is crossed. Passwords are not written to the ring, the case, or Telegram. On every other path the ring keeps the first bytes of the query and the body with the values of secret fields taken out: a field whose name says it holds a password, a token, a key, a session, a one-time code or card data, in a form, in JSON or in a multipart body, and any run of digits that is a valid card number. The field name stays, so a case still shows what was sent. The request the web server gets is not changed. The count is of the site's own login responses. It is not read from a product ban list.
 
 Numbers are the defaults from section 16.
 

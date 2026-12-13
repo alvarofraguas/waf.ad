@@ -90,6 +90,7 @@ var fences = map[string]string{
 	"RestrictSUIDSGID":        "yes",
 	"LockPersonality":         "yes",
 	"MemoryDenyWriteExecute":  "yes",
+	"LimitCORE":               "0",
 	"SystemCallArchitectures": "native",
 	"SystemCallErrorNumber":   "EPERM",
 	"MemorySwapMax":           "0",

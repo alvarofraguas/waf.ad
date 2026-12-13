@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Secret values are left out of request records.** The bytes of a query and
+  a body the front door keeps in its ring no longer hold the value of a field
+  named as a password, token, key, session, one-time code or card field, nor
+  a valid card number. The field names stay.
+- **No core files.** The Linux units of the front door, the supervisor, the
+  agent, the notifier and the watcher set `LimitCORE=0`.
 - **37 patterns in the rule pack** (614 in all). `sqli`: a delay call after
   `,`, `|`, `-`, `*` or `=`, `benchmark(`, `ascii(substr`, `ord(mid(`, and a
   string closed into `'||(` or `'||if(`. `traversal`: `/proc/thread-self/`,
