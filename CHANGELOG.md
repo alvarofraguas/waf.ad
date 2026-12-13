@@ -15,6 +15,10 @@
 
 ### Changed
 
+- **Linux upgrade: the audit rules are written again.** `upgrade-agent.sh`
+  runs `install-agent.sh --refresh-audit-rules` from the new release, which
+  writes and loads the exec feed's rules from the arguments the install
+  recorded. A rule a newer release adds is loaded by the upgrade.
 - **Windows scripts: `-Map` takes a list.** `install.ps1`, `setup.ps1` and
   `uninstall.ps1` take the port map as a list of `PUBLIC:LOOPBACK` pairs,
   so two ports are written `-Map 80:8080,443:8443` with or without quotes.
