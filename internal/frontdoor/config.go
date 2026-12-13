@@ -839,8 +839,9 @@ const maxCandidates = 64
 // web server (review S-07): decoded once and decoded twice; each of those as
 // Windows names files (trailing dots and spaces, the "::$DATA" stream); each
 // of those without an ASP.NET cookieless segment; and each of those cut after
-// a script segment, the rest being PATH_INFO. The first is always the path
-// decoded once.
+// a script segment, the rest being PATH_INFO; and each whose last segment is a
+// script without its extension, since a server often maps "/login" and
+// "/login.jsp" to one handler. The first is always the path decoded once.
 //
 // A mark applies when any form matches, so a spelling of a marked path the
 // web server serves as that page is still marked. An exception applies only
@@ -886,6 +887,13 @@ func candidatePaths(raw string) [][]string {
 		for i := 0; i < len(f)-1; i++ {
 			if scriptSegment(f[i]) {
 				add(f[: i+1 : i+1])
+			}
+		}
+	}
+	for _, f := range out[:len(out):len(out)] {
+		if n := len(f); n > 0 && scriptSegment(f[n-1]) {
+			if base := f[n-1][:strings.LastIndexByte(f[n-1], '.')]; base != "" {
+				add(append(f[:n-1:n-1], base))
 			}
 		}
 	}

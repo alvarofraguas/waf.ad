@@ -146,6 +146,7 @@ func TestRefusedSourceWithAnySpellingOfThePath(t *testing.T) {
 	for _, p := range []string{
 		"/login", "/./login", "//login", "/x/../login", "/login/", "/login/.", "/LOGIN",
 		"/login%20", "/login.", "/login;x=1", "/%6cogin", "/%252e/login", "/login?x=1",
+		"/login.jsp", "/login.php", "/login.JSP;jsessionid=abc", "/login.do/x", "/./login.aspx",
 	} {
 		if r := s.do(srcA, post(p, form, body)); r.Status != 429 {
 			t.Errorf("%s: status %d, want 429", p, r.Status)
