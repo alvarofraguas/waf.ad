@@ -793,3 +793,25 @@ func TestNoTokenAcknowledgesNothing(t *testing.T) {
 		t.Fatalf("calls %d, log: %s", len(r.calls), log.String())
 	}
 }
+
+// A summary is one plain message: how many alerts needed no action in the
+// window, by case state and by rule category.
+func TestSummaryMessage(t *testing.T) {
+	n, r, _ := newNotifier(t, nil)
+	s := wire.Summary{Host: "web-fixture-01", Notices: 300, First: t0.Unix(), Last: t0.Add(59 * time.Minute).Unix(),
+		States:     []wire.Count{{Name: "contained", N: 290}, {Name: "open", N: 10}},
+		Categories: []wire.Count{{Name: "sqli", N: 200}, {Name: "traversal", N: 90}, {Name: "response", N: 10}}}
+	if err := n.Summary(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	want := "summary: alerts that needed no action\nhost: web-fixture-01\nalerts: 300\n" +
+		"first: 2026-12-06T10:00:00Z\nlast: 2026-12-06T10:59:00Z\nstatus contained: 290\nstatus open: 10\nsqli: 200\ntraversal: 90\nresponse: 10"
+	if texts := r.texts(t); len(texts) != 1 || texts[0] != want {
+		t.Fatalf("messages:\n%s", strings.Join(texts, "\n--\n"))
+	}
+	for _, c := range r.to("sendMessage") {
+		if strings.Contains(c.body, "reply_markup") {
+			t.Fatalf("a summary has no button: %s", c.body)
+		}
+	}
+}

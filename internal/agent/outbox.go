@@ -37,6 +37,7 @@ const (
 const (
 	kindCase    = "case"
 	kindDigest  = "digest"
+	kindSummary = "summary"
 	kindBacklog = "backlog"
 )
 
@@ -50,6 +51,7 @@ type outEntry struct {
 	Urgent  bool          `json:"urgent,omitempty"`
 	Notice  *wire.Notice  `json:"notice,omitempty"`
 	Digest  *wire.Digest  `json:"digest,omitempty"`
+	Summary *wire.Summary `json:"summary,omitempty"`
 	Backlog *wire.Backlog `json:"backlog,omitempty"`
 	// Diff is the validated diff a case notice carries for the operator to
 	// read (a code fix that waits for Apply or Discard). It is the diff of
@@ -67,6 +69,21 @@ type sourceWindow struct {
 	Cases []uint64  `json:"cases,omitempty"`
 }
 
+// ThresholdNoticeSummary is the pack's setting for the summary window, in
+// minutes. Zero, or no setting, is off: every notice is sent as before.
+const ThresholdNoticeSummary = "notice-summary-minutes"
+
+// summaryWindow gathers the notices that did not need the operator while
+// the pack asks for a summary: counts only, by rule category and by state.
+type summaryWindow struct {
+	Until      time.Time         `json:"until"`
+	First      time.Time         `json:"first"`
+	Last       time.Time         `json:"last"`
+	Notices    uint64            `json:"notices"`
+	States     map[string]uint64 `json:"states,omitempty"`
+	Categories map[string]uint64 `json:"categories,omitempty"`
+}
+
 // outbox is the outbox file.
 type outbox struct {
 	Version int `json:"version"`
@@ -78,6 +95,8 @@ type outbox struct {
 	FirstSendingAt time.Time                `json:"first_sending_at,omitzero"`
 	Entries        []*outEntry              `json:"entries"`
 	Sources        map[string]*sourceWindow `json:"sources,omitempty"`
+	// Summary is the open summary window, when the pack asks for one.
+	Summary *summaryWindow `json:"summary,omitempty"`
 
 	// skipped counts the entries of the file that were left out when it was
 	// read.
@@ -109,7 +128,8 @@ func loadOutbox(path string) (*outbox, error) {
 		}
 		o.Next = max(o.Next, e.ID)
 		switch {
-		case e.Kind == kindCase && e.Notice != nil, e.Kind == kindDigest && e.Digest != nil, e.Kind == kindBacklog && e.Backlog != nil:
+		case e.Kind == kindCase && e.Notice != nil, e.Kind == kindDigest && e.Digest != nil, e.Kind == kindBacklog && e.Backlog != nil,
+			e.Kind == kindSummary && e.Summary != nil:
 			kept = append(kept, e)
 		default:
 			o.skipped++
@@ -235,7 +255,7 @@ func (a *Agent) bound() {
 	for len(a.out.Entries) > maxOutbox {
 		victim := -1
 		for i, e := range a.out.Entries {
-			if e.Urgent || e.Kind == kindBacklog {
+			if e.Urgent || e.Kind == kindBacklog || e.Kind == kindSummary {
 				continue
 			}
 			if e.Kind == kindDigest || e.Notice.Status == string(cases.Contained) {
@@ -309,6 +329,49 @@ func (a *Agent) closeDigest(source string, w *sourceWindow, now time.Time) {
 	a.put(&outEntry{Kind: kindDigest, Digest: d}, now)
 }
 
+// summaryEvery is the summary window the pack in force asks for, or zero.
+func (a *Agent) summaryEvery() time.Duration {
+	p := a.store.Current()
+	if p == nil {
+		return 0
+	}
+	return time.Duration(p.Site.Thresholds[ThresholdNoticeSummary]) * time.Minute
+}
+
+// summarize counts one notice that does not need the operator in the open
+// summary window, and opens the window with the first.
+func (a *Agent) summarize(c cases.Case, every time.Duration, now time.Time) {
+	w := a.out.Summary
+	if w == nil {
+		w = &summaryWindow{Until: now.Add(every), First: now.UTC()}
+		a.out.Summary = w
+	}
+	if w.States == nil {
+		w.States, w.Categories = map[string]uint64{}, map[string]uint64{}
+	}
+	w.Notices++
+	w.Last = now.UTC()
+	w.States[string(c.State)]++
+	w.Categories[category(c.Rule)]++
+	a.outDirty = true
+}
+
+// flushSummary queues the summary of a window that ended, or of an open one
+// when the pack no longer asks for summaries. A window with nothing in it
+// sends nothing.
+func (a *Agent) flushSummary(now time.Time) {
+	w := a.out.Summary
+	if w == nil || now.Before(w.Until) && a.summaryEvery() > 0 {
+		return
+	}
+	a.out.Summary, a.outDirty = nil, true
+	if w.Notices == 0 {
+		return
+	}
+	a.put(&outEntry{Kind: kindSummary, Summary: &wire.Summary{Host: a.cfg.Host, Notices: w.Notices,
+		First: w.First.Unix(), Last: max(w.Last.Unix(), w.First.Unix()), States: rows(w.States), Categories: rows(w.Categories)}}, now)
+}
+
 // flushDigests queues the digest of every source window that ended.
 func (a *Agent) flushDigests(now time.Time) {
 	var ended []string
@@ -337,6 +400,7 @@ func (a *Agent) enqueue(now time.Time) {
 			queued[e.Notice.CaseID] = true
 		}
 	}
+	every := a.summaryEvery()
 	for _, c := range a.book.List() {
 		if c.State == cases.Watching {
 			continue
@@ -367,6 +431,13 @@ func (a *Agent) enqueue(now time.Time) {
 			// The operator saw this case in a digest or a summary only; its
 			// end is not a message of its own.
 			x.Sent, x.SentAt = stamp, now
+			a.dirty = true
+			continue
+		case !urgent && every > 0:
+			// The pack asks for a summary: a notice that needs no action
+			// is counted, and the count is sent when the window ends.
+			a.summarize(c, every, now)
+			x.Quiet, x.Sent, x.SentAt = true, stamp, now
 			a.dirty = true
 			continue
 		case !urgent && digestible(c, x):
@@ -451,6 +522,9 @@ func (a *Agent) collapse(now time.Time, first bool) {
 			if x := a.extras[e.Notice.CaseID]; x != nil {
 				x.Quiet = true
 			}
+		case e.Kind == kindSummary:
+			// A summary is one message already.
+			kept = append(kept, e)
 		case e.Kind == kindDigest:
 			b.Cases += e.Digest.Cases
 			states[string(cases.Contained)] += e.Digest.Cases
@@ -499,6 +573,10 @@ func (e *outEntry) line() ([]byte, error) {
 		d := *e.Digest
 		d.ID = e.ID
 		return wire.EncodeDigest(d)
+	case kindSummary:
+		s := *e.Summary
+		s.ID = e.ID
+		return wire.EncodeSummary(s)
 	}
 	b := *e.Backlog
 	b.ID = e.ID
@@ -556,6 +634,7 @@ func (a *Agent) hello(h wire.Hello, now time.Time) {
 	}
 	a.flushDigests(now)
 	a.enqueue(now)
+	a.flushSummary(now)
 	first := a.out.FirstSendingAt.IsZero()
 	a.collapse(now, first)
 	if first {

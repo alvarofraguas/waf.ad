@@ -42,6 +42,8 @@ func ackAll(t *testing.T, a *Agent, link *captured, from int, now time.Time) int
 			id = m.ID
 		case wire.Backlog:
 			id = m.ID
+		case wire.Summary:
+			id = m.ID
 		}
 		ack, err := wire.EncodeAck(id)
 		if err != nil {

@@ -442,6 +442,14 @@ A line holds what the front door's request record holds and no more: the request
 
 The front door never waits for the disk. An event goes to a bounded buffer and a writer of its own; an event that finds the buffer full is counted and dropped, and the request is answered as usual. `docs/siem.md` has the fields and the forwarder configuration.
 
+### 13.3 Summary of notices that need no action
+
+By default every case is told as section 13 says. A site that takes many hits may ask for a summary instead: the pack's site part sets the threshold `notice-summary-minutes` (1 to 1440; 0 or no setting is off).
+
+With the setting, a notice that does not wait for the operator (it offers no button and its case is not `needs_help`) is not sent on its own. The agent counts it, and when the window ends it sends one message: how many notices were held back, the first and last time, and the counts by case state and by rule category. A window with nothing in it sends nothing. A summary names no source, no path and no case.
+
+A case that waits for the operator is sent at once, with its buttons, as without the setting. Every case is still in the case book, in `agent status`, and in the event file of section 13.2 when that is on; the summary changes only what Telegram is sent. The open window is kept in the outbox file, so a restart loses no count, and a pack without the setting ends the window and sends what it counted.
+
 ## 14. Model
 
 Endpoint: `https://ollama.com/v1/chat/completions`.

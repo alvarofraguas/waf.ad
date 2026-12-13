@@ -821,6 +821,25 @@ func (n *Notifier) Digest(ctx context.Context, d wire.Digest) error {
 	return n.plain(ctx, lines)
 }
 
+// Summary sends the one message that stands for the notices of a summary
+// window that needed no action: how many, by case state and by rule
+// category. The summary has no field for a source, a path or a body.
+func (n *Notifier) Summary(ctx context.Context, s wire.Summary) error {
+	if n.reg == nil {
+		n.logf("summary host=%s notices=%d (no bot token: not sent)", s.Host, s.Notices)
+		return nil
+	}
+	lines := []string{"summary: alerts that needed no action", "host: " + s.Host,
+		fmt.Sprintf("alerts: %d", s.Notices), "first: " + stamp(s.First), "last: " + stamp(s.Last)}
+	for _, c := range s.States {
+		lines = append(lines, fmt.Sprintf("status %s: %d", c.Name, c.N))
+	}
+	for _, c := range s.Categories {
+		lines = append(lines, fmt.Sprintf("%s: %d", c.Name, c.N))
+	}
+	return n.plain(ctx, lines)
+}
+
 // Backlog sends the one summary of the cases that waited while no notifier
 // was sending: the counts by state and by rule category.
 func (n *Notifier) Backlog(ctx context.Context, b wire.Backlog) error {
@@ -875,6 +894,9 @@ func (n *Notifier) deliver(ctx context.Context, m any) (id uint64, err error) {
 	case wire.Backlog:
 		id, what, host = m.ID, "backlog summary", m.Host
 		once = func() error { return n.Backlog(ctx, m) }
+	case wire.Summary:
+		id, what, host = m.ID, "summary", m.Host
+		once = func() error { return n.Summary(ctx, m) }
 	default:
 		return 0, nil
 	}
@@ -1238,6 +1260,8 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 			case wire.Digest:
 				id = m.ID
 			case wire.Backlog:
+				id = m.ID
+			case wire.Summary:
 				id = m.ID
 			}
 		} else if id, err = n.deliver(ctx, m); err != nil {
