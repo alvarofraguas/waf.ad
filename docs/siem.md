@@ -33,7 +33,7 @@ The front door never waits for the disk. An event that cannot be queued because 
 
 ## The lines
 
-Field names are those of the Elastic Common Schema where it has one. Fields of the product's own start with `wafad.`. Every line has `@timestamp` (UTC, milliseconds), `event.kind`, `event.dataset`, `observer.product` (`WAF.ad`) and `observer.type` (`waf`).
+Field names are those of the Elastic Common Schema where it has one. Fields of the product's own start with `wafad.`. Every line has `@timestamp` (UTC, milliseconds), `event.kind`, `event.dataset`, `observer.product` (`WAF.ad`) and `observer.type` (`waf`). Every line also has `host.name`: the host name the pack is for, the same in the front door's lines and the agent's.
 
 ### `wafad.hit` (front door, `event-log` 1 and 2)
 
@@ -77,7 +77,6 @@ A case when it opens and each time its state or its detail changes. It is writte
 | --- | --- |
 | `wafad.case.id`, `wafad.case.state` | The case and its state: `open`, `contained`, `held`, `needs_help`, `resolved`, ... |
 | `rule.id`, `event.action` | The rule and the action of the case |
-| `host.name` | The host name the pack is for |
 | `service.name`, `wafad.site` | The service unit and the site |
 | `source.ip`, `destination.address` | The addresses the case names |
 | `file.path`, `package.name` | The file or the package the case names |

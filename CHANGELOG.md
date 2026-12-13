@@ -10,6 +10,16 @@
   alerts by case state and by rule category. A case that waits for the
   operator is sent at once, as before. Off by default.
 
+### Changed
+
+- **Event file: the front door's lines name the host.** `host.name` is the
+  host name the pack is for, in the front door's lines as in the agent's,
+  so a SIEM shows both under one host.
+- **Windows: Sysmon is found under either of its service names.** Windows
+  Server 2025 ships Sysmon as a feature of the system, with the service
+  named `Sysmon`; the download installs it as `Sysmon64`. The exec feed
+  check asks for both.
+
 ## 1.0.0-beta.4 (2026-12-13)
 
 ### Added
