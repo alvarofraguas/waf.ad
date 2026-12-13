@@ -228,6 +228,9 @@ type Config struct {
 	// the size at which the file is rotated.
 	EventLog      int
 	EventLogBytes int64
+	// HostName is the host the pack is for. It names the host in the
+	// event file.
+	HostName string
 
 	MaxBody         int64
 	Window          int
@@ -529,6 +532,7 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		RateRequests:         th("source-rate-requests"),
 		EventLog:             int(th("event-log")),
 		EventLogBytes:        int64(th("event-log-megabytes")) << 20,
+		HostName:             site.Host,
 		RateSeconds:          int64(th("source-rate-seconds")),
 		HeaderTimeout:        seconds(th("header-timeout-seconds")),
 		ObservePeriod:        seconds(th("observe-seconds")),

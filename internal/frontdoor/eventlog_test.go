@@ -69,6 +69,10 @@ func TestEventLogModes(t *testing.T) {
 		if ts, _ := l["@timestamp"].(string); len(ts) != 24 || !strings.HasSuffix(ts, "Z") {
 			t.Fatalf("time: %v", l["@timestamp"])
 		}
+		// The host is the one the pack is for, as in the agent's lines.
+		if name, _ := l["host.name"].(string); name == "" {
+			t.Fatalf("hit line without the host: %v", l)
+		}
 	}
 
 	all := logged(t, EventLogAll, traffic)

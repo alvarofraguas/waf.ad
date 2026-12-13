@@ -34,6 +34,7 @@ type logLine struct {
 	Dataset  string `json:"event.dataset"`
 	Product  string `json:"observer.product"`
 	Type     string `json:"observer.type"`
+	Host     string `json:"host.name,omitempty"`
 	Action   string `json:"event.action,omitempty"`
 	Outcome  string `json:"event.outcome,omitempty"`
 	Rule     string `json:"rule.id,omitempty"`
@@ -65,7 +66,7 @@ func (s *Server) logHit(cfg *Config, ev Event) {
 		return
 	}
 	s.opt.EventLog.SetMax(cfg.EventLogBytes)
-	l := logLine{Time: stamp(ev.Time), Kind: "alert", Dataset: datasetHit, Product: "WAF.ad", Type: "waf",
+	l := logLine{Time: stamp(ev.Time), Kind: "alert", Dataset: datasetHit, Product: "WAF.ad", Type: "waf", Host: cfg.HostName,
 		Action: string(ev.Action), Rule: ev.Rule, Source: addr(ev.Source), Method: ev.Method, Path: ev.Path,
 		Status: int(ev.Status), Account: ev.Account, Detail: ev.Detail, Observed: ev.Observed, Hit: true}
 	if ev.Observed {
@@ -81,7 +82,7 @@ func (s *Server) logRequest(cfg *Config, at time.Time, src netip.Addr, method, p
 		return
 	}
 	s.opt.EventLog.SetMax(cfg.EventLogBytes)
-	l := logLine{Time: stamp(at), Kind: "event", Dataset: datasetRequest, Product: "WAF.ad", Type: "waf",
+	l := logLine{Time: stamp(at), Kind: "event", Dataset: datasetRequest, Product: "WAF.ad", Type: "waf", Host: cfg.HostName,
 		Source: addr(src), Method: method, Path: path, Status: status,
 		Hit: flags&FlagHit != 0, Rejected: flags&FlagRejected != 0, Observed: flags&FlagObserved != 0}
 	switch {
