@@ -489,3 +489,46 @@ func TestListing(t *testing.T) {
 		t.Logf("%-36s %-18s %q", p.ID, where, p.Match)
 	}
 }
+
+// The site shows the number of patterns in each category. The numbers on the
+// four language pages are the numbers of core.json.
+func TestSiteShowsTheCountsOfCoreJSON(t *testing.T) {
+	raw, err := os.ReadFile("rules/core.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var core struct {
+		Patterns []struct {
+			ID string `json:"id"`
+		} `json:"patterns"`
+	}
+	if err := json.Unmarshal(raw, &core); err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, p := range core.Patterns {
+		counts[strings.SplitN(p.ID, ".", 2)[0]]++
+	}
+	item := regexp.MustCompile(`data-family="([a-z]+)" data-count="([0-9]+)"`)
+	for _, page := range []string{"index.html", "ca/index.html", "es/index.html", "fr/index.html"} {
+		html, err := os.ReadFile("../site/" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown := map[string]int{}
+		for _, m := range item.FindAllStringSubmatch(string(html), -1) {
+			shown[m[1]], _ = strconv.Atoi(m[2])
+		}
+		for family, n := range counts {
+			if shown[family] != n {
+				t.Errorf("site/%s shows %d patterns for %s, core.json has %d", page, shown[family], family, n)
+			}
+		}
+		if len(shown) != len(counts) {
+			t.Errorf("site/%s shows %d categories, core.json has %d", page, len(shown), len(counts))
+		}
+		if total := fmt.Sprintf(">%d ", len(core.Patterns)); !strings.Contains(string(html), total) {
+			t.Errorf("site/%s does not give the total of %d patterns", page, len(core.Patterns))
+		}
+	}
+}

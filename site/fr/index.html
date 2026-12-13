@@ -762,6 +762,47 @@
       color: var(--muted);
     }
 
+    /* Rule coverage */
+    .rules-block { margin-top: 64px; scroll-margin-top: 88px; }
+    .rules-block h3 {
+      font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      color: var(--ink-strong);
+      margin-bottom: 10px;
+    }
+    .rules-block .sec-head { margin-bottom: 28px; }
+    .fam-grid {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .fam {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 3px 12px;
+      padding: 13px 15px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+    }
+    .fam code { grid-column: 1; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--indigo); }
+    .fam-name { grid-column: 1; font-size: 13.5px; font-weight: 600; line-height: 1.3; color: var(--ink-strong); }
+    .fam-count {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Interactive 3-Way Trust Boundary Inspector */
     .arch-layout {
       display: grid;
@@ -1277,6 +1318,7 @@
         grid-template-columns: 1fr;
       }
       .cap-grid { grid-template-columns: repeat(2, 1fr); }
+      .fam-grid { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 860px) {
       .nav-actions .gh-label { display: none; }
@@ -1324,6 +1366,7 @@
       .stage-3d-wrap { height: 210px; }
       .facts-row { grid-template-columns: 1fr; gap: 10px; }
       .cap-grid, .form-row { grid-template-columns: 1fr; }
+      .fam-grid { grid-template-columns: 1fr; }
       .feed-row { grid-template-columns: 60px minmax(0, 1fr); row-gap: 3px; }
       .feed-rule { grid-column: 2; }
       .insp-tabs { grid-template-columns: repeat(2, 1fr); }
@@ -1357,6 +1400,7 @@
           <div class="menu-panel">
             <a href="#architecture">Architecture</a>
             <a href="#capabilities">Fonctionnalités</a>
+            <a href="#rules">Règles</a>
             <a href="#model">Modèle IA</a>
             <a href="#siem">SIEM</a>
             <a href="#scope">Périmètre</a>
@@ -1676,6 +1720,31 @@
               <span class="tag-mono">IPv4 + IPv6</span>
             </div>
           </article>
+        </div>
+        <div class="rules-block" id="rules">
+          <div class="sec-head">
+            <div class="sec-kicker">Couverture des règles</div>
+            <h3>631 motifs signés dans 16 familles d'attaques.</h3>
+            <p class="sec-desc">Chaque version livre un seul fichier de règles signé. WAF.ad y confronte la chaîne de requête, le corps, le chemin et les en-têtes de chaque requête.</p>
+          </div>
+          <ul class="fam-grid">
+            <li class="fam" data-family="cmdi" data-count="97"><code>cmdi</code><span class="fam-name">Injection de commandes</span><span class="fam-count">97</span></li>
+            <li class="fam" data-family="sqli" data-count="75"><code>sqli</code><span class="fam-name">Injection SQL</span><span class="fam-count">75</span></li>
+            <li class="fam" data-family="deser" data-count="55"><code>deser</code><span class="fam-name">Désérialisation non sûre</span><span class="fam-count">55</span></li>
+            <li class="fam" data-family="traversal" data-count="50"><code>traversal</code><span class="fam-name">Traversée de répertoires</span><span class="fam-count">50</span></li>
+            <li class="fam" data-family="webshell" data-count="50"><code>webshell</code><span class="fam-name">Web shells</span><span class="fam-count">50</span></li>
+            <li class="fam" data-family="ssti" data-count="46"><code>ssti</code><span class="fam-name">Injection de templates (SSTI)</span><span class="fam-count">46</span></li>
+            <li class="fam" data-family="nosql" data-count="42"><code>nosql</code><span class="fam-name">Injection NoSQL</span><span class="fam-count">42</span></li>
+            <li class="fam" data-family="secretfile" data-count="41"><code>secretfile</code><span class="fam-name">Fichiers de secrets</span><span class="fam-count">41</span></li>
+            <li class="fam" data-family="rfi" data-count="37"><code>rfi</code><span class="fam-name">Inclusion de fichiers distants</span><span class="fam-count">37</span></li>
+            <li class="fam" data-family="ssrf" data-count="30"><code>ssrf</code><span class="fam-name">Falsification de requêtes côté serveur (SSRF)</span><span class="fam-count">30</span></li>
+            <li class="fam" data-family="xss" data-count="25"><code>xss</code><span class="fam-name">Cross-site scripting (XSS)</span><span class="fam-count">25</span></li>
+            <li class="fam" data-family="scanner" data-count="23"><code>scanner</code><span class="fam-name">Empreintes de scanners</span><span class="fam-count">23</span></li>
+            <li class="fam" data-family="ldap" data-count="20"><code>ldap</code><span class="fam-name">Injection LDAP</span><span class="fam-count">20</span></li>
+            <li class="fam" data-family="xpath" data-count="20"><code>xpath</code><span class="fam-name">Injection XPath</span><span class="fam-count">20</span></li>
+            <li class="fam" data-family="xxe" data-count="14"><code>xxe</code><span class="fam-name">Entités externes XML (XXE)</span><span class="fam-count">14</span></li>
+            <li class="fam" data-family="ssi" data-count="6"><code>ssi</code><span class="fam-name">Server-side includes (SSI)</span><span class="fam-count">6</span></li>
+          </ul>
         </div>
       </div>
     </section>
