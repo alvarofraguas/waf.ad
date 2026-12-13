@@ -1280,6 +1280,7 @@
         <a href="#architecture">Architecture</a>
         <a href="#capabilities">Fonctionnalités</a>
         <a href="#model">Modèle IA</a>
+        <a href="#siem">SIEM</a>
         <a href="#scope">Périmètre</a>
         <a href="#compare">Comparer</a>
         <a href="#quickstart">Installer</a>
@@ -1664,6 +1665,61 @@
             <div class="cap-tags">
               <span class="tag-mono">votre clé</span>
               <span class="tag-mono">HTTPS uniquement</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Event files for a SIEM -->
+    <section id="siem" class="band alt">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Votre SIEM</div>
+          <h2>Chaque événement, une ligne JSON que votre collecteur de logs peut envoyer.</h2>
+          <p class="sec-desc">WAF.ad peut écrire ses événements dans des fichiers sur l&#39;hôte. Le collecteur de logs que vous utilisez déjà les envoie vers Elastic, Splunk, Wazuh ou un serveur syslog. WAF.ad n&#39;ouvre aucune connexion lui-même.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / CE QUI EST ÉCRIT</span>
+            <h3>Les cas, les correspondances et, si vous le voulez, toutes les requêtes</h3>
+            <p>Une ligne pour chaque cas que l&#39;agent ouvre ou modifie, et une pour chaque requête qui correspond à une règle. Un second réglage ajoute toutes les requêtes auxquelles la porte d&#39;entrée a répondu : un journal d&#39;accès complet, pour un honeypot ou un audit.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">event-log 1</span>
+              <span class="tag-mono">event-log 2</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / LE FORMAT</span>
+            <h3>Des lignes JSON aux noms d&#39;Elastic Common Schema</h3>
+            <p>Les champs portent les noms que leur donne Elastic Common Schema : le fichier n&#39;a besoin d&#39;aucune règle d&#39;analyse. Une ligne contient la ligne de requête, l&#39;adresse du client, le statut et la règle : ni en-tête, ni corps, ni cookie, ni chaîne de requête.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ECS</span>
+              <span class="tag-mono">events.jsonl</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / L&#39;ENVOI</span>
+            <h3>Votre collecteur, aucune nouvelle connexion</h3>
+            <p>Filebeat ou Elastic Agent, Splunk Universal Forwarder, l&#39;agent Wazuh ou rsyslog lisent les fichiers. La documentation fournit une configuration prête pour chacun. La porte d&#39;entrée et l&#39;agent root ne font toujours aucun appel sortant.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">Filebeat</span>
+              <span class="tag-mono">Splunk</span>
+              <span class="tag-mono">Wazuh</span>
+              <span class="tag-mono">rsyslog</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / LE COÛT</span>
+            <h3>Désactivé par défaut, jamais gênant</h3>
+            <p>Le pack signé active les fichiers. Ils tournent selon leur taille et trois anciens fichiers sont conservés. La porte d&#39;entrée n&#39;attend jamais le disque : la ligne qui ne tient pas dans la file est abandonnée et comptée, et la requête reçoit sa réponse comme d&#39;habitude.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">pack signé</span>
+              <span class="tag-mono">rotation par taille</span>
             </div>
           </article>
         </div>

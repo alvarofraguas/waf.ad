@@ -25,6 +25,13 @@ WAF.ad deploys two Go binaries on the protected host and opens no new public por
 
 A code fix draft is asked for only when a rejected request names a fixable mistake (SQL injection, XSS, path traversal, remote include, debug mode) and the agent finds that weak code in the file. Third-party code, settings files, and lines that handle sign-in, permissions, sessions or cryptography are never changed. A patch that leaves the weak code is dropped. The patched page is requested before and after the fix, and repeated failed checks restore the original.
 
+## Event Files for a SIEM
+
+- **What is written**: with the pack threshold `event-log` set to 1, one JSON line for each case the agent opens or changes and each request a rule matched; with 2, every request the front door answered as well. Off by default.
+- **Format**: JSON lines with Elastic Common Schema field names, product fields under `wafad.`. A line holds the request line, the client address, the status and the rule; no header, body, cookie or query string.
+- **Shipping**: the site's own log forwarder (Filebeat or Elastic Agent, Splunk Universal Forwarder, Wazuh agent, rsyslog) reads the files; `docs/siem.md` has a configuration for each. WAF.ad opens no connection to the SIEM.
+- **Cost**: size rotation with three old files kept; the front door never waits for the disk.
+
 ## Supported OS & Web Servers
 
 - **Web servers (lab-tested with nginx, Apache httpd, and IIS)**: nginx, Apache httpd, IIS / HTTP.sys, Caddy, Apache Tomcat, and any other Linux HTTP/1.1 or HTTP/2 listener on the mapped web port (including LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, or standalone language runtimes).

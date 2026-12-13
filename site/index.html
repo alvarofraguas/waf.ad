@@ -1280,6 +1280,7 @@
         <a href="#architecture">Architecture</a>
         <a href="#capabilities">Capabilities</a>
         <a href="#model">AI model</a>
+        <a href="#siem">SIEM</a>
         <a href="#scope">In &amp; Out of Scope</a>
         <a href="#compare">Compare</a>
         <a href="#quickstart">Install</a>
@@ -1664,6 +1665,61 @@
             <div class="cap-tags">
               <span class="tag-mono">your key</span>
               <span class="tag-mono">HTTPS only</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Event files for a SIEM -->
+    <section id="siem" class="band alt">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Your SIEM</div>
+          <h2>Every event as a JSON line your log forwarder can ship.</h2>
+          <p class="sec-desc">WAF.ad can write its events to files on the host. The log forwarder you already run ships them to Elastic, Splunk, Wazuh or a syslog collector. WAF.ad opens no connection of its own.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / WHAT IS WRITTEN</span>
+            <h3>Cases, hits, and every request if you want it</h3>
+            <p>One line for each case the agent opens or changes, and one for each request a rule matched. A second setting adds every request the front door answered: a full access log, for a honeypot or an audit.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">event-log 1</span>
+              <span class="tag-mono">event-log 2</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / THE FORMAT</span>
+            <h3>JSON lines with Elastic Common Schema names</h3>
+            <p>Fields carry the names the Elastic Common Schema gives them, so the file needs no parsing rule. A line holds the request line, the client address, the status and the rule: no header, no body, no cookie, no query string.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ECS</span>
+              <span class="tag-mono">events.jsonl</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / HOW IT SHIPS</span>
+            <h3>Your forwarder, no new connection</h3>
+            <p>Filebeat or Elastic Agent, the Splunk Universal Forwarder, the Wazuh agent or rsyslog read the files. The documentation has a ready configuration for each. The front door and the root agent still make no outbound call.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">Filebeat</span>
+              <span class="tag-mono">Splunk</span>
+              <span class="tag-mono">Wazuh</span>
+              <span class="tag-mono">rsyslog</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / THE COST</span>
+            <h3>Off by default, never in the way</h3>
+            <p>The signed pack turns the files on. They rotate by size and three old files are kept. The front door never waits for the disk: a line it cannot queue is dropped and counted, and the request is answered as usual.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">signed pack</span>
+              <span class="tag-mono">size rotation</span>
             </div>
           </article>
         </div>

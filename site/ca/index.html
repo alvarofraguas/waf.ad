@@ -1280,6 +1280,7 @@
         <a href="#architecture">Arquitectura</a>
         <a href="#capabilities">Capacitats</a>
         <a href="#model">Model IA</a>
+        <a href="#siem">SIEM</a>
         <a href="#scope">Abast i límits</a>
         <a href="#compare">Comparativa</a>
         <a href="#quickstart">Instal·lació</a>
@@ -1664,6 +1665,61 @@
             <div class="cap-tags">
               <span class="tag-mono">la vostra clau</span>
               <span class="tag-mono">només HTTPS</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Event files for a SIEM -->
+    <section id="siem" class="band alt">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">El teu SIEM</div>
+          <h2>Cada esdeveniment, una línia JSON que el teu recol·lector de logs pot enviar.</h2>
+          <p class="sec-desc">WAF.ad pot escriure els seus esdeveniments en fitxers del mateix host. El recol·lector de logs que ja fas servir els envia a Elastic, Splunk, Wazuh o un servidor syslog. WAF.ad no obre cap connexió pròpia.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / QUÈ S&#39;ESCRIU</span>
+            <h3>Casos, coincidències i, si vols, totes les peticions</h3>
+            <p>Una línia per cada cas que l&#39;agent obre o modifica, i una altra per cada petició que coincideix amb una regla. Un segon ajust hi afegeix totes les peticions que ha respost la porta d&#39;entrada: un registre d&#39;accés complet, per a un honeypot o una auditoria.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">event-log 1</span>
+              <span class="tag-mono">event-log 2</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / EL FORMAT</span>
+            <h3>Línies JSON amb noms d&#39;Elastic Common Schema</h3>
+            <p>Els camps porten els noms que els dona Elastic Common Schema, de manera que el fitxer no necessita regles d&#39;anàlisi. Una línia conté la línia de petició, l&#39;adreça del client, l&#39;estat i la regla: ni capçaleres, ni cos, ni galetes, ni cadena de consulta.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ECS</span>
+              <span class="tag-mono">events.jsonl</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / COM S&#39;ENVIA</span>
+            <h3>El teu recol·lector, cap connexió nova</h3>
+            <p>Filebeat o Elastic Agent, Splunk Universal Forwarder, l&#39;agent de Wazuh o rsyslog llegeixen els fitxers. La documentació inclou una configuració llesta per a cadascun. La porta d&#39;entrada i l&#39;agent root continuen sense fer crides sortints.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">Filebeat</span>
+              <span class="tag-mono">Splunk</span>
+              <span class="tag-mono">Wazuh</span>
+              <span class="tag-mono">rsyslog</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / EL COST</span>
+            <h3>Desactivat per defecte, mai fa nosa</h3>
+            <p>El paquet signat activa els fitxers. Roten per mida i es conserven tres fitxers antics. La porta d&#39;entrada no espera mai el disc: la línia que no cap a la cua es descarta i es compta, i la petició es respon com sempre.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">paquet signat</span>
+              <span class="tag-mono">rotació per mida</span>
             </div>
           </article>
         </div>
