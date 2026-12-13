@@ -245,6 +245,9 @@ var thresholdRanges = map[string][2]uint64{
 	// The agent's block_ip budget.
 	"block_ip_per_hour": {1, 1 << 20},
 	"block_ip_max":      {1, 1 << 20},
+	// Passes in a row before the agent names the source of forbidden
+	// database statements.
+	"statement_source_passes": {2, 1 << 10},
 	// Code fixes (SPEC section 11.1): the changed-line cap under which an
 	// armed template fix applies by itself, and the rollback window.
 	"codefix-max-lines":        {0, 400},
