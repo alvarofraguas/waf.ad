@@ -35,10 +35,14 @@ param(
     [string] $InstallDir = (Join-Path $env:ProgramFiles 'wea'),
     [string] $DataDir = (Join-Path $env:ProgramData 'wea'),
     # Only needed when record.json.move is missing: the map given to install.ps1.
-    [string] $Map = '',
+    [Alias('Map')] [string[]] $MapList = @(),
     # Also remove the pack, the state and the record.
     [switch] $Purge
 )
+
+# -Map takes a list, so that 80:8080,443:8443 may be written without quotes:
+# PowerShell reads the comma as a list of two values.
+[string] $Map = @($MapList | Where-Object { $_ }) -join ','
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
