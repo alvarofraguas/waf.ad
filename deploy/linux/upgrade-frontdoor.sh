@@ -38,7 +38,9 @@
 # After an upgrade or a rollback the agent's integrity record is updated for
 # the programs that were replaced, and only those
 # ("wea-agent integrity -accept -only binary:frontdoor,binary:attach"), so
-# the agent does not report the operator's own upgrade as drift.
+# the agent does not report the operator's own upgrade as drift. The record
+# is written as soon as the programs are in place, before the check, and
+# again when a failed check puts the previous programs back.
 #
 # A failed check puts the previous programs back, restarts everything and
 # checks again. Exit status: 0 upgraded; 1 refused, nothing changed;
@@ -334,6 +336,11 @@ if [ "$do_at" -eq 1 ]; then
   mv -f "$staged_at" "$target_at"
 fi
 
+# The record follows the programs at once, before the check: the agent
+# compares the two all the time, and would report the new programs as
+# changed for as long as the check takes.
+record_integrity "$(replaced "$do_fd" "$do_at")"
+
 # --- restart ---
 say "restarting services"
 if [ "$do_fd" -eq 1 ]; then
@@ -345,7 +352,6 @@ fi
 if healthy; then
   [ "$do_fd" -ne 1 ] || rm -f "$prev_fd.old"
   [ "$do_at" -ne 1 ] || rm -f "$prev_at.old"
-  record_integrity "$(replaced "$do_fd" "$do_at")"
   say "upgraded. The previous programs are kept as .prev (upgrade-frontdoor.sh --rollback puts them back)."
   exit 0
 fi
@@ -363,6 +369,7 @@ if [ "$do_at" -eq 1 ]; then
   say "putting attach back"
   swap_in "$prev_at" "$target_at"
 fi
+record_integrity "$(replaced "$do_fd" "$do_at")"
 restart_all
 if healthy; then
   say "the previous programs are running again"

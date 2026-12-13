@@ -631,6 +631,14 @@ if ($Sites.Count -eq 0) {
     $firstRoot = if ($det.doc_roots.Count -gt 0) { $det.doc_roots[0] } else { '' }
     $Sites = @($(if ($firstRoot -ne '') { "${siteSlug}:${firstPort}:${firstRoot}" } else { "${siteSlug}:${firstPort}" }))
 }
+# A mapped port that no site names gets a front door and no site of its own:
+# say so now, the result is easy to miss later.
+foreach ($pair in $mapPairs) {
+    $named = @($Sites | Where-Object { ($_ -split ':')[1] -eq [string] $pair.Public })
+    if ($named.Count -eq 0) {
+        Write-Warning "port $($pair.Public) is mapped but no -Sites entry names it; add 'NAME:$($pair.Public)[:ROOT]' for the site on that port"
+    }
+}
 if ($Probes.Count -eq 0) {
     $tlsPorts = @()
     foreach ($t in $Tls) { if ($t -match '^([0-9]+)=') { $tlsPorts += [int] $Matches[1] } }
