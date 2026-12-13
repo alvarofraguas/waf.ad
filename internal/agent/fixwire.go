@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -134,6 +135,9 @@ type fixRecord struct {
 	ProbeAt time.Time `json:"probe_at,omitzero"`
 	// Probed counts the probes answered inside the window.
 	Probed int `json:"probed,omitempty"`
+	// PausedAt is when the agent's own hold of a unit of the site began to
+	// keep the window from being checked. Zero when it is running.
+	PausedAt time.Time `json:"paused_at,omitzero"`
 
 	// link numbers the notifier connection the draft was written to.
 	link uint64
@@ -929,6 +933,11 @@ func (a *Agent) handleProbed(ctx context.Context, m wire.Probed, now time.Time) 
 		if !ok || len(m.Status) != len(site.Probes) {
 			return
 		}
+		if !rec.PausedAt.IsZero() || a.siteHeld(site) {
+			// The agent holds a unit of the site: what the probe saw is the
+			// hold, not the fix.
+			return
+		}
 		rec.Probed++
 		if i, bad := newlyFailing(rec.Before, m.Status); bad {
 			what := "the health probe"
@@ -963,9 +972,35 @@ func (a *Agent) unitDown(ctx context.Context, site Site) string {
 	return ""
 }
 
+// siteHeld reports whether a hold_service of the agent is in force on a unit
+// of the site.
+func (a *Agent) siteHeld(site Site) bool {
+	p := a.store.Current()
+	if p == nil {
+		return false
+	}
+	units := p.Site.UnitMap[site.Name]
+	for _, c := range a.book.List() {
+		if c.State != cases.Held && c.State != cases.Containing {
+			continue
+		}
+		x := a.extras[c.ID]
+		if x == nil || x.Contain == nil || x.Contain.HoldUnit == "" || x.Contain.Released != "" {
+			continue
+		}
+		if slices.Contains(units, x.Contain.HoldUnit) {
+			return true
+		}
+	}
+	return false
+}
+
 // watchFixes is the rollback window: each applied fix is checked until its
 // window ends. The site's units must not be failed, and each probe must be
-// answered and must not newly fail.
+// answered and must not newly fail. While the agent itself holds a unit of
+// the site the window stands still: a site the agent stopped answers no
+// probe, and that says nothing about the fix. The window goes on, for the
+// time it had left, when the hold ends.
 func (a *Agent) watchFixes(ctx context.Context, now time.Time) {
 	a.restoreUnfinished(ctx)
 	ids := make([]uint64, 0, len(a.extras))
@@ -987,6 +1022,19 @@ func (a *Agent) watchFixes(ctx context.Context, now time.Time) {
 		if sum, _, err := hashSite(site.Root, rec.Path); err != nil || sum != rec.Applied.Patched {
 			rec.Stage, a.dirty = fixKept, true
 			x.Detail = "the file was changed after the fix was applied; the fix is no longer watched."
+			continue
+		}
+		if a.siteHeld(site) {
+			if rec.PausedAt.IsZero() {
+				rec.PausedAt, a.dirty = now, true
+			}
+			continue
+		}
+		if !rec.PausedAt.IsZero() {
+			// The hold ended: the window has the time it had left, and the
+			// next probe waits its interval so the unit can start.
+			rec.Until = rec.Until.Add(now.Sub(rec.PausedAt))
+			rec.PausedAt, rec.ProbeID, rec.ProbeAt, a.dirty = time.Time{}, 0, now, true
 			continue
 		}
 		if unit := a.unitDown(ctx, site); unit != "" {

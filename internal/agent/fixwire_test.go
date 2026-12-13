@@ -643,6 +643,45 @@ func TestRollbackWindow(t *testing.T) {
 			t.Fatalf("Undo after the window: %v", err)
 		}
 	})
+	t.Run("the agent holds a unit of the site", func(t *testing.T) {
+		w, _, rec, original := apply(t)
+		path := filepath.Join(w.root, "orders.php")
+		until := rec.Until
+		held, err := w.a.Book().Open(cases.Spec{Rule: RuleShell, Unit: "fixture.service", Action: cases.HoldService, State: cases.Containing,
+			Reason: "fixture hold"}, t0.Add(5*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := &containment{HoldUnit: "fixture.service", HeldAt: t0.Add(5 * time.Second)}
+		w.a.extra(held.ID).Contain = k
+		// The site answers nothing while it is held: no probe is waited
+		// for, a failed answer is not the fix's, and the window does not
+		// run out.
+		probe := rec.ProbeID
+		w.a.watchFixes(ctx, t0.Add(6*time.Second))
+		w.probed(t, probe, 503, 503)
+		w.a.watchFixes(ctx, t0.Add(6*time.Second).Add(probeWait))
+		w.a.watchFixes(ctx, until.Add(time.Hour))
+		if rec.Stage != fixApplied || read(t, path) == original || len(w.rule(RuleFixRolledBack)) != 0 {
+			t.Fatalf("during the hold: stage %s", rec.Stage)
+		}
+		// The hold ends: the window goes on for the time it had left.
+		k.Released = "operator"
+		resumed := until.Add(2 * time.Hour)
+		w.a.watchFixes(ctx, resumed)
+		if rec.Stage != fixApplied || !rec.PausedAt.IsZero() || !rec.Until.After(resumed) || rec.ProbeID != 0 {
+			t.Fatalf("after the hold: stage %s, until %v, paused %v, probe %d", rec.Stage, rec.Until, rec.PausedAt, rec.ProbeID)
+		}
+		w.a.watchFixes(ctx, resumed.Add(probeEvery))
+		if rec.ProbeID == 0 {
+			t.Fatal("no probe after the hold")
+		}
+		// A check that fails now is the fix's again.
+		w.probed(t, rec.ProbeID, 500, 500)
+		if rec.Stage != fixRolledBack || read(t, path) != original {
+			t.Fatalf("a failed probe after the hold: stage %s", rec.Stage)
+		}
+	})
 	t.Run("changed by someone else", func(t *testing.T) {
 		w, c, rec, _ := apply(t)
 		path := filepath.Join(w.root, "orders.php")
