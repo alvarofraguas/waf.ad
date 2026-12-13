@@ -242,6 +242,8 @@ The operator chooses the action per rule at configuration time. The defaults bel
 
 `hold_service` stops the smallest unit that owns the worker: the systemd unit, the IIS application pool, or the Windows service the site map names. If the owner cannot be mapped, the case is `needs_help` and nothing is stopped.
 
+For a shell, `hold_service` acts on the shell alone. A site whose pages start a shell in their normal work can set the pack threshold `hold-second-signal` to 1: the unit is then held only when a new file or a forbidden connection from the same unit falls inside the attribution window of the shell, the rule `kill_child` follows. The shell alone still opens its case, which stays `open` until an operator acknowledges it. The default, 0, holds on the shell alone.
+
 A held unit starts again when the first armed release becomes true after the hold began. A release that was already true before the hold does not count.
 
 | Release | Condition |

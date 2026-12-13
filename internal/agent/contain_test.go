@@ -1411,3 +1411,62 @@ func TestFeedRotationWhileDown(t *testing.T) {
 			len(again.Book().List()), casesAfterRestart)
 	}
 }
+
+// With "hold-second-signal" a shell alone holds nothing: a page that starts
+// a shell in its normal work opens a case and the unit keeps running. A new
+// file or a forbidden connection from the same unit inside the attribution
+// window holds it, whichever of the two comes first.
+func TestHoldServiceWaitsForASecondSignal(t *testing.T) {
+	wait := func(s *pack.SitePart) { s.Thresholds = map[string]uint64{ThresholdHoldSecond: 1} }
+	second := func(at time.Time) Signal {
+		return Signal{Kind: SignalConnection, From: cases.SourceOS, Rule: egress.Rule, Site: "fixture-site", Unit: "fixture.service", At: at}
+	}
+	ctx := context.Background()
+
+	// The shell alone: a case, nothing stopped.
+	c := newContain(t, "linux", arm(RuleShell, cases.HoldService, wait))
+	c.a.Signal(ctx, child(120, t0), t0)
+	if got := c.host.argvs(); len(got) != 0 {
+		t.Fatalf("a shell alone ran %v", got)
+	}
+	if open := c.byState(cases.Open); len(open) != 1 || open[0].Rule != RuleShell {
+		t.Fatalf("the shell is not an open case: %+v", open)
+	}
+	if held := c.byAction(cases.HoldService); len(held) != 0 {
+		t.Fatalf("a shell alone opened a hold: %+v", held)
+	}
+
+	// The second signal inside the window holds the unit.
+	at := t0.Add(cases.AttributionWindow / 2)
+	c.a.Signal(ctx, second(at), at)
+	if got := c.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
+		t.Fatalf("shell then second signal ran %v", got)
+	}
+	if held := c.byState(cases.Held); len(held) != 1 || held[0].Rule != RuleShell {
+		t.Fatalf("held cases %+v", held)
+	}
+
+	// The second signal first, then the shell: held at the shell.
+	d := newContain(t, "linux", arm(RuleShell, cases.HoldService, wait))
+	d.a.Signal(ctx, second(t0), t0)
+	d.a.Signal(ctx, child(121, at), at)
+	if got := d.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
+		t.Fatalf("second signal then shell ran %v", got)
+	}
+
+	// A second signal after the window holds nothing.
+	e := newContain(t, "linux", arm(RuleShell, cases.HoldService, wait))
+	e.a.Signal(ctx, child(122, t0), t0)
+	late := t0.Add(cases.AttributionWindow + time.Second)
+	e.a.Signal(ctx, second(late), late)
+	if got := e.host.argvs(); len(got) != 0 {
+		t.Fatalf("a late second signal ran %v", got)
+	}
+
+	// Without the threshold the shell alone holds, as before.
+	f := newContain(t, "linux", arm(RuleShell, cases.HoldService))
+	f.a.Signal(ctx, child(123, t0), t0)
+	if got := f.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
+		t.Fatalf("without the threshold the shell ran %v", got)
+	}
+}

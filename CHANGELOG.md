@@ -4,6 +4,12 @@
 
 ### Added
 
+- **`hold_service` can wait for a second signal.** With the pack threshold
+  `hold-second-signal` set to 1, a shell from a site unit holds the unit only
+  when a new file or a forbidden connection from the same unit falls inside
+  the attribution window, as `kill_child` does. The shell alone opens its
+  case. For sites whose pages start a shell in normal work. Off by default.
+
 - **A Kibana dashboard for the event files.** `docs/siem-kibana-dashboard.ndjson`
   imports a data view, ten charts and one dashboard: requests, rule hits by
   rule, source and path, and cases by state, per host.
