@@ -111,17 +111,14 @@ filebeat.inputs:
           target: ""
           add_error_key: true
           expand_keys: true
-    processors:
-      - timestamp:
-          field: "@timestamp"
-          layouts: ["2006-01-02T15:04:05.000Z"]
+          overwrite_keys: true
 
 output.elasticsearch:
   hosts: ["https://siem.example:9200"]
   api_key: "${WAFAD_API_KEY}"
 ```
 
-With Elastic Agent, add a Custom Logs (Filestream) integration with the same paths and the `ndjson` parser.
+`overwrite_keys` makes the event's own `@timestamp` the time of the document. With Elastic Agent, add a Custom Logs (Filestream) integration with the same paths and the same `ndjson` parser.
 
 ### Splunk Universal Forwarder
 
