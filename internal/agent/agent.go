@@ -907,6 +907,7 @@ const resendAfter = 5 * time.Minute
 func (a *Agent) Flush(now time.Time) {
 	a.flushDigests(now)
 	a.enqueue(now)
+	a.flushSummary(now)
 	a.bound()
 	a.transmit()
 	a.sendDrafts(now)

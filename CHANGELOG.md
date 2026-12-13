@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Telegram: a summary in place of single alerts.** With the pack threshold
+  `notice-summary-minutes` set, a notice that needs no action is not sent on
+  its own. It is counted, and one message per window gives the number of
+  alerts by case state and by rule category. A case that waits for the
+  operator is sent at once, as before. Off by default.
+
 ## 1.0.0-beta.4 (2026-12-13)
 
 ### Added

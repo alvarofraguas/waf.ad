@@ -320,6 +320,7 @@ func (r *Reader) Next() ([]byte, error) {
 const (
 	TypeDigest  = "digest"
 	TypeBacklog = "backlog"
+	TypeSummary = "summary"
 	TypeAck     = "ack"
 	TypeHello   = "hello"
 
@@ -362,6 +363,24 @@ type Backlog struct {
 	ID         uint64  `json:"id"`
 	Host       string  `json:"host"`
 	Cases      uint64  `json:"cases"`
+	States     []Count `json:"states"`
+	Categories []Count `json:"categories"`
+}
+
+// Summary stands for the notices of one summary window that did not need
+// the operator and were not sent one by one: how many, by rule category and
+// by case state. It has no field for a source, a request path or a body.
+type Summary struct {
+	Type string `json:"type"`
+	V    int    `json:"v"`
+	ID   uint64 `json:"id"`
+	Host string `json:"host"`
+	// Notices is how many notices were held back.
+	Notices uint64 `json:"notices"`
+	// First and Last are the times of the first and last of them, in
+	// seconds since the epoch.
+	First      int64   `json:"first"`
+	Last       int64   `json:"last"`
 	States     []Count `json:"states"`
 	Categories []Count `json:"categories"`
 }
@@ -422,6 +441,36 @@ func (b Backlog) check() error {
 		return err
 	}
 	return checkCounts(b.Categories)
+}
+
+func (s Summary) check() error {
+	if s.Type != TypeSummary || s.V != Version {
+		return drop("not a version %d summary", Version)
+	}
+	if s.ID == 0 || s.Host == "" || !plain(s.Host, maxField) {
+		return drop("summary without an id or a host")
+	}
+	if s.Notices == 0 || s.First <= 0 || s.Last < s.First {
+		return drop("summary without notices or times")
+	}
+	for _, r := range s.States {
+		if !cases.ValidState(cases.State(r.Name)) {
+			return drop("unknown case state")
+		}
+	}
+	if err := checkCounts(s.States); err != nil {
+		return err
+	}
+	return checkCounts(s.Categories)
+}
+
+// EncodeSummary returns the line for a summary.
+func EncodeSummary(s Summary) ([]byte, error) {
+	s.Type, s.V = TypeSummary, Version
+	if err := s.check(); err != nil {
+		return nil, err
+	}
+	return encode(s)
 }
 
 // EncodeDigest returns the line for a digest.
@@ -488,6 +537,12 @@ func DecodeFromAgent(line []byte) (any, error) {
 			return nil, err
 		}
 		return b, b.check()
+	case TypeSummary:
+		var s Summary
+		if err := strict(line, &s); err != nil {
+			return nil, err
+		}
+		return s, s.check()
 	case TypeHeartbeat:
 		return DecodeHeartbeat(line)
 	case TypeTapped:
