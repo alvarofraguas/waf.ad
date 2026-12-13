@@ -361,6 +361,7 @@ RestrictAddressFamilies=AF_NETLINK AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
+LimitCORE=0
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 PrivateTmp=yes

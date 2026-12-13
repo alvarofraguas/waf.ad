@@ -84,6 +84,8 @@ LockPersonality=yes
 # No memory page is writable and executable at once. A Go program asks for
 # none.
 MemoryDenyWriteExecute=yes
+# No core file: one would hold what this process holds in memory.
+LimitCORE=0
 SystemCallArchitectures=native
 # The allowlist systemd keeps for ordinary services, without the calls that
 # change user or capabilities and without the resource calls. Outside it, and
