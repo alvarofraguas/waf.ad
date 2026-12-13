@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,8 +32,10 @@ import (
 // the needs_help case of a spent block_ip budget. The operator arms an
 // action for a rule under these ids in the site part of the pack.
 const (
-	RuleShell       = "unit.shell"
-	RuleNewScript   = "site.new-script"
+	RuleShell     = "unit.shell"
+	RuleNewScript = "site.new-script"
+	// RuleSecretRead: a site unit opened a key file or a system secret.
+	RuleSecretRead  = "unit.secret-read"
 	RuleBlockBudget = "block-ip.budget"
 	// RuleBlockNotRun is the needs_help case of a rule for which the pack
 	// arms block_ip but whose signal the trust table does not let trigger
@@ -53,6 +56,9 @@ const (
 	// "user-storage:<site>" lists directories exempt from the new-script
 	// rule.
 	KeyUserStorage = "user-storage:"
+	// KeyReads is the allowlist key prefix of the watched files and
+	// directories a unit reads in normal use: "reads:<unit>".
+	KeyReads = "reads:"
 	// KeyHoldKind is the allowlist key prefix that says, on Windows, what a
 	// unit of the unit map is: "hold-kind:<unit>" holds "pool" (an IIS
 	// application pool) or "service" (a Windows service).
@@ -80,6 +86,9 @@ const (
 	// SignalConnection is a connection from a site unit to a destination the
 	// egress plan denies.
 	SignalConnection SignalKind = "connection"
+	// SignalRead names a key file or a system secret a site unit opened.
+	// NotRefused is false when the system refused the read.
+	SignalRead SignalKind = "read"
 )
 
 // Signal is one typed observation. Every field is a value the agent read
@@ -206,6 +215,11 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 		default:
 			a.alertFile(s, now)
 		}
+	case SignalRead:
+		if action == cases.HoldService && s.NotRefused && a.hold(ctx, s, now) {
+			return
+		}
+		a.readAlert(s, now)
 	case SignalConnection:
 		a.second(ctx, s, now)
 		if action == cases.HoldService && a.hold(ctx, s, now) {
@@ -262,6 +276,27 @@ func (a *Agent) alert(key string, s Signal, reason string, now time.Time) {
 		State: cases.Open, Reason: reason}, now)
 	if err == nil && created {
 		a.extra(c.ID).Site = s.Site
+	}
+}
+
+// readAlert opens the case of a key file or a system secret a site unit
+// opened. One case stands for a unit and a file for an hour, however many
+// reads follow, so a loop of reads is one case and a later one is told
+// again. The case names the file, never what is in it.
+func (a *Agent) readAlert(s Signal, now time.Time) {
+	if s.Filed || s.Unit == "" || s.Path == "" {
+		return
+	}
+	reason := "A site unit read a key file or a system secret that its work does not need."
+	if !s.NotRefused {
+		reason = "A site unit tried to read a key file or a system secret. The system refused the read."
+	}
+	key := hashKey("secret-read", s.Unit+"\x00"+s.Path+"\x00"+strconv.FormatBool(s.NotRefused)+"\x00"+strconv.FormatInt(now.Unix()/3600, 10))
+	c, created, err := a.book.OpenOnce(cases.Spec{Key: key, Rule: s.Rule, Unit: s.Unit, Action: cases.AlertOnly,
+		State: cases.Open, Reason: reason}, now)
+	if err == nil && created {
+		x := a.extra(c.ID)
+		x.Site, x.Path = s.Site, s.Path
 	}
 }
 

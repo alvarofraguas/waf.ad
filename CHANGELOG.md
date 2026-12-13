@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Reads of key files and system secrets** (`unit.secret-read`, Linux). The
+  installer's audit rules now log an open of `/etc/shadow`, `/etc/gshadow`,
+  `/etc/sudoers`, the private key directories, `/root/.ssh` and each site's
+  TLS key file (key `wea_read`). The agent opens a case when the process
+  belongs to a site unit, whether the read went through or was refused. A
+  pack names what a unit reads in normal use as `reads:<unit>`, and may arm
+  `hold_service`. An installed host gets the rules by running the installer
+  again; until then one `needs_help` case names the missing key.
 - **Request rate per source** (`cap.request-rate`). The front door counts
   each source's requests in a short window, over every connection and
   protocol, and answers 429 past the site's number: 1000 requests in 10

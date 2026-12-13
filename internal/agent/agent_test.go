@@ -89,7 +89,7 @@ func newFakeHost() *fakeHost {
 	return &fakeHost{now: t0, fail: map[string]bool{}, outputs: map[string]string{
 		"auditctl -s": "enabled 1\nfailure 1\npid 512\n",
 		// The rules the installer loads, as "auditctl -l" lists them.
-		"auditctl -l": "-a always,exit -F arch=b64 -S execve,execveat -F key=wea_exec\n-a always,exit -F arch=b64 -S connect -F key=wea_net\n-w /var/www/site -p wa -k wea_site\n",
+		"auditctl -l": "-a always,exit -F arch=b64 -S execve,execveat -F key=wea_exec\n-a always,exit -F arch=b64 -S connect -F key=wea_net\n-w /var/www/site -p wa -k wea_site\n-w /etc/shadow -p r -k wea_read\n",
 	}}
 }
 

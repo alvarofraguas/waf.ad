@@ -19,6 +19,8 @@
 #                      Default: the nginx and Apache logs that exist.
 #   --no-audit-rules   do not write /etc/audit/rules.d/wea.rules (you keep
 #                      the exec feed's audit rules yourself)
+#   --key-file FILE    a site's TLS key file; reads of it are logged with
+#                      the other key files and system secrets. Repeatable.
 #   --print-audit-rules   print the audit rules for these sites and stop;
 #                      nothing on the host is read or changed
 #   --check-access-log    run only the access log check and stop
@@ -117,7 +119,21 @@ audit_rules() {
       echo "-a always,exit -F arch=b32 -S socketcall -F a0=3 -k wea_net"
       ;;
   esac
+  # Reads of key files and system secrets, last: a watch this kernel or
+  # this auditctl refuses leaves every rule above loaded. A watch needs its
+  # path to be there, so only the paths of this host are written; with
+  # --print-audit-rules nothing on the host is read and all are printed.
+  local secret
+  for secret in $read_watches ${keyfiles[@]+"${keyfiles[@]}"}; do
+    if [ "$only" = rules ] || [ -e "$secret" ]; then
+      echo "-w $secret -p r -k wea_read"
+    fi
+  done
 }
+
+# The files and directories whose reads are logged on every host, besides
+# the key files named with --key-file.
+read_watches="/etc/shadow /etc/gshadow /etc/sudoers /etc/ssl/private /etc/pki/tls/private /etc/letsencrypt /root/.ssh"
 
 # source_check FILE: warn when one address made nearly every recent request.
 # The first field of a common or combined log line is the peer the web
@@ -186,7 +202,7 @@ release_pub_sha256="" packsign="" unverified=0
 # --etc is for the test in deploy/linux/watch: another configuration
 # directory.
 etc=/etc/wea-agent
-sites=() logs=()
+sites=() logs=() keyfiles=()
 # shellcheck disable=SC2034 # release_pub_sha256 and packsign are read by verify_release
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -201,6 +217,9 @@ while [ $# -gt 0 ]; do
     --unverified) unverified=1; shift ;;
     --access-log) [ -n "${2:-}" ] || die "--access-log needs a file"; logs+=("$2"); shift 2 ;;
     --no-audit-rules) audit=0; shift ;;
+    --key-file)
+      [[ "${2:-}" =~ ^/[A-Za-z0-9/._+-]*$ ]] || die "--key-file needs a plain absolute path"
+      keyfiles+=("$2"); shift 2 ;;
     --no-start-notify) no_start_notify=1; shift ;;
     --print-audit-rules) only=rules; shift ;;
     --check-access-log) only=logs; shift ;;
@@ -435,7 +454,7 @@ else
     warn "  \"enabled 2\"), the rules load at the next boot. Otherwise run it by hand to see why."
   fi
   loaded="$(auditctl -l 2>/dev/null || true)"
-  for key in wea_exec wea_net; do
+  for key in wea_exec wea_net wea_read; do
     case "$loaded" in
       *"$key"*) ;;
       *) warn "no loaded audit rule has the key $key: \"auditctl -l\" shows what is loaded" ;;

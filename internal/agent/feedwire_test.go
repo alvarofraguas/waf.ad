@@ -423,7 +423,7 @@ func TestRefusedConnectionIsContained(t *testing.T) {
 
 const (
 	askRules     = "auditctl -l"
-	loadedRules  = "-a always,exit -F arch=b64 -S execve,execveat -F exe!=/usr/local/sbin/wea-agent -F key=wea_exec\n-a always,exit -F arch=b64 -S connect -F exe!=/usr/local/sbin/wea-agent -F key=wea_net\n-w /var/www/site -p wa -k wea_site\n"
+	loadedRules  = "-a always,exit -F arch=b64 -S execve,execveat -F exe!=/usr/local/sbin/wea-agent -F key=wea_exec\n-a always,exit -F arch=b64 -S connect -F exe!=/usr/local/sbin/wea-agent -F key=wea_net\n-w /var/www/site -p wa -k wea_site\n-w /etc/shadow -p r -k wea_read\n"
 	askHash      = `reg.exe query HKLM\SYSTEM\CurrentControlSet\Services\SysmonDrv\Parameters /v ConfigHash`
 	askSysmon    = "sc.exe query Sysmon64"
 	sysmonUp     = "\r\nSERVICE_NAME: Sysmon64 \r\n        TYPE               : 10  WIN32_OWN_PROCESS  \r\n        STATE              : 4  RUNNING \r\n"
@@ -441,7 +441,7 @@ func TestExecFeedRulesLinux(t *testing.T) {
 	f := newFixture(t)
 	f.cfg.Sites[0].Root = t.TempDir()
 	f.addPack(5, nil)
-	f.host.outputs[askRules] = "-a always,exit -F arch=b64 -S execve,execveat -F key=wea-exec\n-w /var/www/site -p wa -k wea_site\n"
+	f.host.outputs[askRules] = "-a always,exit -F arch=b64 -S execve,execveat -F key=wea-exec\n-w /var/www/site -p wa -k wea_site\n-w /etc/shadow -p r -k wea_read\n"
 	a := f.open()
 	ctx := context.Background()
 	at := func(d time.Duration) time.Time { f.host.now = t0.Add(d); return f.host.now }
@@ -504,7 +504,7 @@ func TestExecFeedRulesLinux(t *testing.T) {
 
 func TestLoadedAuditKeys(t *testing.T) {
 	got := LoadedAuditKeys(loadedRules + "No rules\n-a always,exit -S open -k\n-w /etc -p wa -k wea-old key=other\n")
-	want := map[string]bool{"wea_exec": true, "wea_net": true, "wea_site": true, "wea_old": true, "other": true}
+	want := map[string]bool{"wea_exec": true, "wea_net": true, "wea_site": true, "wea_read": true, "wea_old": true, "other": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("keys %v", got)
 	}

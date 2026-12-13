@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -246,6 +247,25 @@ func (a *Agent) signalsOf(ctx context.Context, p *pack.Pack, units map[string]st
 		}
 		s := base
 		s.Kind, s.Rule, s.Unit, s.Site, s.Path = SignalFile, RuleNewScript, unit, site.Name, name
+		return []Signal{s}
+	case execfeed.KindRead:
+		// The read rules log every account but root; only a site unit is
+		// a case, and not for a file the pack says it reads.
+		// The audit log is Linux's: its names are slash paths whatever
+		// system reads them.
+		name := path.Clean(ev.Path)
+		unit, mapped := a.owner(ctx, units, ev)
+		if !mapped || !path.IsAbs(name) {
+			return nil
+		}
+		for _, allowed := range p.Site.Allowlists[KeyReads+unit] {
+			allowed = path.Clean(allowed)
+			if path.IsAbs(allowed) && (allowed == name || strings.HasPrefix(name, strings.TrimSuffix(allowed, "/")+"/")) {
+				return nil
+			}
+		}
+		s := base
+		s.Kind, s.Rule, s.Unit, s.Site, s.Path, s.NotRefused = SignalRead, RuleSecretRead, unit, units[unit], name, !ev.Failed
 		return []Signal{s}
 	case execfeed.KindConnect:
 		// A connection the deny refused did not succeed, and one that is

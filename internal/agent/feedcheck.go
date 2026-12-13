@@ -29,6 +29,7 @@ const (
 	auditKeyExec = execfeed.KeyExec
 	auditKeyNet  = execfeed.KeyNet
 	auditKeySite = "wea_site"
+	auditKeyRead = execfeed.KeyRead
 )
 
 // feedRulesSuffix makes the key of the missing-rule case from the key of the
@@ -101,7 +102,7 @@ func (c feedCheck) Name() string { return checks.RuleExecFeed }
 // wantedAuditKeys are the keys this host's rules must carry: program starts
 // and connections always, the site watch when a site root is configured.
 func (c feedCheck) wantedAuditKeys() []string {
-	want := []string{auditKeyExec, auditKeyNet}
+	want := []string{auditKeyExec, auditKeyNet, auditKeyRead}
 	for _, s := range c.a.cfg.Sites {
 		if s.Root != "" {
 			return append(want, auditKeySite)

@@ -229,6 +229,7 @@ Rules the operator arms in `arming`:
 | Rule | Signal | Actions |
 |---|---|---|
 | `unit.shell` | The exec feed: a site unit started a shell, an interpreter (`python`, `perl`), a transfer tool (`curl`, `wget`, `nc`) or a database client that is not on `baseline:<unit>` | `kill_child` (waits for a new file or a denied connection from the same unit inside the attribution window), `hold_service` |
+| `unit.secret-read` | The exec feed: a site unit opened a key file or a system secret that the read watches cover and `reads:<unit>` does not name | `hold_service` (only for a read that went through) |
 | `site.new-script` | The exec feed: a site unit created a script file under the site root, outside `user-storage:<site>` | `quarantine`, `hold_service` |
 | `script_hash_changed` | The scheduled check: a script the site already served changed outside an approved deploy. A hash in `file_hashes` approves the file it is published for, and no other | `quarantine` |
 
@@ -242,6 +243,8 @@ Keys:
   `db_forbidden_statement`.
 - `allowlists`: `baseline:<unit>` (programs the unit starts in normal use),
   `user-storage:<site>` (directories exempt from the new-script rule),
+  `reads:<unit>` (watched files and directories the unit reads in normal
+  use),
   `hold-kind:<unit>` (Windows only: `pool` or `service`; a unit the pack does
   not describe is `needs_help` and is not stopped).
 - `releases` and `file_hashes`: `code_fixed` is true when every file in
@@ -291,9 +294,14 @@ root:
     -a always,exit -F arch=b32 -S execve,execveat -k wea_exec
     -a always,exit -F arch=b32 -S connect -k wea_net
     -a always,exit -F arch=b32 -S socketcall -F a0=3 -k wea_net
+    -w /etc/shadow -p r -k wea_read
+    -w /etc/ssl/private -p r -k wea_read
+    -w SITE_KEY_FILE -p r -k wea_read
 
 Why each part is the way it is:
 
+- **The read watches are last.** A watch needs its path to exist, so the
+  installer writes only the ones this host has, after every other rule.
 - **Every user, root included.** A site unit may run as root, and a worker
   that became root is the case that matters most. There is no `uid` filter.
 - **Not `auid!=unset`.** A service started by systemd has no login id. That
