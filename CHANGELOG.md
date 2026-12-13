@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- **A Kibana dashboard for the event files.** `docs/siem-kibana-dashboard.ndjson`
+  imports a data view, ten charts and one dashboard: requests, rule hits by
+  rule, source and path, and cases by state, per host.
+
 ### Changed
 
 - **Front door upgrade: the integrity record follows the programs.** The
