@@ -676,3 +676,32 @@ func TestUpgradeReRecordsIntegrity(t *testing.T) {
 		t.Errorf("with no record the agent was asked to accept:\n%s", agentLog)
 	}
 }
+
+// The audit rules are written again from the arguments the install recorded,
+// so an upgrade loads a rule a newer release adds. Without the record the
+// script changes nothing and says why; the record holds the key files too.
+func TestRefreshAuditRulesNeedsTheInstallRecord(t *testing.T) {
+	dir := t.TempDir()
+	out, code := run(t, nil, bash(t), "install-agent.sh", "--refresh-audit-rules", "--etc", dir)
+	if code == 0 || !strings.Contains(out, "install.args does not exist") {
+		t.Fatalf("without a record: exit %d: %s", code, out)
+	}
+	out, code = run(t, nil, bash(t), "install-agent.sh", "--refresh-audit-rules", "--etc", dir, "site:443")
+	if code == 0 || !strings.Contains(out, "takes no other argument") {
+		t.Fatalf("with a site: exit %d: %s", code, out)
+	}
+	installer, err := os.ReadFile("install-agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(installer), `printf '%s\0' --key-file "$key_arg"`) {
+		t.Fatal("the install record does not hold the key files")
+	}
+	upgrade, err := os.ReadFile("upgrade-agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(upgrade), `install-agent.sh" --refresh-audit-rules`) {
+		t.Fatal("the upgrade does not write the audit rules again")
+	}
+}

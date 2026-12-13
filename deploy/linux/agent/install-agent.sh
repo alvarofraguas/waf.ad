@@ -21,6 +21,10 @@
 #                      the exec feed's audit rules yourself)
 #   --key-file FILE    a site's TLS key file; reads of it are logged with
 #                      the other key files and system secrets. Repeatable.
+#   --refresh-audit-rules write and load the audit rules of the last install
+#                      again, from its recorded arguments, and stop. An
+#                      upgrade runs this, so a rule a newer release adds is
+#                      loaded on a host installed by an older one.
 #   --print-audit-rules   print the audit rules for these sites and stop;
 #                      nothing on the host is read or changed
 #   --check-access-log    run only the access log check and stop
@@ -194,6 +198,36 @@ watch_settings() {
   fi
 }
 
+# load_audit_rules: write the exec feed's audit rules for the sites of this
+# run and load them.
+load_audit_rules() {
+  if [ "$audit" -eq 0 ]; then
+    echo "install-agent.sh: --no-audit-rules: $audit_file was not written"
+  elif [ ! -d /etc/audit/rules.d ] || ! command -v augenrules >/dev/null 2>&1 || ! command -v auditctl >/dev/null 2>&1; then
+    warn "auditd is not installed (no /etc/audit/rules.d, augenrules or auditctl). No audit rule was"
+    warn "  written, and this script installs no audit daemon. Until auditd is installed and this"
+    warn "  script is run again, the shell, new-file and connection rules do not run and the agent"
+    warn "  keeps one needs_help case saying so."
+  else
+    echo "install-agent.sh: writing $audit_file and loading it"
+    rules_tmp="$(mktemp /etc/audit/rules.d/.wea.rules.XXXXXX)"
+    audit_rules "$(uname -m)" "$(command -v auditd 2>/dev/null || true)" ${roots[@]+"${roots[@]}"} >"$rules_tmp"
+    chmod 0640 "$rules_tmp"; chown root:root "$rules_tmp"
+    mv -f "$rules_tmp" "$audit_file"
+    if ! augenrules --load >/dev/null 2>&1; then
+      warn "\"augenrules --load\" failed. If the audit configuration is locked (auditctl -s shows"
+      warn "  \"enabled 2\"), the rules load at the next boot. Otherwise run it by hand to see why."
+    fi
+    loaded="$(auditctl -l 2>/dev/null || true)"
+    for key in wea_exec wea_net wea_read; do
+      case "$loaded" in
+        *"$key"*) ;;
+        *) warn "no loaded audit rule has the key $key: \"auditctl -l\" shows what is loaded" ;;
+      esac
+    done
+  fi
+}
+
 here="$(cd "$(dirname "$0")" && pwd)"
 host="" pub="" pack="" bin="$here" audit=1 only="" machine=""
 watch_url="" watch_ca="" manifest="" release_pub="" no_start_notify=0
@@ -203,6 +237,23 @@ release_pub_sha256="" packsign="" unverified=0
 # directory.
 etc=/etc/wea-agent
 sites=() logs=() keyfiles=()
+if [ "${1:-}" = "--refresh-audit-rules" ]; then
+  shift
+  if [ "${1:-}" = "--etc" ]; then etc="${2:-}"; shift 2; fi
+  [ $# -eq 0 ] || die "--refresh-audit-rules takes no other argument but --etc DIR"
+  [ -f "$etc/install.args" ] || die "$etc/install.args does not exist: this script did not install the agent on this host"
+  saved=()
+  # The fleet watcher's settings name files of the first run; the audit
+  # rules do not depend on them.
+  skip=0
+  while IFS= read -r -d '' word; do
+    if [ "$skip" -eq 1 ]; then skip=0; continue; fi
+    case "$word" in --watch-url|--watch-ca) skip=1; continue ;; esac
+    saved+=("$word")
+  done <"$etc/install.args"
+  set -- "${saved[@]}" --etc "$etc"
+  only=refresh
+fi
 # shellcheck disable=SC2034 # release_pub_sha256 and packsign are read by verify_release
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -290,6 +341,12 @@ done
 
 if [ "$only" = rules ]; then
   audit_rules "${machine:-$(uname -m)}" "$(command -v auditd 2>/dev/null || true)" ${roots[@]+"${roots[@]}"}
+  exit 0
+fi
+if [ "$only" = refresh ]; then
+  [ "$(uname -s)" = "Linux" ] || die "this script installs on Linux"
+  [ "$(id -u)" -eq 0 ] || die "run as root"
+  load_audit_rules
   exit 0
 fi
 
@@ -436,31 +493,7 @@ fi
 
 # The exec feed's audit rules. Loaded after the program is in place: a rule
 # that names an executable needs the file to exist.
-if [ "$audit" -eq 0 ]; then
-  echo "install-agent.sh: --no-audit-rules: $audit_file was not written"
-elif [ ! -d /etc/audit/rules.d ] || ! command -v augenrules >/dev/null 2>&1 || ! command -v auditctl >/dev/null 2>&1; then
-  warn "auditd is not installed (no /etc/audit/rules.d, augenrules or auditctl). No audit rule was"
-  warn "  written, and this script installs no audit daemon. Until auditd is installed and this"
-  warn "  script is run again, the shell, new-file and connection rules do not run and the agent"
-  warn "  keeps one needs_help case saying so."
-else
-  echo "install-agent.sh: writing $audit_file and loading it"
-  rules_tmp="$(mktemp /etc/audit/rules.d/.wea.rules.XXXXXX)"
-  audit_rules "$(uname -m)" "$(command -v auditd 2>/dev/null || true)" ${roots[@]+"${roots[@]}"} >"$rules_tmp"
-  chmod 0640 "$rules_tmp"; chown root:root "$rules_tmp"
-  mv -f "$rules_tmp" "$audit_file"
-  if ! augenrules --load >/dev/null 2>&1; then
-    warn "\"augenrules --load\" failed. If the audit configuration is locked (auditctl -s shows"
-    warn "  \"enabled 2\"), the rules load at the next boot. Otherwise run it by hand to see why."
-  fi
-  loaded="$(auditctl -l 2>/dev/null || true)"
-  for key in wea_exec wea_net wea_read; do
-    case "$loaded" in
-      *"$key"*) ;;
-      *) warn "no loaded audit rule has the key $key: \"auditctl -l\" shows what is loaded" ;;
-    esac
-  done
-fi
+load_audit_rules
 
 if [ -n "$pack" ]; then
   "$agent_bin" addpack -dir "$dir" -host "$host" "$pack" || die "the pack was refused; nothing was started"
@@ -473,6 +506,7 @@ fi
   [ -z "$pub" ] || printf '%s\0' --pub "$pub"
   [ -z "$pack" ] || printf '%s\0' --pack "$pack"
   [ "$audit" -eq 1 ] || printf '%s\0' --no-audit-rules
+  for key_arg in ${keyfiles[@]+"${keyfiles[@]}"}; do printf '%s\0' --key-file "$key_arg"; done
   for log_arg in ${logs[@]+"${logs[@]}"}; do printf '%s\0' --access-log "$log_arg"; done
   [ -z "$watch_url" ] || printf '%s\0' --watch-url "$watch_url" --watch-ca "$watch_ca"
   for site in "${sites[@]}"; do printf '%s\0' "$site"; done

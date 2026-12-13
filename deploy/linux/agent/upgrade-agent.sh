@@ -139,9 +139,16 @@ swap_in() {
 }
 
 # An audit rule that names an executable is tied to the file that was there
-# when the rule was loaded. Load the rules again for the new file.
+# when the rule was loaded. Load the rules again for the new file. Where the
+# installer of this release is beside this script and the install recorded
+# its arguments, the rules are written again first, so a rule this release
+# adds is loaded on a host an older release installed.
 reload_audit() {
   [ -f /etc/audit/rules.d/wea.rules ] && command -v augenrules >/dev/null 2>&1 || return 0
+  if [ -f "$here/install-agent.sh" ] && [ -f /etc/wea-agent/install.args ]; then
+    if bash "$here/install-agent.sh" --refresh-audit-rules; then return 0; fi
+    say "warning: the audit rules were not written again; loading the rules already there"
+  fi
   augenrules --load >/dev/null 2>&1 || say "warning: \"augenrules --load\" failed; the audit rules still name the replaced file until the next boot"
 }
 
