@@ -10,11 +10,20 @@
   a valid card number. The field names stay.
 - **No core files.** The Linux units of the front door, the supervisor, the
   agent, the notifier and the watcher set `LimitCORE=0`.
-- **37 patterns in the rule pack** (614 in all). `sqli`: a delay call after
+- **Private keys in responses** (`response.site-key`, `response.private-key`).
+  The front door reads every response for a private key as it relays it. A
+  response that carries a piece of the site's own TLS key is cut before that
+  part is sent (`reject` by default). A response that carries any PEM private
+  key is reported (`alert_only`; a pack may arm `reject`). gzip and deflate
+  responses are decoded to be read.
+- **54 patterns in the rule pack** (631 in all). `sqli`: a delay call after
   `,`, `|`, `-`, `*` or `=`, `benchmark(`, `ascii(substr`, `ord(mid(`, and a
   string closed into `'||(` or `'||if(`. `traversal`: `/proc/thread-self/`,
   `/dev/fd/`, and a parameter value that starts with `/etc/`, `/proc/`,
-  `/var/lib/`, `/var/log/`, `/var/www/` or `/root/`.
+  `/var/lib/`, `/var/log/`, `/var/www/` or `/root/`. `xss`: `<meta
+  http-equiv` and `<base href` in a query or a body, `<form`, `<object` and
+  `<embed` in a query. `secretfile`: `/.ssh/`, `/id_rsa`, `privkey.pem`,
+  `/ssl/private/` and `/letsencrypt/` in a query or a body.
 
 ### Changed
 
@@ -25,6 +34,10 @@
 - **Quoted cookie values.** A quoted cookie value with backslash escapes is
   also judged as a parser that reads those escapes hands it to the
   application, by the unsigned-token check and by header patterns.
+- **A script named without its extension.** A path rule and the login limiter
+  now also read a request for `/login.jsp`, `/login.php` or another script
+  extension as `/login`, so a marked page is still marked when the web server
+  maps both names to one handler.
 - **Default `ring-slots` is 4096** (was 1024). A site's ring now holds the
   10-second attribution window at about 400 requests a second before the
   agent raises `ring_too_small`. A pack that sets `ring-slots` keeps its

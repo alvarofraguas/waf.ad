@@ -104,6 +104,7 @@ type inForce struct {
 type Server struct {
 	opt      Options
 	rt       atomic.Pointer[inForce]
+	siteKey  atomic.Pointer[keyPieces] // pieces of the site's TLS key (keyleak.go)
 	key      []byte
 	ring     *Ring
 	queue    *Ring
@@ -1021,6 +1022,14 @@ func (tx *txn) respRule(rule, key, value, detail string) bool {
 		!tx.cfg.excepted(rule, tx.cands) && !tx.s.observe.Active(tx.cfg, rule, tx.now)
 }
 
+// SetSiteKey gives the front door the site's TLS key file as it is on disk,
+// so a response that carries a piece of it is refused (RulePrivateKey). The
+// file's bytes are not kept: only its pieces. Nil or a file
+// with no private key clears it.
+func (s *Server) SetSiteKey(file []byte) {
+	s.siteKey.Store(newKeyPieces(siteKeyPatterns(file)))
+}
+
 func stateChanging(method string) bool {
 	switch method {
 	case "GET", "HEAD", "OPTIONS", "TRACE":
@@ -1340,7 +1349,13 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	// The body: held while it is scanned when it fits, streamed while it
 	// is scanned when it does not (section 6.6).
-	opt := RewriteOptions{Identity: authPath && rt.failure != nil, Readable: cfg.Changes[ChangeErrorGeneric]}
+	// A response is looked at for a private key (keyleak.go). Where one
+	// would be refused, the response is asked for in a coding the front
+	// door reads.
+	siteKey := s.siteKey.Load()
+	keyRejects := siteKey != nil && cfg.action(RuleSiteKey, cases.Reject, cases.SourceFrontDoor) == cases.Reject ||
+		cfg.action(RulePrivateKey, cases.AlertOnly, cases.SourceFrontDoor) == cases.Reject
+	opt := RewriteOptions{Identity: authPath && rt.failure != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
 	if cfg.ForwardHeader {
 		opt.ForwardFor = tx.src.String()
 	}
@@ -1798,6 +1813,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	scanText := !encoded && isText(resp.Get("Content-Type"))
 	var failState, discState int32
 	cut := false
+	keys := keyScanner{site: siteKey}
+	keyCoded := encoded && keyCoding(resp.Get("Content-Encoding"))
+	var keyHeld []byte
+	keyWork := 0
 	var scripts *scriptScanner
 	if scanText && isHTML(resp.Get("Content-Type")) {
 		scripts = &scriptScanner{}
@@ -1832,6 +1851,26 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 						cut = true
 					}
 				})
+			}
+			// A private key: the window that holds it is not sent. An
+			// encoded body is decoded from its start each time, within
+			// the bounds of keyleak.go.
+			keyRule := ""
+			switch {
+			case !encoded:
+				keyRule = keys.scan(window)
+			case keyCoded && len(keyHeld) < keyHeldMax && keyWork < keyWorkMax:
+				keyHeld = append(keyHeld, window...)
+				if plain, ok := inflate(keyHeld, resp.Get("Content-Encoding"), keyPlainMax); ok {
+					keyWork += len(plain)
+					keyRule = keyIn(siteKey, plain)
+				}
+			}
+			switch keyRule {
+			case RuleSiteKey:
+				cut = tx.judge(RuleSiteKey, cases.Reject, cases.SourceFrontDoor, "") || cut
+			case RulePrivateKey:
+				cut = tx.judge(RulePrivateKey, cases.AlertOnly, cases.SourceFrontDoor, "") || cut
 			}
 			if cut {
 				// Armed: the rest of this response is not sent.
