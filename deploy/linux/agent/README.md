@@ -237,6 +237,9 @@ Keys:
 - `thresholds`: `block_ip_per_hour` (default 20) and `block_ip_max` (default
   256 addresses at one time). Past either, one `needs_help` case opens and
   no address is added.
+  `statement_source_passes` (default 3): the passes in a row one source has
+  to be the only source in before it is named as the source of
+  `db_forbidden_statement`.
 - `allowlists`: `baseline:<unit>` (programs the unit starts in normal use),
   `user-storage:<site>` (directories exempt from the new-script rule),
   `hold-kind:<unit>` (Windows only: `pool` or `service`; a unit the pack does

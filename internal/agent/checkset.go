@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -277,6 +278,9 @@ func (a *Agent) pollAudit(ctx context.Context, now time.Time) {
 		unusable[k] = true
 	}
 	missing := map[string]bool{}
+	// inCode holds, per unit, the cases of the statements this pass read
+	// that are code and not text the application stored.
+	inCode := map[string][]uint64{}
 	for _, w := range a.watchers {
 		w.Book = cases.NewBook()
 		id := string(w.Source.Engine) + "\x00" + w.Source.Path
@@ -303,8 +307,17 @@ func (a *Agent) pollAudit(ctx context.Context, now time.Time) {
 				}
 				continue
 			case dbaudit.RuleStatement:
-				if m, ok := matches[c.ID]; ok && a.statementHold(ctx, w.Source, m, now) {
-					a.dirty = true
+				if m, ok := matches[c.ID]; ok {
+					if a.statementHold(ctx, w.Source, m, now) {
+						a.dirty = true
+						continue
+					}
+					// One case stands for the unit and the statement rule.
+					if id, filed := a.statement(m, spec, now); filed && m.InCode {
+						if !slices.Contains(inCode[c.Unit], id) {
+							inCode[c.Unit] = append(inCode[c.Unit], id)
+						}
+					}
 					continue
 				}
 			}
@@ -314,6 +327,13 @@ func (a *Agent) pollAudit(ctx context.Context, now time.Time) {
 			a.dirty = true
 		}
 	}
+	// The statements of this pass ran since the pass before it.
+	if !a.auditAt.IsZero() {
+		for unit, ids := range inCode {
+			a.statementSource(ctx, unit, ids, a.auditAt, now)
+		}
+	}
+	a.auditAt = now
 	// An entry that is usable again, and a log that is readable again, end
 	// their needs_help cases.
 	a.settle(RuleAuditPack, unusable, now)
