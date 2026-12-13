@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -250,13 +251,16 @@ func (a *Agent) signalsOf(ctx context.Context, p *pack.Pack, units map[string]st
 	case execfeed.KindRead:
 		// The read rules log every account but root; only a site unit is
 		// a case, and not for a file the pack says it reads.
-		name := filepath.Clean(ev.Path)
+		// The audit log is Linux's: its names are slash paths whatever
+		// system reads them.
+		name := path.Clean(ev.Path)
 		unit, mapped := a.owner(ctx, units, ev)
-		if !mapped || !filepath.IsAbs(name) {
+		if !mapped || !path.IsAbs(name) {
 			return nil
 		}
 		for _, allowed := range p.Site.Allowlists[KeyReads+unit] {
-			if filepath.IsAbs(allowed) && (allowed == name || within(allowed, name)) {
+			allowed = path.Clean(allowed)
+			if path.IsAbs(allowed) && (allowed == name || strings.HasPrefix(name, strings.TrimSuffix(allowed, "/")+"/")) {
 				return nil
 			}
 		}
