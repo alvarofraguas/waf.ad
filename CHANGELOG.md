@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0-beta.3 (2026-12-13)
+
+### Fixed
+
+- **Windows: the notifier connects to the agent again.** The notifier
+  checks that the agent's pipe is served by the agent's account before it
+  uses it. Its own service account may not open a LocalSystem process, so
+  on an installed host that check could not be made and the notifier never
+  connected: no notice was sent and no tap arrived. When the serving
+  process cannot be read, the notifier now reads the pipe's owner, which
+  only LocalSystem and the Administrators group can give a pipe. Linux is
+  not affected. Present in 1.0.0-beta.1 and 1.0.0-beta.2.
+
 ## 1.0.0-beta.2 (2026-12-13)
 
 ### Added

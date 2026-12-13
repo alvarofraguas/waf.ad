@@ -54,28 +54,78 @@ func openPipe(name string, access uint32) (*os.File, error) {
 // another account.
 var errNotTheAgent = errors.New("the pipe is not served by the agent's account; it is not used")
 
-// checkServer reads the account of the process that serves the pipe.
-func checkServer(h windows.Handle) error {
+// agentOwner reports whether the owner of a pipe is the one a pipe of the
+// agent has. The agent's service runs as LocalSystem, and what LocalSystem
+// creates is owned by the Administrators group or by LocalSystem itself. No
+// other account can make a pipe with either owner. Tests replace it.
+var agentOwner = func(sid *windows.SID) bool {
+	return sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid)
+}
+
+// serverAccount reads the account of the process that serves the pipe.
+// Tests replace it.
+var serverAccount = func(h windows.Handle) (*windows.SID, error) {
 	var pid uint32
 	if err := windows.GetNamedPipeServerProcessId(h, &pid); err != nil {
-		return fmt.Errorf("the pipe's server cannot be identified: %w", err)
+		return nil, err
 	}
 	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return fmt.Errorf("the pipe's server cannot be identified: %w", err)
+		return nil, err
 	}
 	defer windows.CloseHandle(proc)
 	var token windows.Token
 	if err := windows.OpenProcessToken(proc, windows.TOKEN_QUERY, &token); err != nil {
-		return fmt.Errorf("the pipe's server cannot be identified: %w", err)
+		return nil, err
 	}
 	defer token.Close()
 	user, err := token.GetTokenUser()
 	if err != nil {
+		return nil, err
+	}
+	return user.User.Sid.Copy()
+}
+
+// pipeOwner reads the owner of the pipe. Every instance of a pipe name has
+// the security descriptor its first creator gave it, so the owner names the
+// account that created the pipe, and the right to read it comes with the
+// right to open the pipe.
+func pipeOwner(h windows.Handle) (*windows.SID, error) {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return nil, err
+	}
+	if owner == nil {
+		return nil, errors.New("the pipe has no owner")
+	}
+	return owner.Copy()
+}
+
+// checkServer makes sure the pipe is the agent's. The account of the
+// serving process is read when the notifier may read it. The notifier's
+// own service account may not open a process of LocalSystem: the pipe's
+// owner then says who created it.
+func checkServer(h windows.Handle) error {
+	sid, err := serverAccount(h)
+	if err == nil {
+		if !agentAccount(sid) {
+			return fmt.Errorf("%w (served by %s)", errNotTheAgent, sid)
+		}
+		return nil
+	}
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return fmt.Errorf("the pipe's server cannot be identified: %w", err)
 	}
-	if !agentAccount(user.User.Sid) {
-		return fmt.Errorf("%w (served by %s)", errNotTheAgent, user.User.Sid)
+	owner, err := pipeOwner(h)
+	if err != nil {
+		return fmt.Errorf("the pipe's server cannot be identified: %w", err)
+	}
+	if !agentOwner(owner) {
+		return fmt.Errorf("%w (owned by %s)", errNotTheAgent, owner)
 	}
 	return nil
 }
