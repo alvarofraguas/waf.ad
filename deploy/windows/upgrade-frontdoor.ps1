@@ -24,7 +24,9 @@ Order, and why:
 After an upgrade or a rollback the agent's integrity record is updated for
 the programs that were replaced, and only those ("agent.exe integrity
 -accept -only binary:frontdoor,binary:attach"), so the agent does not report
-the operator's own upgrade as drift.
+the operator's own upgrade as drift. The record is written as soon as the
+programs are in place, before the check, and again when a failed check puts
+the previous programs back.
 
 A failed check stops all services, puts NAME.prev back, starts them and runs
 the same check.
@@ -348,10 +350,14 @@ try {
     }
     Exit-AfterFailedSwap $reason
 }
+# The record follows the programs at once, before the check: the agent
+# compares the two all the time, and would report the new programs as
+# changed for as long as the check takes.
+$replacedItems = @(@(if ($doFrontdoor) { 'binary:frontdoor' }) + @(if ($doAttach) { 'binary:attach' }))
+Save-Integrity $replacedItems
 if (Test-Healthy) {
     if ($doFrontdoor -and (Test-Path -LiteralPath $frontdoorOlder)) { Remove-Item -LiteralPath $frontdoorOlder -Force }
     if ($doAttach -and (Test-Path -LiteralPath $attachOlder)) { Remove-Item -LiteralPath $attachOlder -Force }
-    Save-Integrity @(@(if ($doFrontdoor) { 'binary:frontdoor' }) + @(if ($doAttach) { 'binary:attach' }))
     Write-Output "upgrade-frontdoor.ps1: upgraded. The previous programs are kept as .prev (-Rollback puts them back)."
     exit 0
 }
@@ -379,6 +385,7 @@ try {
     exit 4
 }
 Remove-Item -LiteralPath $frontdoorStaged, $attachStaged -Force -ErrorAction SilentlyContinue
+Save-Integrity $replacedItems
 if (Test-Healthy) {
     Write-Output "upgrade-frontdoor.ps1: the previous programs are running again"
     exit 3
