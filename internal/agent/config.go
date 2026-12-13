@@ -146,6 +146,9 @@ type Site struct {
 	WebSIDs []string `json:"web_sids,omitempty"`
 	// HTTPS is true when the site is served over TLS.
 	HTTPS bool `json:"https,omitempty"`
+	// TLSKey is the private key file the site is served with on Linux. The
+	// posture scan reports it when the web account can read it.
+	TLSKey string `json:"tls_key,omitempty"`
 	// Probes are plain-HTTP loopback addresses of the site's own server.
 	// The first is its health probe; the others are the recorded benign
 	// requests replayed after a code fix. The notifier requests them; the
@@ -179,6 +182,9 @@ func (s Site) checkWiring() error {
 	}
 	if s.URLBase != "" && !strings.HasPrefix(s.URLBase, "/") {
 		return fmt.Errorf("site %s: url_base must start with /", s.Name)
+	}
+	if s.TLSKey != "" && !filepath.IsAbs(s.TLSKey) {
+		return fmt.Errorf("site %s: tls_key must be an absolute path", s.Name)
 	}
 	if len(s.Configs) > 64 || len(s.WebSIDs) > 16 || len(s.Probes) > wire.MaxProbes {
 		return fmt.Errorf("site %s: too many configs, web_sids or probes", s.Name)

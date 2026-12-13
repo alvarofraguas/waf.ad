@@ -72,6 +72,9 @@ func (a *Agent) postureTarget(s Site) posture.Target {
 	for _, c := range s.Configs {
 		t.Configs = append(t.Configs, posture.Config{Kind: posture.ConfigKind(c.Kind), Path: c.Path, Service: c.Service})
 	}
+	if s.TLSKey != "" {
+		t.TLSKeys = []string{s.TLSKey}
+	}
 	switch {
 	case len(s.WebSIDs) > 0:
 		t.Web = posture.Account{Known: true, SIDs: s.WebSIDs}
@@ -349,8 +352,8 @@ func (a *Agent) finding(ctx context.Context, site Site, f posture.Finding, seen 
 		a.st.Posture[key] = rec
 		n++
 		// A finding that names a code file and has no plan of its own is a
-		// candidate for a code fix.
-		if tier == tierReport {
+		// candidate for a code fix. A key file is never one.
+		if tier == tierReport && f.Kind != posture.KindTLSKey {
 			a.fixCandidate(site, f.Path, rule, site.Name, string(f.Kind), now)
 		}
 	}
