@@ -186,6 +186,33 @@ func TestEgressTableDrift(t *testing.T) {
 	}
 }
 
+// An agent that is stopping does not judge its own state: the commands it
+// would run are cancelled, and an upgrade writes the record just before it
+// stops the agent.
+func TestIntegrityIsNotCheckedWhileStopping(t *testing.T) {
+	f := newFixture(t)
+	f.addPack(5, nil)
+	env, _, _ := f.installed()
+	const list = "nft list table inet wea_egress"
+	f.host.outputs[list] = "table inet wea_egress {\n\tchain output {\n\t\tdrop\n\t}\n}\n"
+	a := f.openWith(env)
+	f.pass(a, 0)
+	if !a.egressTracked {
+		t.Fatal("the loaded table was not listed")
+	}
+	stopping, cancel := context.WithCancel(context.Background())
+	cancel()
+	delete(f.host.outputs, list)
+	a.checkIntegrity(stopping, f.host.now)
+	if len(a.drift) != 0 || len(integrityCases(a)) != 0 {
+		t.Fatalf("a stopping agent reported %v", a.drift)
+	}
+	a.checkIntegrity(context.Background(), f.host.now)
+	if !strings.Contains(strings.Join(a.drift, ";"), "table:egress is gone") {
+		t.Fatalf("a running agent did not report the removed table: %v", a.drift)
+	}
+}
+
 func heartbeats(t *testing.T, link *captured) []wire.Heartbeat {
 	t.Helper()
 	var out []wire.Heartbeat
