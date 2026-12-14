@@ -1185,11 +1185,15 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// One source, more requests than the site allows it in the window
 	// (section 9). Like the connection caps this is not subject to observe
 	// mode, and a window is reported once.
-	if over, first := s.caps.Request(cfg, tx.src, tx.now); over {
+	if over, first, long := s.caps.Request(cfg, tx.src, tx.now); over {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapRequests, cases.Reject
 		if first {
-			s.emit(Event{Time: tx.now, Rule: RuleCapRequests, Action: cases.Reject, Source: tx.src})
+			e := Event{Time: tx.now, Rule: RuleCapRequests, Action: cases.Reject, Source: tx.src}
+			if long {
+				e.Detail = "window=" + strconv.FormatInt(cfg.LongRateSeconds, 10) + "s"
+			}
+			s.emit(e)
 		}
 		return refuse(429, "too many requests from this address")
 	}

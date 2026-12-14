@@ -704,7 +704,8 @@ func foldSpace(c byte) bool {
 // comment "/*...*/" of at most foldCommentMax bytes becomes one space, which
 // joins the whitespace run around it. A "/" followed by more "/" or by "./"
 // becomes one "/", as a file system reads a path: "/a//b" and "/a/./b" are
-// "/a/b". "+" is not handled here: it is already
+// "/a/b". A "^" is dropped, as the Windows command line drops it outside
+// quotes. "+" is not handled here: it is already
 // a space where the percent-decoding ahead of the folder treats the data as
 // a form or a query.
 //
@@ -736,6 +737,12 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 				f.space = true
 			}
 			f.slash = false
+			i++
+			continue
+		}
+		if c == '^' {
+			// The Windows command line drops a caret outside quotes, so
+			// "who^ami" is the command "whoami".
 			i++
 			continue
 		}

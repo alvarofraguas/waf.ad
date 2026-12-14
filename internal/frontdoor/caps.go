@@ -29,6 +29,9 @@ type sourceCaps struct {
 	// the requests counted in it.
 	rateUntil int64
 	requests  uint64
+	// longUntil and longRequests are the same for the longer window.
+	longUntil    int64
+	longRequests uint64
 }
 
 // NewCaps returns an empty cap table.
@@ -40,7 +43,7 @@ func (c *Caps) get(key netip.Addr, now time.Time) *sourceCaps {
 	}
 	if len(c.sources) >= maxSources {
 		for k, s := range c.sources {
-			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil {
+			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil && now.Unix() >= s.longUntil {
 				delete(c.sources, k)
 			}
 		}
@@ -100,27 +103,41 @@ func (c *Caps) Release(cfg *Config, src netip.Addr) {
 	}
 }
 
-// Request counts one request of src in the request window of the site. over
-// is true for each request past the site's number in that window, and first
-// only for the one that crossed it, so a window is reported once. A source
-// on the trusted network, and a trusted hop that stands for many clients
-// under its own address, are not counted. A table that is full counts
-// nothing for a source it does not hold: the connection caps still bound it.
-func (c *Caps) Request(cfg *Config, src netip.Addr, now time.Time) (over, first bool) {
-	if cfg.RateRequests == 0 || cfg.Trusted(src) || inPrefixes(cfg.TrustedHops, src) {
-		return false, false
+// Request counts one request of src in the two request windows of the site:
+// the short one, which bounds a burst, and the long one, which bounds what a
+// source that stays under the short limit can send over minutes. over is
+// true for each request past either number in its window, and first only
+// for the one that crossed it, so a window is reported once. long says the
+// long window is the one that is over. A source on the trusted network, and
+// a trusted hop that stands for many clients under its own address, are not
+// counted. A table that is full counts nothing for a source it does not
+// hold: the connection caps still bound it.
+func (c *Caps) Request(cfg *Config, src netip.Addr, now time.Time) (over, first, long bool) {
+	if (cfg.RateRequests == 0 && cfg.LongRateRequests == 0) || cfg.Trusted(src) || inPrefixes(cfg.TrustedHops, src) {
+		return false, false, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.get(sourceKey(src), now)
 	if s == nil {
-		return false, false
+		return false, false, false
 	}
-	if sec := now.Unix(); sec >= s.rateUntil {
+	sec := now.Unix()
+	if sec >= s.rateUntil {
 		s.rateUntil, s.requests = sec+cfg.RateSeconds, 0
 	}
+	if sec >= s.longUntil {
+		s.longUntil, s.longRequests = sec+cfg.LongRateSeconds, 0
+	}
 	s.requests++
-	return s.requests > cfg.RateRequests, s.requests == cfg.RateRequests+1
+	s.longRequests++
+	if cfg.LongRateRequests > 0 && s.longRequests > cfg.LongRateRequests {
+		return true, s.longRequests == cfg.LongRateRequests+1, true
+	}
+	if cfg.RateRequests > 0 && s.requests > cfg.RateRequests {
+		return true, s.requests == cfg.RateRequests+1, false
+	}
+	return false, false, false
 }
 
 // AdmitWebSocket counts an upgraded connection under its own cap.

@@ -731,6 +731,21 @@ func TestSourceConcentration(t *testing.T) {
 		}
 	}
 
+	// A source that stays over the share is reported again after an hour,
+	// and not before.
+	c = newConcentration()
+	reports := 0
+	for i := 0; i < 3*3600; i++ {
+		for j := 0; j < 2; j++ {
+			if _, report := c.Add(cfg, proxy, now.Add(time.Duration(i)*time.Second)); report {
+				reports++
+			}
+		}
+	}
+	if reports != 3 {
+		t.Fatalf("%d reports in three hours", reports)
+	}
+
 	// Exactly half is not over half; one more request is.
 	c = newConcentration()
 	for i := 0; i < 600; i++ {

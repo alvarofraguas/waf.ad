@@ -16,6 +16,20 @@
     bracket, `' and 1=`, `'||'` and a counting subquery.
   - `ssti`: arithmetic probes of any length (`{{7*`, `${7*`).
 
+- **A long request window per source.** Besides the short window that bounds
+  a burst, the front door counts each source over a longer one: 20000
+  requests in 600 seconds by default (`source-long-rate-requests`,
+  `source-long-rate-seconds`; 0 turns it off). Past it the source is answered
+  429 until the window ends, and `cap.request-rate` reports the window. A
+  site behind a proxy must name it as a trusted hop, as for the short window.
+- **Matching ignores the Windows command-line caret.** The folded copy drops
+  `^`, so a command written `who^ami` is matched by the pattern for `whoami`.
+
+### Changed
+
+- **`source.concentration` repeats.** A source that stays most of the traffic
+  is reported again every hour, no longer once.
+
 ## 1.0.0-beta.6 (2026-12-14)
 
 ### Added
