@@ -23,6 +23,7 @@ Folding is the last step of normalization and changes only the copy that is matc
 - A run of whitespace (space, tab, carriage return, line feed, vertical tab, form feed, and `+` where it was decoded as a space) becomes one space.
 - An inline comment `/*...*/` of at most 64 bytes becomes one space, which joins the whitespace around it. A comment that starts `/*!` is kept, because MySQL runs the text inside it.
 - A `/` followed by more `/` or by `./` becomes one `/`, as a file system reads a path: `/a//b` and `/a/./b` are `/a/b`. A `..` segment is not resolved.
+- A `^` is dropped, as the Windows command line drops it outside quotes: `who^ami` is matched as `whoami`.
 
 The bytes of a pattern are folded the same way when it is compiled for the folded copy. The bytes as sent are still matched exactly as signed.
 

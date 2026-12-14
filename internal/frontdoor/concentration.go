@@ -18,7 +18,13 @@ type concentration struct {
 	total    uint64
 	counts   map[netip.Addr]uint64
 	reported netip.Addr
+	// reportedAt is when reported was last reported.
+	reportedAt time.Time
 }
+
+// concentrationRepeat is how long the same source is not reported again
+// while it stays over the share.
+const concentrationRepeat = time.Hour
 
 // maxConcentrationSources bounds the sources counted in one window. A
 // source that is most of the traffic is among the first seen.
@@ -29,8 +35,8 @@ func newConcentration() *concentration {
 }
 
 // Add counts one request. It returns the detail of the one report the first
-// time a source is over the share; the same source is not reported again
-// until another one has been.
+// time a source is over the share; the same source is reported again only
+// after concentrationRepeat, or after another one has been.
 func (c *concentration) Add(cfg *Config, src netip.Addr, now time.Time) (detail string, report bool) {
 	if cfg.ConcentrationPercent == 0 || !src.IsValid() {
 		return "", false
@@ -46,10 +52,13 @@ func (c *concentration) Add(cfg *Config, src netip.Addr, now time.Time) (detail 
 		c.counts[key]++
 	}
 	n := c.counts[key]
-	if c.total < cfg.ConcentrationMin || n*100 <= cfg.ConcentrationPercent*c.total || key == c.reported {
+	if c.total < cfg.ConcentrationMin || n*100 <= cfg.ConcentrationPercent*c.total {
 		return "", false
 	}
-	c.reported = key
+	if key == c.reported && now.Sub(c.reportedAt) < concentrationRepeat && !now.Before(c.reportedAt) {
+		return "", false
+	}
+	c.reported, c.reportedAt = key, now
 	return "top=" + key.String() + " share=" + strconv.FormatUint(n*100/c.total, 10) + "% requests=" +
 		strconv.FormatUint(c.total, 10) + " suggest=trusted-hop", true
 }

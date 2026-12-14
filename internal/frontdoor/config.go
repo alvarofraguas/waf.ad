@@ -248,20 +248,25 @@ type Config struct {
 	WSPerSource    int
 	// RateRequests is the most requests one source may send in RateSeconds;
 	// 0 is no limit.
-	RateRequests    uint64
-	RateSeconds     int64
-	HeaderTimeout   time.Duration
-	ObservePeriod   time.Duration
-	KnownSourceFor  time.Duration
-	LoginFailures   int
-	LoginWindow     time.Duration
-	RejectAuthFor   time.Duration
-	AccountSources  int
-	AccountFailures int
-	AccountWindow   time.Duration
-	SpraySources    int
-	SprayAccounts   int
-	SprayWindow     time.Duration
+	RateRequests uint64
+	RateSeconds  int64
+	// LongRateRequests is the most requests one source may send in
+	// LongRateSeconds, for a source that stays under the short limit; 0 is
+	// no limit.
+	LongRateRequests uint64
+	LongRateSeconds  int64
+	HeaderTimeout    time.Duration
+	ObservePeriod    time.Duration
+	KnownSourceFor   time.Duration
+	LoginFailures    int
+	LoginWindow      time.Duration
+	RejectAuthFor    time.Duration
+	AccountSources   int
+	AccountFailures  int
+	AccountWindow    time.Duration
+	SpraySources     int
+	SprayAccounts    int
+	SprayWindow      time.Duration
 
 	SessionSlots        int
 	SessionSourceWindow time.Duration
@@ -374,6 +379,8 @@ var thresholdDefaults = map[string]uint64{
 	"event-log":                     0,
 	"event-log-megabytes":           64,
 	"source-rate-seconds":           10,
+	"source-long-rate-requests":     20000,
+	"source-long-rate-seconds":      600,
 	"header-timeout-seconds":        10,
 	"observe-seconds":               7 * 24 * 3600,
 	"known-source-seconds":          30 * 24 * 3600,
@@ -422,6 +429,8 @@ var thresholdBounds = map[string][2]uint64{
 	"event-log":                    {0, 2},
 	"event-log-megabytes":          {1, 4096},
 	"source-rate-seconds":          {1, 3600},
+	"source-long-rate-requests":    {0, 1 << 40},
+	"source-long-rate-seconds":     {1, 24 * 3600},
 	"header-timeout-seconds":       {1, 3600},
 	"login-failures":               {1, 1024},
 	"session-slots":                {1, 1 << 20},
@@ -534,6 +543,8 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		EventLogBytes:        int64(th("event-log-megabytes")) << 20,
 		HostName:             site.Host,
 		RateSeconds:          int64(th("source-rate-seconds")),
+		LongRateRequests:     th("source-long-rate-requests"),
+		LongRateSeconds:      int64(th("source-long-rate-seconds")),
 		HeaderTimeout:        seconds(th("header-timeout-seconds")),
 		ObservePeriod:        seconds(th("observe-seconds")),
 		KnownSourceFor:       seconds(th("known-source-seconds")),

@@ -54,37 +54,93 @@ func TestRequestRatePerSource(t *testing.T) {
 // The count is fixed memory: a source that is counting is kept when the
 // table is full, and a source the table cannot hold is not limited.
 func TestRequestRateTable(t *testing.T) {
-	cfg := &Config{RateRequests: 2, RateSeconds: 10, NewConnsPerSec: 1, ConnsPerSource: 1, ConnsTotal: 1}
+	cfg := &Config{RateRequests: 2, RateSeconds: 10, LongRateSeconds: 600, NewConnsPerSec: 1, ConnsPerSource: 1, ConnsTotal: 1}
 	c := NewCaps()
 	now := time.Unix(1_800_000_000, 0)
 	a := netip.MustParseAddr("203.0.113.7")
 	for i := 0; i < 2; i++ {
-		if over, _ := c.Request(cfg, a, now); over {
+		if over, _, _ := c.Request(cfg, a, now); over {
 			t.Fatal("under the limit")
 		}
 	}
-	if over, first := c.Request(cfg, a, now); !over || !first {
+	if over, first, _ := c.Request(cfg, a, now); !over || !first {
 		t.Fatal("the request that crossed the limit")
 	}
-	if over, first := c.Request(cfg, a, now.Add(time.Second)); !over || first {
+	if over, first, _ := c.Request(cfg, a, now.Add(time.Second)); !over || first {
 		t.Fatal("a later request of the same window")
 	}
 	// An IPv6 source is counted by its /64.
 	for i, addr := range []string{"2001:db8::1", "2001:db8::2", "2001:db8::3"} {
-		if over, _ := c.Request(cfg, netip.MustParseAddr(addr), now); over != (i == 2) {
+		if over, _, _ := c.Request(cfg, netip.MustParseAddr(addr), now); over != (i == 2) {
 			t.Fatalf("%s: over=%v", addr, over)
 		}
 	}
 	for i := 0; len(c.sources) < maxSources; i++ {
 		c.Request(cfg, netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), now)
 	}
-	if over, _ := c.Request(cfg, netip.MustParseAddr("192.0.2.200"), now.Add(2*time.Second)); over {
+	if over, _, _ := c.Request(cfg, netip.MustParseAddr("192.0.2.200"), now.Add(2*time.Second)); over {
 		t.Fatal("a source the full table does not hold was limited")
 	}
-	if over, _ := c.Request(cfg, a, now.Add(2*time.Second)); !over {
+	if over, _, _ := c.Request(cfg, a, now.Add(2*time.Second)); !over {
 		t.Fatal("a counting source was dropped from the full table")
 	}
 	if len(c.sources) > maxSources {
 		t.Fatalf("%d sources", len(c.sources))
+	}
+}
+
+// A source that stays under the short limit is still bounded by the long
+// window: past its number every request is answered 429 until that window
+// ends, it is reported once with the window it crossed, and 0 turns it off.
+func TestRequestRateLongWindow(t *testing.T) {
+	s := newSite(t, func(p *pack.Pack) {
+		p.Site.Thresholds["source-rate-requests"] = 3
+		p.Site.Thresholds["source-rate-seconds"] = 10
+		p.Site.Thresholds["source-long-rate-requests"] = 6
+		p.Site.Thresholds["source-long-rate-seconds"] = 600
+	})
+	// Three short windows of two requests each: never over the short limit.
+	for w := 0; w < 3; w++ {
+		for i := 0; i < 2; i++ {
+			want(t, s.do(srcA, get("/")), 200)
+		}
+		s.advance(11 * time.Second)
+	}
+	before := len(s.web.got())
+	want(t, s.do(srcA, get("/")), 429)
+	s.advance(11 * time.Second)
+	want(t, s.do(srcA, get("/")), 429)
+	if len(s.web.got()) != before {
+		t.Fatal("a request over the long limit reached the web server")
+	}
+	if n := s.count(RuleCapRequests); n != 1 {
+		t.Fatalf("%d reports of one long window", n)
+	}
+	want(t, s.do(srcB, get("/")), 200)
+	s.advance(600 * time.Second)
+	want(t, s.do(srcA, get("/")), 200)
+
+	off := newSite(t, func(p *pack.Pack) {
+		p.Site.Thresholds["source-rate-requests"] = 0
+		p.Site.Thresholds["source-long-rate-requests"] = 0
+	})
+	for i := 0; i < 20; i++ {
+		want(t, off.do(srcA, get("/")), 200)
+	}
+
+	c := NewCaps()
+	cfg := &Config{RateRequests: 100, RateSeconds: 10, LongRateRequests: 2, LongRateSeconds: 600}
+	now := time.Unix(1_800_000_000, 0)
+	a := netip.MustParseAddr("203.0.113.7")
+	c.Request(cfg, a, now)
+	c.Request(cfg, a, now)
+	if over, first, long := c.Request(cfg, a, now.Add(30*time.Second)); !over || !first || !long {
+		t.Fatalf("the request that crossed the long limit: over=%v first=%v long=%v", over, first, long)
+	}
+	if over, first, long := c.Request(cfg, a, now.Add(599*time.Second)); !over || first || !long {
+		t.Fatal("a later request of the same long window")
+	}
+	if over, _, _ := c.Request(cfg, a, now.Add(600*time.Second)); over {
+		t.Fatal("the next long window")
 	}
 }
