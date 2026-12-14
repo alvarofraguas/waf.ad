@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **More patterns: 243 new, 970 in all.**
+  - `cmdi`: a single `&` or a `|` before commands that take an argument
+    (`dir`, `type`, `where`, `curl`, `ping` and others) and before `findstr`,
+    `powershell`, `netsh`, `reg query` and similar.
+  - `traversal`: a parameter value that is an absolute path under a system
+    directory (`=/usr/`, `=/opt/`, `=/var/backups/` and others) or on a
+    Windows drive (`=c:\`, `=c:/`), a run of four dots before a
+    separator, and `..` segments with mixed separators.
+  - `sqli`: timing calls written with a space or a comment before the
+    bracket, `' and 1=`, `'||'` and a counting subquery.
+  - `ssti`: arithmetic probes of any length (`{{7*`, `${7*`).
+
 ## 1.0.0-beta.6 (2026-12-14)
 
 ### Added
@@ -10,11 +26,11 @@
   the attribution window, as `kill_child` does. The shell alone opens its
   case. For sites whose pages start a shell in normal work. Off by default.
 
-- **More command patterns.** 251 new `cmdi` patterns: a single `&` or a `|`
+- **More command patterns.** 96 new `cmdi` patterns: a single `&` or a `|`
   before common Windows and POSIX commands (`whoami`, `ipconfig`,
-  `systeminfo`, `dir`, `type`, `findstr`, `curl`, `powershell`, `netsh`,
-  `net`, `reg query` and others), and short commands such as `set` and
-  `hostname` at the end of a value. The pack now holds 882 patterns.
+  `systeminfo`, `tasklist`, `net user`, `certutil` and others), and short
+  commands such as `set`, `dir` and `hostname` at the end of a value. The
+  pack now holds 727 patterns.
 
 - **A Kibana dashboard for the event files.** `docs/siem-kibana-dashboard.ndjson`
   imports a data view, ten charts and one dashboard: requests, rule hits by

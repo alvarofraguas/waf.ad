@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 882 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 970 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -89,6 +89,17 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.quote-semi-comment` | query, body | `';--` |
 | `sqli.quote-open-comment` | query | `'/*` |
 | `sqli.quote-hash` | query | `'#` |
+| `sqli.paren-sleep-sp` | query, body | `(sleep (` |
+| `sqli.select-sleep-sp` | query, body | `select sleep (` |
+| `sqli.comma-sleep-sp` | query, body | `,sleep (` |
+| `sqli.pipe-sleep-sp` | query, body | `\|sleep (` |
+| `sqli.minus-sleep-sp` | query, body | `-sleep (` |
+| `sqli.star-sleep-sp` | query, body | `*sleep (` |
+| `sqli.pg-sleep-sp` | query, body | `pg_sleep (` |
+| `sqli.tautology-and` | query, body | `' and 1=` |
+| `sqli.tautology-and-dquote` | query, body | `" and 1=` |
+| `sqli.quote-concat-quote` | query, body | `'\|\|'` |
+| `sqli.subselect-count` | query, body | `(select count(` |
 
 ### `traversal`
 
@@ -118,6 +129,34 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.lfi-expect-wrapper` | query, body | `expect://` |
 | `traversal.lfi-phar-wrapper` | query, body | `phar://` |
 | `traversal.lfi-zip-wrapper` | query, body | `zip://` |
+| `traversal.value-usr` | query, body | `=/usr/` |
+| `traversal.value-opt` | query, body | `=/opt/` |
+| `traversal.value-sys` | query, body | `=/sys/` |
+| `traversal.value-run` | query, body | `=/run/` |
+| `traversal.value-bin` | query, body | `=/bin/` |
+| `traversal.value-sbin` | query, body | `=/sbin/` |
+| `traversal.value-lib` | query, body | `=/lib/` |
+| `traversal.value-lib64` | query, body | `=/lib64/` |
+| `traversal.value-boot` | query, body | `=/boot/` |
+| `traversal.value-srv` | query, body | `=/srv/` |
+| `traversal.value-tmp` | query, body | `=/tmp/` |
+| `traversal.value-mnt` | query, body | `=/mnt/` |
+| `traversal.value-var-run` | query, body | `=/var/run/` |
+| `traversal.value-var-backups` | query, body | `=/var/backups/` |
+| `traversal.value-var-cache` | query, body | `=/var/cache/` |
+| `traversal.value-var-spool` | query, body | `=/var/spool/` |
+| `traversal.value-var-tmp` | query, body | `=/var/tmp/` |
+| `traversal.value-var-mail` | query, body | `=/var/mail/` |
+| `traversal.value-var-opt` | query, body | `=/var/opt/` |
+| `traversal.value-var-local` | query, body | `=/var/local/` |
+| `traversal.value-drive-c-backslash` | query, body | `=c:\` |
+| `traversal.value-drive-c-slash` | query, body | `=c:/` |
+| `traversal.value-drive-d-backslash` | query, body | `=d:\` |
+| `traversal.value-drive-d-slash` | query, body | `=d:/` |
+| `traversal.dots-four-slash` | path, query, body | `..../` |
+| `traversal.dots-four-backslash` | path, query, body | `....\` |
+| `traversal.dotdot-slash-backslash` | query, body | `../..\` |
+| `traversal.dotdot-backslash-slash` | query, body | `..\../` |
 
 ### `ssi`
 
@@ -152,6 +191,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.log4j-default` | query, body, any header | `${::-` |
 | `ssti.log4j-nested` | query, any header | `${${` |
 | `ssti.log4j-env` | any header | `${env:` |
+| `ssti.probe-curly-open` | query, body | `{{7*` |
+| `ssti.probe-dollar-open` | query, body | `${7*` |
+| `ssti.probe-hash-open` | query, body | `#{7*` |
+| `ssti.probe-erb-tight` | query, body | `<%=7*` |
 
 ### `cmdi`
 
