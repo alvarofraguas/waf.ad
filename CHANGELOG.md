@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **More patterns: 243 new, 970 in all.**
+  - `cmdi`: a single `&` or a `|` before commands that take an argument
+    (`dir`, `type`, `where`, `curl`, `ping` and others) and before `findstr`,
+    `powershell`, `netsh`, `reg query` and similar.
+  - `traversal`: a parameter value that is an absolute path under a system
+    directory (`=/usr/`, `=/opt/`, `=/var/backups/` and others) or on a
+    Windows drive (`=c:\`, `=c:/`), a run of four dots before a
+    separator, and `..` segments with mixed separators.
+  - `sqli`: timing calls written with a space or a comment before the
+    bracket, `' and 1=`, `'||'` and a counting subquery.
+  - `ssti`: arithmetic probes of any length (`{{7*`, `${7*`).
+
 ## 1.0.0-beta.6 (2026-12-14)
 
 ### Added

@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 727 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 970 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -89,6 +89,17 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.quote-semi-comment` | query, body | `';--` |
 | `sqli.quote-open-comment` | query | `'/*` |
 | `sqli.quote-hash` | query | `'#` |
+| `sqli.paren-sleep-sp` | query, body | `(sleep (` |
+| `sqli.select-sleep-sp` | query, body | `select sleep (` |
+| `sqli.comma-sleep-sp` | query, body | `,sleep (` |
+| `sqli.pipe-sleep-sp` | query, body | `\|sleep (` |
+| `sqli.minus-sleep-sp` | query, body | `-sleep (` |
+| `sqli.star-sleep-sp` | query, body | `*sleep (` |
+| `sqli.pg-sleep-sp` | query, body | `pg_sleep (` |
+| `sqli.tautology-and` | query, body | `' and 1=` |
+| `sqli.tautology-and-dquote` | query, body | `" and 1=` |
+| `sqli.quote-concat-quote` | query, body | `'\|\|'` |
+| `sqli.subselect-count` | query, body | `(select count(` |
 
 ### `traversal`
 
@@ -118,6 +129,34 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.lfi-expect-wrapper` | query, body | `expect://` |
 | `traversal.lfi-phar-wrapper` | query, body | `phar://` |
 | `traversal.lfi-zip-wrapper` | query, body | `zip://` |
+| `traversal.value-usr` | query, body | `=/usr/` |
+| `traversal.value-opt` | query, body | `=/opt/` |
+| `traversal.value-sys` | query, body | `=/sys/` |
+| `traversal.value-run` | query, body | `=/run/` |
+| `traversal.value-bin` | query, body | `=/bin/` |
+| `traversal.value-sbin` | query, body | `=/sbin/` |
+| `traversal.value-lib` | query, body | `=/lib/` |
+| `traversal.value-lib64` | query, body | `=/lib64/` |
+| `traversal.value-boot` | query, body | `=/boot/` |
+| `traversal.value-srv` | query, body | `=/srv/` |
+| `traversal.value-tmp` | query, body | `=/tmp/` |
+| `traversal.value-mnt` | query, body | `=/mnt/` |
+| `traversal.value-var-run` | query, body | `=/var/run/` |
+| `traversal.value-var-backups` | query, body | `=/var/backups/` |
+| `traversal.value-var-cache` | query, body | `=/var/cache/` |
+| `traversal.value-var-spool` | query, body | `=/var/spool/` |
+| `traversal.value-var-tmp` | query, body | `=/var/tmp/` |
+| `traversal.value-var-mail` | query, body | `=/var/mail/` |
+| `traversal.value-var-opt` | query, body | `=/var/opt/` |
+| `traversal.value-var-local` | query, body | `=/var/local/` |
+| `traversal.value-drive-c-backslash` | query, body | `=c:\` |
+| `traversal.value-drive-c-slash` | query, body | `=c:/` |
+| `traversal.value-drive-d-backslash` | query, body | `=d:\` |
+| `traversal.value-drive-d-slash` | query, body | `=d:/` |
+| `traversal.dots-four-slash` | path, query, body | `..../` |
+| `traversal.dots-four-backslash` | path, query, body | `....\` |
+| `traversal.dotdot-slash-backslash` | query, body | `../..\` |
+| `traversal.dotdot-backslash-slash` | query, body | `..\../` |
 
 ### `ssi`
 
@@ -152,6 +191,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.log4j-default` | query, body, any header | `${::-` |
 | `ssti.log4j-nested` | query, any header | `${${` |
 | `ssti.log4j-env` | any header | `${env:` |
+| `ssti.probe-curly-open` | query, body | `{{7*` |
+| `ssti.probe-dollar-open` | query, body | `${7*` |
+| `ssti.probe-hash-open` | query, body | `#{7*` |
+| `ssti.probe-erb-tight` | query, body | `<%=7*` |
 
 ### `cmdi`
 
@@ -196,7 +239,7 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `cmdi.semi-echo` | query, body | `;echo␣` |
 | `cmdi.semi-sp-echo` | query | `;␣echo␣` |
 | `cmdi.pipe-echo` | query, body | `\|echo␣` |
-| `cmdi.amp-echo` | query | `&echo␣` |
+| `cmdi.amp-echo` | query, body | `&echo␣` |
 | `cmdi.and-echo` | query, body | `&&echo` |
 | `cmdi.backtick-echo` | query, body | `` `echo␣ `` |
 | `cmdi.semi-id-semi` | query, body | `;id;` |
@@ -265,6 +308,83 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `cmdi.amp-sp-env` | query-end | `& env` |
 | `cmdi.amp-pwd` | query-end | `&pwd` |
 | `cmdi.amp-sp-pwd` | query-end | `& pwd` |
+| `cmdi.amp-dir-arg` | query, body | `&dir␣` |
+| `cmdi.amp-sp-dir-arg` | query, body | `& dir␣` |
+| `cmdi.amp-type-arg` | query, body | `&type␣` |
+| `cmdi.amp-sp-type-arg` | query, body | `& type␣` |
+| `cmdi.amp-where-arg` | query, body | `&where␣` |
+| `cmdi.amp-sp-where-arg` | query, body | `& where␣` |
+| `cmdi.amp-ping-arg` | query, body | `&ping␣` |
+| `cmdi.amp-sp-ping-arg` | query, body | `& ping␣` |
+| `cmdi.amp-wget-arg` | query, body | `&wget␣` |
+| `cmdi.amp-sp-wget-arg` | query, body | `& wget␣` |
+| `cmdi.amp-curl-arg` | query, body | `&curl␣` |
+| `cmdi.amp-sp-curl-arg` | query, body | `& curl␣` |
+| `cmdi.amp-python-arg` | query, body | `&python␣` |
+| `cmdi.amp-sp-python-arg` | query, body | `& python␣` |
+| `cmdi.amp-perl-arg` | query, body | `&perl␣` |
+| `cmdi.amp-sp-perl-arg` | query, body | `& perl␣` |
+| `cmdi.amp-php-arg` | query, body | `&php␣` |
+| `cmdi.amp-sp-php-arg` | query, body | `& php␣` |
+| `cmdi.amp-bash-arg` | query, body | `&bash␣` |
+| `cmdi.amp-sp-bash-arg` | query, body | `& bash␣` |
+| `cmdi.amp-nc-arg` | query, body | `&nc␣` |
+| `cmdi.amp-sp-nc-arg` | query, body | `& nc␣` |
+| `cmdi.amp-attrib-arg` | query, body | `&attrib␣` |
+| `cmdi.amp-sp-attrib-arg` | query, body | `& attrib␣` |
+| `cmdi.amp-tree-arg` | query, body | `&tree␣` |
+| `cmdi.amp-sp-tree-arg` | query, body | `& tree␣` |
+| `cmdi.amp-arp-arg` | query, body | `&arp␣` |
+| `cmdi.amp-sp-arp-arg` | query, body | `& arp␣` |
+| `cmdi.amp-route-arg` | query, body | `&route␣` |
+| `cmdi.amp-sp-route-arg` | query, body | `& route␣` |
+| `cmdi.amp-net-arg` | query, body | `&net␣` |
+| `cmdi.amp-sp-net-arg` | query, body | `& net␣` |
+| `cmdi.amp-findstr` | query, body | `&findstr` |
+| `cmdi.amp-sp-findstr` | query, body | `& findstr` |
+| `cmdi.amp-powershell` | query, body | `&powershell` |
+| `cmdi.amp-sp-powershell` | query, body | `& powershell` |
+| `cmdi.amp-netsh` | query, body | `&netsh` |
+| `cmdi.amp-sp-netsh` | query, body | `& netsh` |
+| `cmdi.amp-icacls` | query, body | `&icacls` |
+| `cmdi.amp-sp-icacls` | query, body | `& icacls` |
+| `cmdi.amp-takeown` | query, body | `&takeown` |
+| `cmdi.amp-sp-takeown` | query, body | `& takeown` |
+| `cmdi.amp-nltest` | query, body | `&nltest` |
+| `cmdi.amp-sp-nltest` | query, body | `& nltest` |
+| `cmdi.amp-quser` | query, body | `&quser` |
+| `cmdi.amp-sp-quser` | query, body | `& quser` |
+| `cmdi.amp-qwinsta` | query, body | `&qwinsta` |
+| `cmdi.amp-sp-qwinsta` | query, body | `& qwinsta` |
+| `cmdi.amp-wevtutil` | query, body | `&wevtutil` |
+| `cmdi.amp-sp-wevtutil` | query, body | `& wevtutil` |
+| `cmdi.amp-uname` | query, body | `&uname` |
+| `cmdi.amp-sp-uname` | query, body | `& uname` |
+| `cmdi.amp-curl-exe` | query, body | `&curl.exe` |
+| `cmdi.amp-sp-curl-exe` | query, body | `& curl.exe` |
+| `cmdi.amp-where-exe` | query, body | `&where.exe` |
+| `cmdi.amp-sp-where-exe` | query, body | `& where.exe` |
+| `cmdi.amp-reg-query` | query, body | `&reg query` |
+| `cmdi.amp-sp-reg-query` | query, body | `& reg query` |
+| `cmdi.amp-reg-add` | query, body | `&reg add` |
+| `cmdi.amp-sp-reg-add` | query, body | `& reg add` |
+| `cmdi.amp-reg-save` | query, body | `&reg save` |
+| `cmdi.amp-sp-reg-save` | query, body | `& reg save` |
+| `cmdi.amp-sc-query` | query, body | `&sc query` |
+| `cmdi.amp-sp-sc-query` | query, body | `& sc query` |
+| `cmdi.amp-for` | query, body | `&for /` |
+| `cmdi.amp-sp-for` | query, body | `& for /` |
+| `cmdi.amp-sp-echo` | query, body | `& echo␣` |
+| `cmdi.pipe-dir-arg` | query, body | `\|dir␣` |
+| `cmdi.pipe-sp-dir-arg` | query, body | `\| dir␣` |
+| `cmdi.pipe-type-arg` | query, body | `\|type␣` |
+| `cmdi.pipe-sp-type-arg` | query, body | `\| type␣` |
+| `cmdi.pipe-findstr` | query, body | `\|findstr` |
+| `cmdi.pipe-sp-findstr` | query, body | `\| findstr` |
+| `cmdi.pipe-powershell` | query, body | `\|powershell` |
+| `cmdi.pipe-sp-powershell` | query, body | `\| powershell` |
+| `cmdi.pipe-netsh` | query, body | `\|netsh` |
+| `cmdi.pipe-sp-netsh` | query, body | `\| netsh` |
 
 ### `xxe`
 
