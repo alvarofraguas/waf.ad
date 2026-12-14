@@ -329,3 +329,75 @@ func FuzzFold(f *testing.F) {
 		}
 	})
 }
+
+// The command line view: a command pattern is also matched with quotes and
+// backslashes read past, in a query, a body cut into any windows, and at the
+// end of a value. No other pattern is, and a command pattern that itself
+// holds such a byte matches as written only.
+func TestCommandLineView(t *testing.T) {
+	m := NewMatcher([]pack.Pattern{
+		{ID: "cmdi.fixture-query", Where: "query", Match: []byte("&fixturecmd")},
+		{ID: "cmdi.fixture-body", Where: "body", Match: []byte("&fixturecmd")},
+		{ID: "cmdi.fixture-end", Where: "query-end", Match: []byte("&fxc")},
+		{ID: "cmdi.quoted-body", Where: "body", Match: []byte("fixture 'q' marker")},
+		{ID: "other.fixture-query", Where: "query", Match: []byte("fixture marker")},
+		{ID: "other.fixture-body", Where: "body", Match: []byte("fixture marker")},
+	})
+	query := func(q string) []string {
+		var out []string
+		for _, h := range m.MatchHead(&Request{Method: "GET", Path: "/", RawQuery: q}) {
+			out = append(out, h.ID)
+		}
+		return out
+	}
+	body := func(b string, window int) []string {
+		s := m.NewBodyScan()
+		for i := 0; i < len(b); i += window {
+			s.Write([]byte(b[i:min(i+window, len(b))]))
+		}
+		s.Finish()
+		s.Ends([]byte(b), nil)
+		var out []string
+		for _, h := range s.Hits() {
+			out = append(out, h.ID)
+		}
+		return out
+	}
+	has := func(ids []string, id string) bool {
+		for _, i := range ids {
+			if i == id {
+				return true
+			}
+		}
+		return false
+	}
+	for _, q := range []string{`h=x&fixturecmd`, `h=x%26fix""turecmd`, `h=x%26f'i'xturecmd`, `h=x%26FIX\TURE"C"MD`, `h=x%26fix^ture''cmd`} {
+		if strings.Contains(q, "%26") && !has(query(q), "cmdi.fixture-query") {
+			t.Errorf("query %s: no hit", q)
+		}
+	}
+	for _, q := range []string{`h=x%26f"x"c`, `h=x%26fx\c`, `h=x%26fxc`} {
+		if !has(query(q), "cmdi.fixture-end") {
+			t.Errorf("query end %s: no hit", q)
+		}
+	}
+	if has(query(`h=x%26f"x"c+more`), "cmdi.fixture-end") {
+		t.Error("an end pattern matched inside a value")
+	}
+	if has(query(`q=fixture"+"marker`), "other.fixture-query") || has(query(`q=fix'ture marker`), "other.fixture-query") {
+		t.Error("a pattern of another category was matched on the command line view")
+	}
+	for _, b := range []string{`h=x%26fix""turecmd`, `{"h":"x&f'i'xture\\cmd"}`, `h=x%26fix"tu"re'c'md&k=v`} {
+		for _, w := range []int{1, 3, 7, 1 << 16} {
+			if !has(body(b, w), "cmdi.fixture-body") {
+				t.Errorf("body %s, window %d: no hit", b, w)
+			}
+		}
+	}
+	if has(body(`q=fix"ture marker`, 1<<16), "other.fixture-body") {
+		t.Error("a body pattern of another category was matched on the command line view")
+	}
+	if !has(body(`x fixture 'q' marker y`, 5), "cmdi.quoted-body") || has(body(`x fixture q marker y`, 5), "cmdi.quoted-body") {
+		t.Error("a command pattern that holds a quote matches as written only")
+	}
+}

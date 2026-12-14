@@ -25,6 +25,8 @@ Folding is the last step of normalization and changes only the copy that is matc
 - A `/` followed by more `/` or by `./` becomes one `/`, as a file system reads a path: `/a//b` and `/a/./b` are `/a/b`. A `..` segment is not resolved.
 - A `^` is dropped, as the Windows command line drops it outside quotes: `who^ami` is matched as `whoami`.
 
+The patterns of category `cmdi` are matched once more on the folded copy as a command line reads it: a `"`, a `'` and a `\` are read past, so `who""ami`, `w'h'oami` and `who\ami` are matched as `whoami`. No other category is matched that way, and a `cmdi` pattern that itself holds one of those bytes matches as written only.
+
 The bytes of a pattern are folded the same way when it is compiled for the folded copy. The bytes as sent are still matched exactly as signed.
 
 Three things follow from that, and they shape the pack:

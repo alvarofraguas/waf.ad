@@ -70,3 +70,6 @@ secretfile.private-key-pem-query	GET /view?file=/srv/tls/PrivKey.pem	User-Agent:
 secretfile.ssl-private-query	GET /view?file=/etc/ssl//private/site.key	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
 secretfile.ssh-dir-body	POST /view	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/x-www-form-urlencoded	BODY file=/home/a/.SSH/authorized_keys
 cmdi.amp-whoami-query	GET /tools/lookup?host=example.org%26who%5Eami	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+cmdi.amp-whoami-query	GET /tools/lookup?host=example.org%26who%22%22ami	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+cmdi.amp-whoami-body	POST /tools/lookup	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/x-www-form-urlencoded	BODY host=example.org%26w%27h%27oami
+cmdi.amp-set-end	GET /tools/lookup?host=example.org%26s%5Ce%22t%22	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36

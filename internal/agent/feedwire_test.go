@@ -342,7 +342,8 @@ func TestAuditCapturePHPFPM(t *testing.T) {
 	c, _ := newLiveAudit(t, nil)
 	c.a.pollFeed(ctx, t0.Add(10*time.Second))
 	list := c.a.Book().List()
-	if len(list) != 2 || len(c.host.ran) != 0 {
+	// Two shells of one unit are one case that counts them.
+	if len(list) != 1 || len(c.host.ran) != 0 || c.a.extras[list[0].ID].Count != 2 {
 		t.Fatalf("the capture: ran %v, cases %+v", c.host.argvs(), list)
 	}
 	for _, shell := range list {
