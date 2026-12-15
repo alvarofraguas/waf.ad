@@ -997,7 +997,7 @@ func (a *Agent) hold(ctx context.Context, s Signal, now time.Time) (covered bool
 			}
 		case r == cases.VendorPatch && k.Waiting[r]:
 			for _, pc := range a.book.List() {
-				if px := a.extras[pc.ID]; pc.State == cases.Patching && px != nil && !px.Installed && px.Item != "" && !px.Running && !px.Reboot {
+				if px := a.extras[pc.ID]; pc.State == cases.Patching && px != nil && px.Updates == nil && !px.Installed && px.Item != "" && !px.Running && !px.Reboot {
 					if err := a.install(ctx, pc, now); err != nil {
 						a.logf("case %d: pre-authorized install did not finish: %v", pc.ID, err)
 					}

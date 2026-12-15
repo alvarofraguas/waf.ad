@@ -1,0 +1,15 @@
+[14 Dec 2026] DSA-6012-1 apache2 - security update
+	{CVE-2026-1111 CVE-2026-2222}
+	[bookworm] - apache2 2.4.72-1~deb12u1
+	[trixie] - apache2 2.4.72-1~deb13u1
+[10 Dec 2026] DSA-6010-1 glibc - security update
+	{CVE-2026-3333}
+	[bookworm] - glibc 2.36-9+deb12u15
+[02 Nov 2026] DSA-5990-1 apache2 - security update
+	{CVE-2026-0101}
+	[bookworm] - apache2 2.4.71-1~deb12u1
+	NOTE: a remark of the security team
+[01 Nov 2026] DSA-5989-1 util-linux
+	{CVE-2026-0202 not-an-id}
+	[bookworm] - util-linux 2.38.1-5+deb12u4
+	[bookworm] - $(bad) 1.0

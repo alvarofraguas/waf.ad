@@ -1,0 +1,72 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following package was automatically installed and is no longer required:
+  python3-distro-info
+Use 'sudo apt autoremove' to remove it.
+The following packages have been kept back:
+  linux-image-cloud-amd64
+The following packages will be upgraded:
+  apache2 apache2-bin apache2-data apache2-utils bsdextrautils bsdutils dbus
+  dbus-bin dbus-daemon dbus-session-bus-common dbus-system-bus-common eject
+  fdisk libblkid1 libc-bin libc-l10n libc6 libdbus-1-3 libfdisk1 libmount1
+  libsmartcols1 libuuid1 locales mount python3-oauthlib util-linux
+  util-linux-extra uuid-runtime
+28 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+Inst bsdutils [1:2.38.1-5+deb12u3] (1:2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf bsdutils (1:2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst libc6 [2.36-9+deb12u14] (2.36-9+deb12u15 Debian-Security:12/oldstable-security [amd64])
+Conf libc6 (2.36-9+deb12u15 Debian-Security:12/oldstable-security [amd64])
+Inst libsmartcols1 [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf libsmartcols1 (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst util-linux-extra [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf util-linux-extra (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst util-linux [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf util-linux (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst libc-bin [2.36-9+deb12u14] (2.36-9+deb12u15 Debian-Security:12/oldstable-security [amd64])
+Conf libc-bin (2.36-9+deb12u15 Debian-Security:12/oldstable-security [amd64])
+Inst mount [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst dbus-session-bus-common [1.14.10-1~deb12u1] (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [all])
+Inst dbus-daemon [1.14.10-1~deb12u1] (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64]) [dbus:amd64 ]
+Inst dbus-bin [1.14.10-1~deb12u1] (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64]) [dbus:amd64 ]
+Inst dbus-system-bus-common [1.14.10-1~deb12u1] (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [all]) [dbus:amd64 ]
+Inst dbus [1.14.10-1~deb12u1] (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64]) []
+Inst libdbus-1-3 [1.14.10-1~deb12u1] (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Inst apache2 [2.4.71-1~deb12u1] (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64]) []
+Inst apache2-bin [2.4.71-1~deb12u1] (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64]) []
+Inst apache2-data [2.4.71-1~deb12u1] (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [all]) []
+Inst apache2-utils [2.4.71-1~deb12u1] (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64])
+Inst libuuid1 [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf libuuid1 (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst uuid-runtime [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst libblkid1 [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf libblkid1 (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst libmount1 [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf libmount1 (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst libfdisk1 [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst fdisk [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst libc-l10n [2.36-9+deb12u14] (2.36-9+deb12u15 Debian-Security:12/oldstable-security [all])
+Inst locales [2.36-9+deb12u14] (2.36-9+deb12u15 Debian-Security:12/oldstable-security [all])
+Inst bsdextrautils [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst eject [2.38.1-5+deb12u3] (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Inst python3-oauthlib [3.2.2-1] (3.2.2-1+deb12u1 Debian-Security:12/oldstable-security [all])
+Conf mount (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf dbus-session-bus-common (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [all])
+Conf dbus-daemon (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf dbus-bin (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf dbus-system-bus-common (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [all])
+Conf dbus (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf libdbus-1-3 (1.14.10-1~deb12u2 Debian-Security:12/oldstable-security [amd64])
+Conf apache2 (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64])
+Conf apache2-bin (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64])
+Conf apache2-data (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [all])
+Conf apache2-utils (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64])
+Conf uuid-runtime (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf libfdisk1 (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf fdisk (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf libc-l10n (2.36-9+deb12u15 Debian-Security:12/oldstable-security [all])
+Conf locales (2.36-9+deb12u15 Debian-Security:12/oldstable-security [all])
+Conf bsdextrautils (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf eject (2.38.1-5+deb12u4 Debian-Security:12/oldstable-security [amd64])
+Conf python3-oauthlib (3.2.2-1+deb12u1 Debian-Security:12/oldstable-security [all])

@@ -85,6 +85,9 @@ const (
 	UndoFix        Kind = "undo_fix"
 	QuarantineFile Kind = "quarantine_file"
 	UndoInstall    Kind = "undo_install"
+	// RebootHost restarts the host to finish the security updates a case
+	// names (SPEC.md section 11).
+	RebootHost Kind = "reboot_host"
 )
 
 type kindInfo struct {
@@ -111,6 +114,7 @@ var kinds = map[Kind]kindInfo{
 	UndoFix:           {"Undo fix", false},
 	QuarantineFile:    {"Quarantine file", false},
 	UndoInstall:       {"Undo install", false},
+	RebootHost:        {"Restart host", false},
 }
 
 // Kinds returns every decision kind in spec order.
@@ -118,7 +122,7 @@ func Kinds() []Kind {
 	return []Kind{Acknowledge, RemoveRejectAuth, ApproveInstall, ApproveRestart,
 		AcceptSigningKey, RetireSigningKey, RemovePersistence, ReturnHost,
 		RemoveBlockIP, RestoreFile, ReleaseHold,
-		ApplyPlan, UndoPlan, ApplyFix, DiscardFix, UndoFix, QuarantineFile, UndoInstall}
+		ApplyPlan, UndoPlan, ApplyFix, DiscardFix, UndoFix, QuarantineFile, UndoInstall, RebootHost}
 }
 
 // Pending is the exact action a button stands for. Every field is chosen by

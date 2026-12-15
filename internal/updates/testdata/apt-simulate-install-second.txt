@@ -1,0 +1,17 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  fixture-extra
+The following packages will be REMOVED:
+  fixture-old
+The following NEW packages will be installed:
+  fixture-extra
+The following packages will be upgraded:
+  apache2
+1 upgraded, 1 newly installed, 1 to remove and 27 not upgraded.
+Remv fixture-old [1.0-1]
+Inst fixture-extra (1.1-1 Debian:12.12/oldstable [amd64])
+Inst apache2 [2.4.71-1~deb12u1] (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64])
+Conf fixture-extra (1.1-1 Debian:12.12/oldstable [amd64])
+Conf apache2 (2.4.72-1~deb12u1 Debian-Security:12/oldstable-security [amd64])

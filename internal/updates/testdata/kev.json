@@ -1,0 +1,11 @@
+{
+  "title": "CISA Catalog of Known Exploited Vulnerabilities",
+  "catalogVersion": "2026.12.14",
+  "dateReleased": "2026-12-14T15:00:00.000Z",
+  "count": 3,
+  "vulnerabilities": [
+    {"cveID": "CVE-2026-1111", "vendorProject": "Fixture", "product": "HTTP Server", "dateAdded": "2026-12-14"},
+    {"cveID": "CVE-2026-10001", "vendorProject": "Fixture", "product": "TLS", "dateAdded": "2026-12-13"},
+    {"cveID": "not-an-id", "vendorProject": "Fixture", "product": "None", "dateAdded": "2026-12-12"}
+  ]
+}

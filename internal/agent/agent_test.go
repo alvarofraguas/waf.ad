@@ -82,7 +82,7 @@ func (f *fakeHost) argvs() []string {
 
 func (f *fakeHost) env() *Env {
 	return &Env{GOOS: "linux", Now: func() time.Time { return f.now }, Runner: f, Output: f.Output, Log: &f.log,
-		Scan: func(job func()) { job() }}
+		Scan: func(job func()) { job() }, Background: func(job func()) { job() }}
 }
 
 func newFakeHost() *fakeHost {
