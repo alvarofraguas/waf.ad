@@ -325,8 +325,10 @@ type Agent struct {
 	// finished off the pass (secupdates.go). updNext is when the next scan
 	// is due, updScanning is true while one runs, and updJob is the case
 	// whose install or rollback runs.
-	upd         updateResults
-	updNext     time.Time
+	upd     updateResults
+	updNext time.Time
+	// updRelisted is when a set that had moved was last listed again.
+	updRelisted time.Time
 	updScanning bool
 	updJob      uint64
 }

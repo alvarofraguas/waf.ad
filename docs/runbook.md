@@ -104,7 +104,8 @@ packages and, when any, the CVE ids that are known to be exploited.
      installed, or change a package outside the listed set*: nothing was
      installed. Run `apt-get -s upgrade` (or `dnf upgrade --security
      --assumeno`) on the host, resolve what it shows, and tap **Approve
-     install** again.
+     install** again. On a dnf host a set the repository has moved past is
+     listed again by the agent first; the case then shows the new set.
    - *a health probe failed*: the previous versions were installed again (or
      could not be; the reason says which). The set is not installed again
      without a tap. Find out why the site did not answer before you approve
