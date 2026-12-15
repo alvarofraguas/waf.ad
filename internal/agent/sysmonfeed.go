@@ -206,6 +206,9 @@ func (a *Agent) sysmonSignals(p *pack.Pack, w *winFeed, cl *execfeed.Classifier,
 	switch ev.Kind {
 	case execfeed.KindExec:
 		if sig, ok := cl.Classify(ev); ok && sig.Kind == execfeed.SignalShell {
+			if a.expectedShell(p, unit, &ev, true) {
+				return nil
+			}
 			base.Kind, base.Rule = SignalProcess, RuleShell
 			return []Signal{base}
 		}

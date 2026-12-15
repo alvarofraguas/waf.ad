@@ -478,6 +478,13 @@ func (v *validator) allowlists() {
 					v.add(key, "%q is not an absolute program path; the agent compares the full path of the program a unit starts", exe)
 				}
 			}
+		case prefix == "shells":
+			v.unitInMap(key, rest)
+			for _, entry := range list {
+				if _, err := ParseShellShape(entry); err != nil {
+					v.add(key, "%q: %v", entry, err)
+				}
+			}
 		case prefix == "reads":
 			v.unitInMap(key, rest)
 			for _, file := range list {

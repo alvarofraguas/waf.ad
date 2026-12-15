@@ -56,6 +56,10 @@ const (
 	// "user-storage:<site>" lists directories exempt from the new-script
 	// rule.
 	KeyUserStorage = "user-storage:"
+	// KeyShells is the allowlist key prefix of the command lines a unit
+	// runs in its normal work: "shells:<unit>" lists their shapes
+	// (pack.ShellShape).
+	KeyShells = "shells:"
 	// KeyReads is the allowlist key prefix of the watched files and
 	// directories a unit reads in normal use: "reads:<unit>".
 	KeyReads = "reads:"

@@ -17,6 +17,10 @@ and every case whose stronger action is not armed lands here.
 
 If the same rule fires often for expected traffic, add the source to the
 pack's `trusted_hops` or the unit to `baseline:<unit>` and sign a new pack.
+For a page that runs one fixed command in its normal work, name the shape
+of that command line in `shells:<unit>`, for example
+`cmd.exe /c ping -n 1 {value}`: that line is then no case, and every other
+command line of the same program still is.
 
 ### `contained`
 
