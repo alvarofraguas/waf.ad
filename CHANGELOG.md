@@ -48,6 +48,10 @@
   `cmd.exe /c ping -n 1 {value}`. `{value}` is one word of letters, digits,
   `.`, `_`, `:` and `-`. A start with exactly that shape is no case and no
   hold; any other command line of the same program is judged as before.
+- **A hold is released by a start on the host.** When an administrator
+  starts a held unit again on the host (`systemctl start`, `Start-WebAppPool`,
+  `sc.exe start`), the agent sees the unit running on two looks and
+  resolves the case, as the runbook describes.
 - **Start-of-value patterns in every kind of body.** A value in a held
   multipart or JSON body is now also matched as `=` and the value, so the
   patterns that begin at the start of a value apply to a multipart part and

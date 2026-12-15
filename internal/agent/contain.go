@@ -160,9 +160,12 @@ type containment struct {
 
 	// hold_service: the unit, what kind of unit it is, when the hold began,
 	// the armed releases seen false since then, and how it ended.
-	HoldUnit    string                 `json:"hold_unit,omitempty"`
-	HoldKind    string                 `json:"hold_kind,omitempty"`
-	HeldAt      time.Time              `json:"held_at,omitzero"`
+	HoldUnit string    `json:"hold_unit,omitempty"`
+	HoldKind string    `json:"hold_kind,omitempty"`
+	HeldAt   time.Time `json:"held_at,omitzero"`
+	// RunningAt is when a held unit was first seen running again without a
+	// release of the agent (startedOnHost).
+	RunningAt   time.Time              `json:"running_at,omitzero"`
 	Waiting     map[cases.Release]bool `json:"waiting,omitempty"`
 	Released    string                 `json:"released,omitempty"`
 	StartFailed bool                   `json:"start_failed,omitempty"`

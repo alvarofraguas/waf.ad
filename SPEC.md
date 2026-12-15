@@ -284,7 +284,7 @@ A connection the egress deny refused was contained by the deny: alone it is a `c
 
 The pack threshold `hold-second-signal` chooses this. 1, the default, is the steps above. 0 stops the unit on the shell alone, or closes its pages where they are known, as in the paragraph on pages.
 
-A held unit starts again when the first armed release becomes true after the hold began. A release that was already true before the hold does not count.
+A held unit starts again when the first armed release becomes true after the hold began. A unit that an administrator starts again on the host is taken as released too: from thirty seconds after the hold the agent asks the service manager whether the unit runs, and a unit seen running on two looks at least ten seconds apart resolves the case, with `host` as the release. A release that was already true before the hold does not count.
 
 | Release | Condition |
 |---|---|
