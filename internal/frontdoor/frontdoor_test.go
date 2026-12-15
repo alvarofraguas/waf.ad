@@ -504,6 +504,9 @@ func TestTokenWithNoAlgorithm(t *testing.T) {
 	// A quoted cookie whose escapes a parser reads back into the token.
 	want(t, s.do(srcA, get("/api/me", `Cookie: token="`+strings.ReplaceAll(absent, ".", `\056`)+`"`)), 403)
 	want(t, s.do(srcA, get("/api/me", `Cookie: a=b; token="`+strings.ReplaceAll(unsigned, ".", `\.`)+`"; c=d`)), 403)
+	// Spaces and tabs around the name and the value.
+	want(t, s.do(srcA, get("/api/me", `Cookie: token = "`+absent+`"`)), 403)
+	want(t, s.do(srcA, get("/api/me", "Cookie: a=b; token\t=\t\""+strings.ReplaceAll(unsigned, ".", `\056`)+"\"")), 403)
 	want(t, s.do(srcA, get("/api/me?access="+unsigned)), 403)
 	want(t, s.do(srcA, post("/api/me", "application/json", []byte(`{"token":"`+unsigned+`"}`))), 403)
 	if len(s.web.got()) != 0 {
@@ -514,6 +517,53 @@ func TestTokenWithNoAlgorithm(t *testing.T) {
 	want(t, s.do(srcA, get("/api/me", `Cookie: token="`+strings.ReplaceAll(signed, ".", `\056`)+`"`)), 200)
 	if ev, _ := s.event(RuleTokenNoAlg); ev.Action != cases.Reject {
 		t.Fatalf("token.no-alg = %+v", ev)
+	}
+}
+
+// A sign-in that names an account and leaves the password empty is reported,
+// and refused when the pack arms it.
+func TestSignInWithEmptyPassword(t *testing.T) {
+	form := func(path, body string) []byte {
+		return post(path, "application/x-www-form-urlencoded", []byte(body))
+	}
+	s := newSite(t, nil)
+	want(t, s.do(srcA, form("/login", "username=alice&password=")), 200)
+	ev, ok := s.event(RuleLoginEmpty)
+	if !ok || ev.Action != cases.AlertOnly || ev.Account != "alice" {
+		t.Fatalf("login.empty-password = %+v, %v", ev, ok)
+	}
+
+	a := newSite(t, func(p *pack.Pack) { p.Site.Arming[RuleLoginEmpty] = cases.Reject })
+	for _, body := range []string{
+		"username=alice&password=",
+		"username=alice&password=+++",
+		"username=alice&Password=",
+		"ctl00%24Main%24UserName=alice&ctl00%24Main%24Password=",
+		"username=alice&user%5Bpasswd%5D=",
+		"username=alice&db_pwd=",
+		"username=alice&login-secret=",
+	} {
+		want(t, a.do(srcA, form("/login", body)), 403)
+	}
+	want(t, a.do(srcA, post("/login", "application/json", []byte(`{"username":"alice","password":""}`))), 403)
+	want(t, a.do(srcA, get("/login?username=alice&password=")), 403)
+	if len(a.web.got()) != 0 {
+		t.Fatal("a sign-in with an empty password reached the web server")
+	}
+	n := a.count(RuleLoginEmpty)
+	for _, body := range []string{
+		"username=alice&password=fixture-pass",
+		"username=&password=",
+		"username=alice",
+		"username=alice&password=&new_password=fixture-pass",
+		"username=alice&compass=&bypass=",
+	} {
+		want(t, a.do(srcB, form("/login", body)), 200)
+	}
+	// Not on a path the pack marks as a login.
+	want(t, a.do(srcB, form("/profile", "username=alice&password=")), 200)
+	if a.count(RuleLoginEmpty) != n {
+		t.Fatal("a request that is not a sign-in with an empty password was reported")
 	}
 }
 

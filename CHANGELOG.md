@@ -4,24 +4,39 @@
 
 ### Added
 
-- **More patterns: 243 new, 970 in all.**
+- **More patterns: 378 new, 1105 in all.**
   - `cmdi`: a single `&` or a `|` before commands that take an argument
     (`dir`, `type`, `where`, `curl`, `ping` and others) and before `findstr`,
     `powershell`, `netsh`, `reg query` and similar.
   - `traversal`: a parameter value that is an absolute path under a system
-    directory (`=/usr/`, `=/opt/`, `=/var/backups/` and others) or on a
-    Windows drive (`=c:\`, `=c:/`), a run of four dots before a
+    directory (`=/usr/`, `=/opt/`, `=/var/backups/`, `=/dev/shm/` and
+    others), on any Windows drive (`=c:\`, `=e:/`) or under a Windows
+    directory variable (`=%windir%`), a run of four dots before a
     separator, and `..` segments with mixed separators.
   - `sqli`: timing calls written with a space or a comment before the
     bracket, `' and 1=`, `'||'` and a counting subquery.
   - `ssti`: arithmetic probes of any length (`{{7*`, `${7*`).
+  - `secretfile`: server configuration files named in a query
+    (`web.config`, `applicationhost.config`, `appsettings.json`,
+    `/.htpasswd`).
+  - `xss`: markup in a query that changes the page without a script
+    (`<a href`, `<img `, `<style`, `<link `, `<svg`, `<input ` and others).
 
-- **A long request window per source.** Besides the short window that bounds
-  a burst, the front door counts each source over a longer one: 20000
-  requests in 600 seconds by default (`source-long-rate-requests`,
-  `source-long-rate-seconds`; 0 turns it off). Past it the source is answered
-  429 until the window ends, and `cap.request-rate` reports the window. A
-  site behind a proxy must name it as a trusted hop, as for the short window.
+- **A long request limit per source.** Besides the short window that bounds
+  a burst, the front door gives each source an allowance over a longer one:
+  20000 requests that refill over 600 seconds by default
+  (`source-long-rate-requests`, `source-long-rate-seconds`; 0 turns it off).
+  A source that has used it up is answered 429 for what the refill does not
+  cover, so it is held to the steady rate, about 33 requests a second, and is
+  not shut out until a window ends. `cap.request-rate` reports the window.
+  A site behind a proxy must name it as a trusted hop, as for the short
+  window.
+- **`login.empty-password`.** A sign-in on a marked login path that names an
+  account and leaves the password field empty is reported, and refused when
+  the pack arms `reject`.
+- **Cookie values are read without the spaces around them.** `name = "value"`
+  is read as the cookie parser of the application reads it, for the token
+  check and for header patterns.
 - **Matching ignores the Windows command-line caret.** The folded copy drops
   `^`, so a command written `who^ami` is matched by the pattern for `whoami`.
 - **Command patterns are matched as a command line reads them.** `cmdi`

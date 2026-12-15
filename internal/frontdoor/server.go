@@ -1100,6 +1100,45 @@ func fieldValue(fields []Field, names []string) string {
 	return ""
 }
 
+// emptyPassword reports a sign-in that names an account and carries a
+// password field with nothing in it, or only white space. A form that has
+// another password field with a value is not one.
+func emptyPassword(fields []Field, accounts []string) bool {
+	if fieldValue(fields, accounts) == "" {
+		return false
+	}
+	empty := false
+	for _, f := range fields {
+		if !passwordField(f.Name) {
+			continue
+		}
+		if len(bytes.TrimSpace(f.Value)) > 0 {
+			return false
+		}
+		empty = true
+	}
+	return empty
+}
+
+// passwordField reports whether a field is named as a password. Only the
+// last part of a name a framework builds from several is read:
+// "ctl00$Main$Password" and "user[password]" are "password".
+func passwordField(name string) bool {
+	name = strings.ToLower(strings.TrimRight(name, "]"))
+	if i := strings.LastIndexAny(name, "$.[:"); i >= 0 {
+		name = name[i+1:]
+	}
+	if strings.Contains(name, "passw") || strings.Contains(name, "pwd") || strings.Contains(name, "passphrase") {
+		return true
+	}
+	for _, w := range strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' }) {
+		if w == "pass" || w == "secret" {
+			return true
+		}
+	}
+	return false
+}
+
 // serveRequest carries one request through the pack and, if nothing refuses
 // it, to the web server and back. It returns false when the client
 // connection must end.
@@ -1250,6 +1289,15 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	}
 	if noAlg && tx.judge(RuleTokenNoAlg, cases.Reject, cases.SourcePackPattern, "token") {
 		refused = true
+	}
+
+	// A sign-in in the query that names an account and leaves the password
+	// empty. The same is judged in a body once it is read.
+	if marks[MarkLogin] && emptyPassword(queryFields, cfg.AccountFields) {
+		tx.account = fieldValue(queryFields, cfg.AccountFields)
+		if tx.judge(RuleLoginEmpty, cases.AlertOnly, cases.SourceFrontDoor, "") {
+			refused = true
+		}
 	}
 
 	if changing {
@@ -1657,6 +1705,12 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 			forbidden(fields)
+			if marks[MarkLogin] && emptyPassword(fields, cfg.AccountFields) {
+				tx.account = fieldValue(fields, cfg.AccountFields)
+				if tx.judge(RuleLoginEmpty, cases.AlertOnly, cases.SourceFrontDoor, "") {
+					refused = true
+				}
+			}
 			if bodyHits() || refused {
 				return refuse(403, "request refused")
 			}

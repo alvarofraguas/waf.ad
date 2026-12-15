@@ -90,8 +90,9 @@ func TestRequestRateTable(t *testing.T) {
 }
 
 // A source that stays under the short limit is still bounded by the long
-// window: past its number every request is answered 429 until that window
-// ends, it is reported once with the window it crossed, and 0 turns it off.
+// window: once its allowance is used up it is held to the steady rate the
+// allowance refills at, it is reported once in the window, and 0 turns the
+// limit off.
 func TestRequestRateLongWindow(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
 		p.Site.Thresholds["source-rate-requests"] = 3
@@ -113,12 +114,20 @@ func TestRequestRateLongWindow(t *testing.T) {
 	if len(s.web.got()) != before {
 		t.Fatal("a request over the long limit reached the web server")
 	}
+	want(t, s.do(srcB, get("/")), 200)
+	// Six in 600 seconds is one in 100: after 100 seconds one request
+	// passes and the next does not.
+	s.advance(100 * time.Second)
+	want(t, s.do(srcA, get("/")), 200)
+	want(t, s.do(srcA, get("/")), 429)
 	if n := s.count(RuleCapRequests); n != 1 {
 		t.Fatalf("%d reports of one long window", n)
 	}
-	want(t, s.do(srcB, get("/")), 200)
+	// Left alone for the whole window, the source has its allowance back.
 	s.advance(600 * time.Second)
-	want(t, s.do(srcA, get("/")), 200)
+	for i := 0; i < 3; i++ {
+		want(t, s.do(srcA, get("/")), 200)
+	}
 
 	off := newSite(t, func(p *pack.Pack) {
 		p.Site.Thresholds["source-rate-requests"] = 0
@@ -135,12 +144,24 @@ func TestRequestRateLongWindow(t *testing.T) {
 	c.Request(cfg, a, now)
 	c.Request(cfg, a, now)
 	if over, first, long := c.Request(cfg, a, now.Add(30*time.Second)); !over || !first || !long {
-		t.Fatalf("the request that crossed the long limit: over=%v first=%v long=%v", over, first, long)
+		t.Fatalf("the request that used the allowance up: over=%v first=%v long=%v", over, first, long)
 	}
-	if over, first, long := c.Request(cfg, a, now.Add(599*time.Second)); !over || first || !long {
-		t.Fatal("a later request of the same long window")
+	if over, first, long := c.Request(cfg, a, now.Add(299*time.Second)); !over || first || !long {
+		t.Fatal("a request the refill does not cover yet")
 	}
-	if over, _, _ := c.Request(cfg, a, now.Add(600*time.Second)); over {
-		t.Fatal("the next long window")
+	if over, _, _ := c.Request(cfg, a, now.Add(301*time.Second)); over {
+		t.Fatal("a request the refill covers")
+	}
+	if over, first, _ := c.Request(cfg, a, now.Add(301*time.Second)); !over || first {
+		t.Fatal("the request after it, in the same second")
+	}
+	c.Request(cfg, a, now.Add(631*time.Second))
+	if over, first, long := c.Request(cfg, a, now.Add(631*time.Second)); !over || !first || !long {
+		t.Fatal("still over a window later: reported again")
+	}
+	// A source left alone until its allowance is whole is dropped from a
+	// full table like any idle one.
+	if s := c.sources[sourceKey(a)]; s.longFullAt <= now.Add(631*time.Second).Unix() || s.longFullAt > now.Add(1232*time.Second).Unix() {
+		t.Fatalf("the allowance is whole at %d", s.longFullAt-now.Unix())
 	}
 }

@@ -80,7 +80,7 @@ var frontDoorRules = map[string]bool{
 	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true,
 	"cap.total-connections": true, "frontdoor.panic": true, "frontdoor.accept-retry": true,
 	"login.abuse": true, "login.account": true, "login.success-after-failures": true, "login.spray": true,
-	"login.new-source": true, "login.second-step": true,
+	"login.new-source": true, "login.second-step": true, "login.empty-password": true,
 	"session.second-source": true, "session.fixation": true, "session.required": true,
 	"session.binding": true, "session.admin": true,
 	"body.unheld": true, "edge.deny-path": true, "source.concentration": true,

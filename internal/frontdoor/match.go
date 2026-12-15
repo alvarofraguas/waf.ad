@@ -400,8 +400,8 @@ func (m *Matcher) MatchHead(req *Request) []Hit {
 				// A quoted cookie value, as a parser that reads its
 				// escapes hands it to the application.
 				for _, pair := range strings.Split(h.Value, ";") {
-					_, value, _ := strings.Cut(strings.TrimSpace(pair), "=")
-					if u, ok := cookieUnquoted(value); ok {
+					_, value, _ := strings.Cut(pair, "=")
+					if u, ok := cookieUnquoted(strings.TrimSpace(value)); ok {
 						set.findNormalized(&l, "header", decodeTwice([]byte(u), false))
 					}
 				}
