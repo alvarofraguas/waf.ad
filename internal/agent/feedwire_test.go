@@ -1019,3 +1019,65 @@ func mustKeys(t *testing.T, f *fixture) *pack.Keyring {
 	}
 	return store.Keys()
 }
+
+// A command line the pack names for the unit ("shells:<unit>") is the
+// unit's normal work: no case and no hold. Any other command line of the
+// same program is the shell rule as before.
+func TestExpectedShellWindows(t *testing.T) {
+	ctx := context.Background()
+	events := splitCapture(t, "sysmon-iis.xml")
+	shell := eventWith(t, events, "<EventID>1</EventID>", `<Data Name='CommandLine'>"cmd.exe" /c whoami</Data>`)
+	const line = `<Data Name='CommandLine'>"cmd.exe" /c whoami</Data>`
+	with := func(entry string) func(*pack.SitePart) {
+		return func(s *pack.SitePart) {
+			s.Arming[RuleShell] = cases.HoldService
+			s.Allowlists[KeyShells+"DefaultAppPool.service"] = []string{entry}
+		}
+	}
+	for _, c := range []struct {
+		name, entry, cmd string
+		held             bool
+	}{
+		{"the named line", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host-1.example.test`, false},
+		{"case of the system", "CMD.EXE /C ping -n 1 {value}", `"cmd.exe" /c PING -n 1 192.0.2.7`, false},
+		{"no value", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 `, true},
+		{"a second command", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host&amp;ver`, true},
+		{"a second command, spaced", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host &amp; ver`, true},
+		{"an option as the value", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 -t`, true},
+		{"another command", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c whoami`, true},
+	} {
+		f, log := newSysmon(t, "DefaultAppPool.service", "pool", `C:\inetpub\wwwroot`, with(c.entry))
+		ev := shell
+		if c.cmd != `"cmd.exe" /c whoami` {
+			ev = derived(t, shell, 101, line, `<Data Name='CommandLine'>`+c.cmd+`</Data>`)
+		}
+		log.add(ev)
+		f.a.pollFeed(ctx, t0.Add(2*time.Second))
+		held := len(f.byState(cases.Held)) == 1 && len(f.host.ran) == 1
+		quiet := len(f.a.Book().List()) == 0 && len(f.host.ran) == 0
+		if c.held && !held || !c.held && !quiet {
+			t.Errorf("%s: ran %v, cases %+v", c.name, f.host.argvs(), f.a.Book().List())
+		}
+	}
+}
+
+func TestExpectedShellLinux(t *testing.T) {
+	ctx := context.Background()
+	armed := func(entries ...string) func(*pack.SitePart) {
+		return func(s *pack.SitePart) {
+			s.Arming[RuleShell] = cases.HoldService
+			s.Allowlists[KeyShells+"php8.2-fpm.service"] = entries
+		}
+	}
+	// The capture's two shells are "sh -c id".
+	c, _ := newLiveAudit(t, armed("dash -c id"))
+	c.a.pollFeed(ctx, t0.Add(10*time.Second))
+	if len(c.a.Book().List()) != 0 || len(c.host.ran) != 0 {
+		t.Fatalf("the named line: ran %v, cases %+v", c.host.argvs(), c.a.Book().List())
+	}
+	c, _ = newLiveAudit(t, armed("dash -c ping -c 1 {value}", "dash -c id -u"))
+	c.a.pollFeed(ctx, t0.Add(10*time.Second))
+	if len(c.byState(cases.Held)) != 1 || len(c.host.ran) != 1 {
+		t.Fatalf("another line: ran %v, cases %+v", c.host.argvs(), c.a.Book().List())
+	}
+}

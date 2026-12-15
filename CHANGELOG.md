@@ -20,6 +20,11 @@
   or on the operator's release. The unit is stopped as before when no such
   page is known, when the front door does not take the rule, or when
   another shell follows.
+- **Pack list `shells:<unit>`.** A unit whose pages run a fixed command in
+  their normal work can name the shape of that command line, for example
+  `cmd.exe /c ping -n 1 {value}`. `{value}` is one word of letters, digits,
+  `.`, `_`, `:` and `-`. A start with exactly that shape is no case and no
+  hold; any other command line of the same program is judged as before.
 - **Behind a load balancer or a content network** (`docs/load-balancers.md`).
   - `-proxy-protocol`: the front door reads a PROXY protocol header,
     version 1 or 2, from a trusted hop and takes the client's address from

@@ -227,6 +227,9 @@ func (a *Agent) signalsOf(ctx context.Context, p *pack.Pack, units map[string]st
 		if sig, ok := a.classifier(units).Classify(placed); !ok || sig.Kind != execfeed.SignalShell {
 			return nil
 		}
+		if a.expectedShell(p, unit, ev, false) {
+			return nil
+		}
 		s := base
 		s.Kind, s.Rule, s.Unit, s.Site = SignalProcess, RuleShell, unit, units[unit]
 		return []Signal{s}
@@ -456,4 +459,50 @@ func (a *Agent) finishRotated(ctx context.Context, now time.Time, st *feedState)
 // skipped during rotation.
 func (a *Agent) feedHealthCase(_ context.Context, now time.Time, detail string) {
 	a.needsHelp("feed_rotation_skipped", checks.RuleExecFeed, "", detail, now)
+}
+
+// expectedShell reports a program start that the pack names as part of the
+// unit's normal work: its command line has the shape of an entry of
+// "shells:<unit>". It raises no signal. The agent's log says so once an
+// hour for a unit and an entry, with the number of starts, and never holds
+// the command line.
+func (a *Agent) expectedShell(p *pack.Pack, unit string, ev *execfeed.Event, fold bool) bool {
+	list := p.Site.Allowlists[KeyShells+unit]
+	if len(list) == 0 || ev.ArgvCut {
+		return false
+	}
+	program := execfeed.Base(ev.Exe)
+	for _, entry := range list {
+		shape, err := pack.ParseShellShape(entry)
+		if err != nil || !shape.Match(program, ev.Argv, fold) {
+			continue
+		}
+		if a.expected == nil {
+			a.expected = map[string]*expectedCount{}
+		}
+		at := ev.At
+		if at.IsZero() {
+			at = a.env.Now()
+		}
+		key := unit + "\x00" + entry
+		c := a.expected[key]
+		if c == nil {
+			c = &expectedCount{}
+			a.expected[key] = c
+		}
+		c.n++
+		if at.Sub(c.told) >= time.Hour {
+			a.logf("unit %s: %d program start(s) with the shape %q, which the pack names for it; no case", unit, c.n, entry)
+			c.told, c.n = at, 0
+		}
+		return true
+	}
+	return false
+}
+
+// expectedCount counts the expected starts of one unit and entry since the
+// log last said so.
+type expectedCount struct {
+	n    int
+	told time.Time
 }
