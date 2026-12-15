@@ -379,8 +379,34 @@ func rebootRequired(ctx context.Context, e *Env, manager string) bool {
 		reboot, _ := updates.NeedsRestartingReboot(out)
 		return reboot
 	}
-	_, err := os.Stat(filepath.Join(e.root(), "run", "reboot-required"))
-	return err == nil
+	if _, err := os.Stat(filepath.Join(e.root(), "run", "reboot-required")); err == nil {
+		return true
+	}
+	return newerKernel(e)
+}
+
+// newerKernel reports a kernel installed under /boot that is newer than the
+// one that runs. A host says a restart is required through a file only when
+// a tool for it is installed; the kernels themselves are always there.
+func newerKernel(e *Env) bool {
+	running := strings.TrimSpace(readHostFile(e, "proc/sys/kernel/osrelease"))
+	if !updates.ValidVersion(updates.Apt, running) {
+		return false
+	}
+	entries, err := os.ReadDir(filepath.Join(e.root(), "boot"))
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		version, ok := strings.CutPrefix(entry.Name(), "vmlinuz-")
+		if !ok || !entry.Type().IsRegular() || !updates.ValidVersion(updates.Apt, version) {
+			continue
+		}
+		if updates.DebCompare(version, running) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // scanHost asks the package manager for the pending security updates.

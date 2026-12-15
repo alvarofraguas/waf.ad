@@ -452,7 +452,7 @@ The notifier reads these sources and no other, over HTTPS only, each reply bound
 | What | Source | What is sent |
 |---|---|---|
 | CVE ids, Debian | The security team's advisory lists: `https://salsa.debian.org/security-tracker-team/security-tracker/-/raw/master/data/DSA/list` and the same path with `DLA/list` | Nothing: both are plain file downloads |
-| CVE ids, Ubuntu | The security notices API, `https://ubuntu.com/security/notices.json` (written from its documentation; not yet checked on a live Ubuntu host) | The release codename and one source package name per call, at most 64 calls per question |
+| CVE ids, Ubuntu | The security notices API, `https://ubuntu.com/security/notices.json` (read against the service's own answers; not yet run on a live Ubuntu host) | The release codename and one source package name per call, at most 64 calls per question |
 | CVE ids, dnf hosts | None: `dnf updateinfo` on the host | Nothing |
 | Known exploited | The CISA Known Exploited Vulnerabilities catalogue, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | Nothing: a plain file download |
 
@@ -468,7 +468,7 @@ Who may start it without a tap: the rule of "Auto mode" above (every site of the
 
 **After the install.** Services that still run old code are restarted with `systemctl try-restart`: the ones `needrestart -b` names (Debian, Ubuntu) or `needs-restarting -s` names (dnf) when that tool is installed, otherwise only the units of the pack's unit map. Never restarted: a unit with a protected prefix (`ssh`, `wea-`, `systemd-`, `dbus`, `init`), a unit that carries logins or the network (`user@`, `getty@`, `serial-getty@`, `networking`, `NetworkManager`, `network-manager`), and a unit a `hold_service` keeps stopped. Then the first health probe of each site is asked of the notifier, as after an auto install. A failing probe installs the recorded previous versions again under the same simulation rule and opens `needs_help`; when the rollback's simulation is refused or it fails, the new versions stay and `needs_help` says so. With no failing probe and no restart of the host needed, the case is resolved.
 
-**Restart of the host.** The host needs one when `/run/reboot-required` exists or `needrestart` reports a newer installed kernel (Debian, Ubuntu), or `needs-restarting -r` says so (dnf). A host that already needs one when the scan runs gets the same case. The agent restarts the host only with permission:
+**Restart of the host.** The host needs one when `/run/reboot-required` exists, `needrestart` reports a newer installed kernel, or a kernel under `/boot` is newer than the one that runs (Debian, Ubuntu; the last needs no tool on the host), or `needs-restarting -r` says so (dnf). A host that already needs one when the scan runs gets the same case. The agent restarts the host only with permission:
 
 - `reboot-preapproved` = 0 (default): the case offers the **Restart host** button (`reboot_host`). The tap restarts at once.
 - `reboot-preapproved` = 1: the host restarts by itself, at once when the installed set held a known exploited CVE, otherwise at the first pass inside the window `reboot-window-start-hour` (0 to 23, default 3) for `reboot-window-hours` (1 to 24, default 2), host local time. The agent starts at most one restart by itself in 20 hours. The button is still offered.
