@@ -136,6 +136,14 @@ func arm(rule string, action cases.Action, more ...func(*pack.SitePart)) func(*p
 	return func(_ *pack.RulePart, s *pack.SitePart) {
 		s.Arming[rule] = action
 		s.Releases = nil
+		if action == cases.HoldService {
+			// These fixtures test the hold itself: the unit is stopped on
+			// the shell alone. The steps before a hold have their own tests.
+			if s.Thresholds == nil {
+				s.Thresholds = map[string]uint64{}
+			}
+			s.Thresholds[ThresholdHoldSecond] = 0
+		}
 		for _, m := range more {
 			m(s)
 		}
@@ -1448,18 +1456,30 @@ func TestShellsOfOneUnitAreOneCase(t *testing.T) {
 	}
 }
 
+// stepped leaves the hold-second-signal threshold at its default: a shell
+// alone is contained and the unit is stopped on a second fact.
+func stepped(s *pack.SitePart) { delete(s.Thresholds, ThresholdHoldSecond) }
+
+// With hold_service armed a shell alone ends the process and leaves the
+// unit running. A second signal of the unit inside the window stops it.
 func TestHoldServiceWaitsForASecondSignal(t *testing.T) {
-	wait := func(s *pack.SitePart) { s.Thresholds = map[string]uint64{ThresholdHoldSecond: 1} }
 	second := func(at time.Time) Signal {
 		return Signal{Kind: SignalConnection, From: cases.SourceOS, Rule: egress.Rule, Site: "fixture-site", Unit: "fixture.service", At: at}
 	}
 	ctx := context.Background()
+	const end, stop = "kill -KILL 120 121", "systemctl stop fixture.service"
 
-	// The shell alone: a case, nothing stopped.
-	c := newContain(t, "linux", arm(RuleShell, cases.HoldService, wait))
+	// The shell alone: the process is ended, the shell is a case, the unit
+	// keeps running.
+	c := newContain(t, "linux", arm(RuleShell, cases.HoldService, stepped))
 	c.a.Signal(ctx, child(120, t0), t0)
-	if got := c.host.argvs(); len(got) != 0 {
+	if got := c.host.argvs(); len(got) != 1 || got[0] != end {
 		t.Fatalf("a shell alone ran %v", got)
+	}
+	ended := c.byAction(cases.KillChild)
+	if len(ended) != 1 || ended[0].State != cases.Contained || !c.a.extras[ended[0].ID].Contain.Ended ||
+		!reflect.DeepEqual(c.a.extras[ended[0].ID].Contain.Killed, []int{120, 121}) {
+		t.Fatalf("the ended process: %+v", ended)
 	}
 	if open := c.byState(cases.Open); len(open) != 1 || open[0].Rule != RuleShell {
 		t.Fatalf("the shell is not an open case: %+v", open)
@@ -1471,7 +1491,7 @@ func TestHoldServiceWaitsForASecondSignal(t *testing.T) {
 	// The second signal inside the window holds the unit.
 	at := t0.Add(cases.AttributionWindow / 2)
 	c.a.Signal(ctx, second(at), at)
-	if got := c.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
+	if got := c.host.argvs(); len(got) != 2 || got[1] != stop {
 		t.Fatalf("shell then second signal ran %v", got)
 	}
 	if held := c.byState(cases.Held); len(held) != 1 || held[0].Rule != RuleShell {
@@ -1479,26 +1499,64 @@ func TestHoldServiceWaitsForASecondSignal(t *testing.T) {
 	}
 
 	// The second signal first, then the shell: held at the shell.
-	d := newContain(t, "linux", arm(RuleShell, cases.HoldService, wait))
+	d := newContain(t, "linux", arm(RuleShell, cases.HoldService, stepped))
 	d.a.Signal(ctx, second(t0), t0)
-	d.a.Signal(ctx, child(121, at), at)
-	if got := d.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
+	if got := d.host.argvs(); len(got) != 0 {
+		t.Fatalf("a refused connection alone ran %v", got)
+	}
+	d.a.Signal(ctx, child(120, at), at)
+	if got := d.host.argvs(); len(got) != 1 || got[0] != stop {
 		t.Fatalf("second signal then shell ran %v", got)
 	}
 
 	// A second signal after the window holds nothing.
-	e := newContain(t, "linux", arm(RuleShell, cases.HoldService, wait))
-	e.a.Signal(ctx, child(122, t0), t0)
+	e := newContain(t, "linux", arm(RuleShell, cases.HoldService, stepped))
+	e.a.Signal(ctx, child(120, t0), t0)
 	late := t0.Add(cases.AttributionWindow + time.Second)
 	e.a.Signal(ctx, second(late), late)
-	if got := e.host.argvs(); len(got) != 0 {
+	if got := e.host.argvs(); len(got) != 1 || got[0] != end {
 		t.Fatalf("a late second signal ran %v", got)
 	}
 
-	// Without the threshold the shell alone holds, as before.
-	f := newContain(t, "linux", arm(RuleShell, cases.HoldService))
-	f.a.Signal(ctx, child(123, t0), t0)
-	if got := f.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
-		t.Fatalf("without the threshold the shell ran %v", got)
+	// A second shell is ended too, on the same case.
+	e.host.outputs[askPS] = fixturePS
+	later := late.Add(cases.AttributionWindow + time.Second)
+	e.a.Signal(ctx, child(120, later), later)
+	if list := e.byAction(cases.KillChild); len(list) != 1 || e.a.extras[list[0].ID].Count != 2 || len(e.byAction(cases.HoldService)) != 0 {
+		t.Fatalf("a second shell: %+v, ran %v", list, e.host.argvs())
+	}
+
+	// A process that cannot be ended: the unit is stopped.
+	f := newContain(t, "linux", arm(RuleShell, cases.HoldService, stepped))
+	f.immortal = true
+	f.a.Signal(ctx, child(120, t0), t0)
+	if got := f.host.argvs(); len(got) != 2 || got[0] != end || got[1] != stop {
+		t.Fatalf("a process that stays ran %v", got)
+	}
+	if len(f.byState(cases.Held)) != 1 {
+		t.Fatalf("a process that stays: %+v", f.a.Book().List())
+	}
+
+	// A process that is gone when the feed is read is nothing to end.
+	g := newContain(t, "linux", arm(RuleShell, cases.HoldService, stepped))
+	g.a.Signal(ctx, child(777, t0), t0)
+	if got := g.host.argvs(); len(got) != 0 || len(g.byAction(cases.KillChild)) != 0 || len(g.byState(cases.Open)) != 1 {
+		t.Fatalf("a process that is gone: ran %v, cases %+v", got, g.a.Book().List())
+	}
+
+	// A connection that nothing refused stops the unit by itself.
+	h := newContain(t, "linux", arm(egress.Rule, cases.HoldService, stepped))
+	through := second(t0)
+	through.NotRefused = true
+	h.a.Signal(ctx, through, t0)
+	if got := h.host.argvs(); len(got) != 1 || got[0] != stop {
+		t.Fatalf("a connection that went through ran %v", got)
+	}
+
+	// With the threshold at 0 the shell alone stops the unit.
+	i := newContain(t, "linux", arm(RuleShell, cases.HoldService))
+	i.a.Signal(ctx, child(120, t0), t0)
+	if got := i.host.argvs(); len(got) != 1 || got[0] != stop {
+		t.Fatalf("with the threshold at 0 the shell ran %v", got)
 	}
 }

@@ -124,19 +124,8 @@ func (s ShellShape) Match(program string, argv []string, fold bool) bool {
 	if !same(program, s.Program, fold) {
 		return false
 	}
-	var words []string
-	if len(argv) == 1 {
-		words = strings.Fields(afterProgram(argv[0]))
-	} else {
-		for _, a := range argv[min(1, len(argv)):] {
-			if a == "" {
-				// An empty argument is an argument all the same.
-				return false
-			}
-			words = append(words, strings.Fields(a)...)
-		}
-	}
-	if len(words) != len(s.Words) {
+	words, ok := commandWords(argv)
+	if !ok || len(words) != len(s.Words) {
 		return false
 	}
 	for i, want := range s.Words {
@@ -180,4 +169,54 @@ func same(a, b string, fold bool) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
+}
+
+// commandWords splits a command line into the words Match compares. ok is
+// false for a line with an empty argument: that is an argument all the
+// same, and no entry names it.
+func commandWords(argv []string) (words []string, ok bool) {
+	if len(argv) == 1 {
+		return strings.Fields(afterProgram(argv[0])), true
+	}
+	for _, a := range argv[min(1, len(argv)):] {
+		if a == "" {
+			return nil, false
+		}
+		words = append(words, strings.Fields(a)...)
+	}
+	return words, true
+}
+
+// Extended reports a start that is the entry's command with something
+// added: the program and every word before the first value are the
+// entry's, and what stands in the value's place is not one strict value
+// followed by the rest of the entry. A request put text of its own into the
+// command the page runs. A line with nothing in the value's place is the
+// page run with no value, and is not that; nor is one value in quotes.
+func (s ShellShape) Extended(program string, argv []string, fold bool) bool {
+	if !same(program, s.Program, fold) || s.Match(program, argv, fold) {
+		return false
+	}
+	at := -1
+	for i, w := range s.Words {
+		if w == ShellValue {
+			at = i
+			break
+		}
+	}
+	words, _ := commandWords(argv)
+	if at < 0 || len(words) <= at {
+		return false
+	}
+	for i := 0; i < at; i++ {
+		if !same(words[i], s.Words[i], fold) {
+			return false
+		}
+	}
+	// A page that quotes its one value added nothing to the command. The
+	// line still matches no entry, and is judged as any other start.
+	if w := words[at]; len(words) == len(s.Words) && len(w) > 2 && w[0] == '"' && w[len(w)-1] == '"' && shellValue(w[1:len(w)-1]) {
+		return false
+	}
+	return true
 }

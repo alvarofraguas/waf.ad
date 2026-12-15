@@ -153,7 +153,10 @@ const (
 // IIS worker, with this site's pool on the command line, and a shell from
 // it. Neither is this site's: no case, and the armed hold does not run.
 func TestCommandLineDoesNotMoveTheUnit(t *testing.T) {
-	c, log := newSysmon(t, "DefaultAppPool.service", "pool", `C:\inetpub\wwwroot`, func(s *pack.SitePart) { s.Arming[RuleShell] = cases.HoldService })
+	c, log := newSysmon(t, "DefaultAppPool.service", "pool", `C:\inetpub\wwwroot`, func(s *pack.SitePart) {
+		s.Arming[RuleShell] = cases.HoldService
+		s.Thresholds = map[string]uint64{ThresholdHoldSecond: 0}
+	})
 	billing := `IIS APPPOOL\Billing`
 	log.add(
 		winProc(1001, "{c}", "{w}", 500, 400, `C:\inetpub\billing\upload\w3wp.exe`, `w3wp.exe -ap "DefaultAppPool"`, winWorker, otherWorker, billing),
@@ -281,6 +284,44 @@ func TestFailedCheckNeedsHelp(t *testing.T) {
 	for _, x := range casesByRule(c.a)[RuleCheckFailed] {
 		if x.State != cases.Resolved {
 			t.Fatalf("the check runs again: %+v", x)
+		}
+	}
+}
+
+// In steps on Windows: a shell of the site's pool is ended with what it
+// started and the pool keeps running. The process id is ended only while
+// it still runs the program the feed named; a process that stays stops the
+// pool.
+func TestWindowsShellIsEndedInSteps(t *testing.T) {
+	const list = `C:\Windows\System32\tasklist.exe /FI PID eq 601 /FO CSV /NH`
+	const end = `C:\Windows\System32\taskkill.exe /PID 601 /T /F`
+	for name, tc := range map[string]struct {
+		row        string
+		stays      bool
+		ran, cases int
+		held       bool
+	}{
+		"running":         {row: `"powershell.exe","601","Services","0","61,204 K"`, ran: 1, cases: 2},
+		"gone":            {row: "INFO: No tasks are running which match the specified criteria.", ran: 0, cases: 1},
+		"another program": {row: `"notepad.exe","601","Console","1","9,100 K"`, ran: 0, cases: 1},
+		"stays":           {row: `"powershell.exe","601","Services","0","61,204 K"`, stays: true, ran: 2, cases: 2, held: true},
+	} {
+		c, log := newSysmon(t, "DefaultAppPool.service", "pool", `C:\inetpub\wwwroot`, func(s *pack.SitePart) { s.Arming[RuleShell] = cases.HoldService })
+		feed := c.a.env.Output
+		c.a.env.Output = func(ctx context.Context, argv []string) (string, error) {
+			if strings.Join(argv, " ") != list {
+				return feed(ctx, argv)
+			}
+			if !tc.stays && len(c.host.ran) > 0 {
+				return "", nil
+			}
+			return tc.row + "\r\n", nil
+		}
+		log.add(winProc(1003, "{q}", "{v}", 601, 600, winShell, "powershell -nop", winWorker, `w3wp.exe -ap "DefaultAppPool"`, `IIS APPPOOL\DefaultAppPool`))
+		c.a.pollFeed(context.Background(), t0.Add(2*time.Second))
+		got := c.host.argvs()
+		if len(got) != tc.ran || (tc.ran > 0 && got[0] != end) || len(c.a.Book().List()) != tc.cases || (len(c.byState(cases.Held)) == 1) != tc.held {
+			t.Errorf("%s: ran %v, cases %+v", name, got, c.a.Book().List())
 		}
 	}
 }

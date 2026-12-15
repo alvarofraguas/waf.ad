@@ -232,6 +232,7 @@ func TestSysmonCaptureIIS(t *testing.T) {
 func TestSysmonCaptureIISHold(t *testing.T) {
 	c, log := newSysmon(t, "DefaultAppPool.service", "pool", `C:\inetpub\wwwroot`, func(s *pack.SitePart) {
 		s.Arming[RuleShell] = cases.HoldService
+		s.Thresholds = map[string]uint64{ThresholdHoldSecond: 0}
 	})
 	log.add(splitCapture(t, "sysmon-iis.xml")...)
 	c.a.pollFeed(context.Background(), t0.Add(2*time.Second))
@@ -354,7 +355,10 @@ func TestAuditCapturePHPFPM(t *testing.T) {
 
 	// Armed, the first shell stops the unit; the second finds it held. One
 	// case, and it is the held one.
-	d, _ := newLiveAudit(t, func(s *pack.SitePart) { s.Arming[RuleShell] = cases.HoldService })
+	d, _ := newLiveAudit(t, func(s *pack.SitePart) {
+		s.Arming[RuleShell] = cases.HoldService
+		s.Thresholds = map[string]uint64{ThresholdHoldSecond: 0}
+	})
 	d.a.pollFeed(ctx, t0.Add(10*time.Second))
 	list = d.a.Book().List()
 	if len(list) != 1 || list[0].State != cases.Held || list[0].Unit != "php8.2-fpm.service" {
@@ -1034,17 +1038,20 @@ func TestExpectedShellWindows(t *testing.T) {
 			s.Allowlists[KeyShells+"DefaultAppPool.service"] = []string{entry}
 		}
 	}
+	const quiet, alert, held = "nothing", "an open case", "the unit held"
 	for _, c := range []struct {
-		name, entry, cmd string
-		held             bool
+		name, entry, cmd, want string
 	}{
-		{"the named line", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host-1.example.test`, false},
-		{"case of the system", "CMD.EXE /C ping -n 1 {value}", `"cmd.exe" /c PING -n 1 192.0.2.7`, false},
-		{"no value", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 `, true},
-		{"a second command", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host&amp;ver`, true},
-		{"a second command, spaced", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host &amp; ver`, true},
-		{"an option as the value", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 -t`, true},
-		{"another command", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c whoami`, true},
+		{"the named line", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host-1.example.test`, quiet},
+		{"case of the system", "CMD.EXE /C ping -n 1 {value}", `"cmd.exe" /c PING -n 1 192.0.2.7`, quiet},
+		// The page run with no value, and a command the pack does not name:
+		// a case, and the unit keeps running.
+		{"no value", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 `, alert},
+		{"another command", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c whoami`, alert},
+		// The named command with a request's text added: the unit is held.
+		{"a second command", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host&amp;ver`, held},
+		{"a second command, spaced", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 host &amp; ver`, held},
+		{"an option as the value", "cmd.exe /c ping -n 1 {value}", `"cmd.exe" /c ping -n 1 -t`, held},
 	} {
 		f, log := newSysmon(t, "DefaultAppPool.service", "pool", `C:\inetpub\wwwroot`, with(c.entry))
 		ev := shell
@@ -1053,10 +1060,17 @@ func TestExpectedShellWindows(t *testing.T) {
 		}
 		log.add(ev)
 		f.a.pollFeed(ctx, t0.Add(2*time.Second))
-		held := len(f.byState(cases.Held)) == 1 && len(f.host.ran) == 1
-		quiet := len(f.a.Book().List()) == 0 && len(f.host.ran) == 0
-		if c.held && !held || !c.held && !quiet {
-			t.Errorf("%s: ran %v, cases %+v", c.name, f.host.argvs(), f.a.Book().List())
+		got := "something else"
+		switch list := f.a.Book().List(); {
+		case len(list) == 0 && len(f.host.ran) == 0:
+			got = quiet
+		case len(list) == 1 && list[0].State == cases.Open && len(f.host.ran) == 0:
+			got = alert
+		case len(f.byState(cases.Held)) == 1 && len(f.host.ran) == 1:
+			got = held
+		}
+		if got != c.want {
+			t.Errorf("%s: %s, want %s: ran %v, cases %+v", c.name, got, c.want, f.host.argvs(), f.a.Book().List())
 		}
 	}
 }
@@ -1075,9 +1089,10 @@ func TestExpectedShellLinux(t *testing.T) {
 	if len(c.a.Book().List()) != 0 || len(c.host.ran) != 0 {
 		t.Fatalf("the named line: ran %v, cases %+v", c.host.argvs(), c.a.Book().List())
 	}
+	// A line the pack does not name is a case, and the unit keeps running.
 	c, _ = newLiveAudit(t, armed("dash -c ping -c 1 {value}", "dash -c id -u"))
 	c.a.pollFeed(ctx, t0.Add(10*time.Second))
-	if len(c.byState(cases.Held)) != 1 || len(c.host.ran) != 1 {
+	if len(c.byState(cases.Open)) != 1 || len(c.byState(cases.Held)) != 0 {
 		t.Fatalf("another line: ran %v, cases %+v", c.host.argvs(), c.a.Book().List())
 	}
 }
