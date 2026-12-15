@@ -93,3 +93,32 @@ func TestShellShapeMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestShellShapeExtended(t *testing.T) {
+	win, _ := ParseShellShape("cmd.exe /c ping -n 1 {value}")
+	fixed, _ := ParseShellShape("cmd.exe /c ver")
+	for line, want := range map[string]bool{
+		`"cmd.exe" /c ping -n 1 host`:       false, // the entry itself
+		`"cmd.exe" /c ping -n 1 `:           false, // run with no value
+		`"cmd.exe" /c ping -n 1 host&ver`:   true,
+		`"cmd.exe" /c ping -n 1 host & ver`: true,
+		`"cmd.exe" /c ping -n 1 host extra`: true,
+		`"cmd.exe" /c ping -n 1 -t`:         true,
+		`"cmd.exe" /c ping -n 1 "host"`:     false, // one value, quoted by the page
+		`"cmd.exe" /c ping -n 1 "host&ver"`: true,
+		`"cmd.exe" /c ping -n 1 "-t"`:       true,
+		`"cmd.exe" /c whoami`:               false, // another command altogether
+		`"cmd.exe" /c ping -n 2 host`:       false,
+	} {
+		if got := win.Extended("cmd.exe", []string{line}, true); got != want {
+			t.Errorf("%s: %v, want %v", line, got, want)
+		}
+	}
+	if win.Extended("powershell.exe", []string{`"cmd.exe" /c ping -n 1 host&ver`}, true) {
+		t.Error("another program")
+	}
+	// An entry with no value has no place for a request's text.
+	if fixed.Extended("cmd.exe", []string{`"cmd.exe" /c ver & dir`}, true) {
+		t.Error("an entry with no value")
+	}
+}
