@@ -373,6 +373,12 @@ func (a *Agent) recheckIntegrity(ctx context.Context, now time.Time) {
 // before the pass loads the egress table again, so a table someone changed
 // since the last load is seen.
 func (a *Agent) checkIntegrity(ctx context.Context, now time.Time) {
+	// A stopping agent cannot ask the host anything: every command it
+	// would run is cancelled, and a listing that fails for that reason
+	// says nothing about the table. The next start checks.
+	if ctx.Err() != nil {
+		return
+	}
 	found := selfItems(ctx, a.env, a.cfg, a.dir)
 	rec, ok, err := loadIntegrity(a.dir)
 	defer func() { a.recordSeen = a.recordStamp() }()

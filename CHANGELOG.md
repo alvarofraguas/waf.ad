@@ -29,6 +29,9 @@
 
 - **`source.concentration` repeats.** A source that stays most of the traffic
   is reported again every hour, no longer once.
+- **Agent upgrade: no integrity report while the agent stops.** An agent
+  that is stopping no longer checks its own state, so an upgrade does not
+  open a short `agent_integrity` case for the egress table.
 
 ## 1.0.0-beta.6 (2026-12-14)
 
