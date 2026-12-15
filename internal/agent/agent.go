@@ -252,6 +252,9 @@ type Agent struct {
 	// suspects are, per site, the pages that were sent a command pattern
 	// (pagehold.go).
 	suspects map[string][]suspectPage
+	// expected counts the program starts the pack names for a unit
+	// ("shells:<unit>"), for the log.
+	expected map[string]*expectedCount
 	feed     feedReader
 	// audit is the Linux exec feed reader, built on its first pass.
 	audit *execfeed.Audit
