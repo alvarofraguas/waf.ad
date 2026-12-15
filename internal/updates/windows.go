@@ -126,6 +126,7 @@ type WindowsUpdate struct {
 	// none.
 	Severity string
 	// Products are the products the update is for, as Windows names them.
+	// Windows Server names none for its own cumulative update.
 	Products []string
 	// Reboot is true when the update says it may need a restart of the
 	// host.
@@ -267,8 +268,9 @@ func (u wuaUpdate) read() (w WindowsUpdate, kept bool, err error) {
 		// It may ask a question nobody is there to answer.
 	case u.PendingReboot:
 		// Installed; it waits for the restart of the host.
-	case len(w.KBs) == 0, len(w.Products) == 0:
-		// The agent cannot name the update or its product.
+	case len(w.KBs) == 0:
+		// The agent cannot name the update. A product is not asked for:
+		// Windows Server files its cumulative update under none.
 	case classes[classSecurity], w.Severity != "":
 		return w, true, nil
 	}

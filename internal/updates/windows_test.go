@@ -25,7 +25,8 @@ func windowsFixture(t *testing.T) string {
 // filed under the security classification, or one that carries a rating.
 // A driver, a preview, an optional update, a feature upgrade, a definition
 // update, an update that waits for the restart, one that may ask a
-// question, and one the agent cannot name are left to Windows.
+// question, and one the agent cannot name are left to Windows. An update
+// that names no product is kept.
 func TestWindowsScanKeepsSecurityUpdates(t *testing.T) {
 	scan, err := ParseWindowsScan(windowsFixture(t))
 	if err != nil {
@@ -38,10 +39,10 @@ func TestWindowsScanKeepsSecurityUpdates(t *testing.T) {
 	for _, u := range scan.Updates {
 		got = append(got, u.KBs[0])
 	}
-	if want := []string{"KB9900101", "KB9900102", "KB9900103"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"KB9900101", "KB9900102", "KB9900103", "KB9900111"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("kept %v, want %v", got, want)
 	}
-	if scan.Others != 8 || scan.Unread != 3 {
+	if scan.Others != 7 || scan.Unread != 3 {
 		t.Fatalf("others %d, unread %d", scan.Others, scan.Unread)
 	}
 	first := scan.Updates[0]
@@ -56,7 +57,7 @@ func TestWindowsScanKeepsSecurityUpdates(t *testing.T) {
 	// and asks about the KB article.
 	set := scan.Packages()
 	want := Package{Name: "a1b2c3d4-0001-4000-8000-00000000a001", Source: "KB9900101", Label: "KB9900101", Installed: "10.0.20348.2801", Candidate: "201"}
-	if len(set) != 3 || !reflect.DeepEqual(set[0], want) {
+	if len(set) != 4 || !reflect.DeepEqual(set[0], want) {
 		t.Fatalf("packages: %+v", set)
 	}
 	for _, p := range set {
@@ -64,7 +65,7 @@ func TestWindowsScanKeepsSecurityUpdates(t *testing.T) {
 			t.Fatalf("a package that does not pass its own check: %+v", p)
 		}
 	}
-	if got := Names(set, 96); got != "KB9900101, KB9900102, KB9900103" {
+	if got := Names(set, 96); got != "KB9900101, KB9900102, KB9900103, KB9900111" {
 		t.Fatalf("names: %q", got)
 	}
 }
@@ -187,6 +188,32 @@ func TestWindowsState(t *testing.T) {
 	} {
 		if st, err := ParseWindowsState(bad); err == nil {
 			t.Errorf("%s: taken as %+v", name, st)
+		}
+	}
+}
+
+// testdata/windows-update-scan-server.json is what the scan script printed
+// on Windows Server 2025: the monthly cumulative update and the .NET
+// Framework update are filed under "Security Updates" with no rating and no
+// product, and the antivirus definitions are not a security update.
+func TestWindowsScanOfAServer(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "windows-update-scan-server.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan, err := ParseWindowsScan(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ValidBuild(scan.Build) || scan.Reboot || len(scan.Updates) != 2 || scan.Others != 1 || scan.Unread != 0 {
+		t.Fatalf("scan: %+v", scan)
+	}
+	if got := Names(scan.Packages(), 96); got != "KB5137282, KB5143580" {
+		t.Fatalf("names: %q", got)
+	}
+	for _, u := range scan.Updates {
+		if !u.Reboot || u.Severity != "" {
+			t.Fatalf("update: %+v", u)
 		}
 	}
 }
