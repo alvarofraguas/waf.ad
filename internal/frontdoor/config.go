@@ -259,17 +259,22 @@ type Config struct {
 	LongRateRequests uint64
 	LongRateSeconds  int64
 	HeaderTimeout    time.Duration
-	ObservePeriod    time.Duration
-	KnownSourceFor   time.Duration
-	LoginFailures    int
-	LoginWindow      time.Duration
-	RejectAuthFor    time.Duration
-	AccountSources   int
-	AccountFailures  int
-	AccountWindow    time.Duration
-	SpraySources     int
-	SprayAccounts    int
-	SprayWindow      time.Duration
+	// HopIdle is how long a connection from a trusted hop may stay open
+	// with no request on it (hop-idle-seconds). A load balancer keeps its
+	// connections for its own idle time and sends the next request on one
+	// of them: the front door must not be the first to close it.
+	HopIdle         time.Duration
+	ObservePeriod   time.Duration
+	KnownSourceFor  time.Duration
+	LoginFailures   int
+	LoginWindow     time.Duration
+	RejectAuthFor   time.Duration
+	AccountSources  int
+	AccountFailures int
+	AccountWindow   time.Duration
+	SpraySources    int
+	SprayAccounts   int
+	SprayWindow     time.Duration
 
 	SessionSlots        int
 	SessionSourceWindow time.Duration
@@ -385,6 +390,7 @@ var thresholdDefaults = map[string]uint64{
 	"source-long-rate-requests":     20000,
 	"source-long-rate-seconds":      600,
 	"header-timeout-seconds":        10,
+	"hop-idle-seconds":              120,
 	"observe-seconds":               7 * 24 * 3600,
 	"known-source-seconds":          30 * 24 * 3600,
 	"login-failures":                10,
@@ -435,6 +441,7 @@ var thresholdBounds = map[string][2]uint64{
 	"source-long-rate-requests":    {0, 1 << 40},
 	"source-long-rate-seconds":     {1, 24 * 3600},
 	"header-timeout-seconds":       {1, 3600},
+	"hop-idle-seconds":             {1, 4000},
 	"login-failures":               {1, 1024},
 	"session-slots":                {1, 1 << 20},
 	"path-max-bytes":               {0, 16 << 10},
@@ -549,6 +556,7 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		LongRateRequests:     th("source-long-rate-requests"),
 		LongRateSeconds:      int64(th("source-long-rate-seconds")),
 		HeaderTimeout:        seconds(th("header-timeout-seconds")),
+		HopIdle:              seconds(th("hop-idle-seconds")),
 		ObservePeriod:        seconds(th("observe-seconds")),
 		KnownSourceFor:       seconds(th("known-source-seconds")),
 		LoginFailures:        int(th("login-failures")),

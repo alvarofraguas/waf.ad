@@ -76,6 +76,13 @@ type RewriteOptions struct {
 	// ForwardFor, when set, replaces every forwarding header the client
 	// sent with one X-Forwarded-For carrying this address (section 6.3).
 	ForwardFor string
+	// HopScheme is set when the request came from a trusted hop. With
+	// ForwardFor, the hop's own X-Forwarded-Proto and X-Forwarded-Port are
+	// then kept: a balancer that ends TLS sets them, replacing what the
+	// client sent, and the site reads the scheme of the visitor from them.
+	// Each is kept only when it is there once and holds a scheme or a
+	// port; every other forwarding header is removed as before.
+	HopScheme bool
 	// Identity asks the web server for an unencoded response, so the
 	// front door can read a login page's failure marker.
 	Identity bool
@@ -112,7 +119,9 @@ func AppendRequestHead(dst []byte, req *Request, opt RewriteOptions) []byte {
 			continue
 		}
 		if opt.ForwardFor != "" && forwardingHeaders[key] {
-			continue
+			if !opt.HopScheme || !hopSchemeHeader(req, key, h.Value) {
+				continue
+			}
 		}
 		if opt.Identity && lower == "accept-encoding" {
 			continue
@@ -191,4 +200,39 @@ func Rewrite(w io.Writer, req *Request, body io.Reader) error {
 	}
 	_, err := w.Write(buf.Bytes())
 	return err
+}
+
+// hopSchemeHeader reports a forwarding header of a trusted hop that is kept:
+// X-Forwarded-Proto with a scheme or X-Forwarded-Port with a port, sent
+// once.
+func hopSchemeHeader(req *Request, key, value string) bool {
+	if key != "x-forwarded-proto" && key != "x-forwarded-port" {
+		return false
+	}
+	n := 0
+	for _, h := range req.Headers {
+		if headerKey(h.Name) == key {
+			n++
+		}
+	}
+	if n != 1 {
+		return false
+	}
+	value = strings.TrimSpace(value)
+	if key == "x-forwarded-proto" {
+		switch strings.ToLower(value) {
+		case "http", "https", "ws", "wss":
+			return true
+		}
+		return false
+	}
+	if value == "" || len(value) > 5 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
 }

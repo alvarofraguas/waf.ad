@@ -133,6 +133,7 @@ type options struct {
 	cert, certKey                                      string
 	certStore, certThumbprint                          string
 	backendTLS, forwardHeader                          bool
+	proxyProtocol                                      bool
 	transparent, waitForPort                           bool
 	h2, h2c                                            bool
 	health                                             string
@@ -225,6 +226,7 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.BoolVar(&o.transparent, "transparent", false, "Linux: accept redirected connections on the loopback -listen address and connect to the web server with the client's address as the source")
 	fs.StringVar(&o.health, "health", "", "unix socket path (Linux) or loopback address of the listener that answers the supervisor's health request while the front door is up")
 	fs.BoolVar(&o.h2, "h2", true, "offer HTTP/2 in the TLS handshake; requests are forwarded to the web server as HTTP/1.1 either way")
+	fs.BoolVar(&o.proxyProtocol, "proxy-protocol", false, "every connection starts with a PROXY protocol header (version 1 or 2) from a trusted hop of the pack, which names the client; for a site behind a load balancer that passes TCP through")
 	fs.BoolVar(&o.h2c, "h2c", false, "accept HTTP/2 with prior knowledge on a listener that is not TLS, for a site behind a proxy that speaks it")
 	fs.BoolVar(&o.waitForPort, "wait-for-port", false, "keep trying -listen until it is free, instead of exiting; for a public port the site holds until the binding move")
 	if err := fs.Parse(args); err != nil {
@@ -725,6 +727,7 @@ func run(args []string, stderr io.Writer) error {
 		}
 		return false
 	})
+	srv.SetRefused(refused.Refused)
 	entryDone, entryTried := make(chan struct{}), make(chan struct{})
 	defer close(entryDone)
 	go keepOperatorEntry(func() (operatorListener, error) { return listenOperator(o.stateDir) }, func(ol operatorListener) {
@@ -767,6 +770,21 @@ func run(args []string, stderr io.Writer) error {
 	healthReady.Store(true)
 	// A refused source is closed before the handshake.
 	l = refusingListener{Listener: l, list: refused}
+	if o.proxyProtocol {
+		// The header names the client; it is read before the handshake.
+		var told atomic.Int64
+		l = &frontdoor.ProxyListener{Listener: l, Refused: refused.Refused,
+			Hops:    func() []netip.Prefix { return inForce.Load().TrustedHops },
+			Timeout: 10 * time.Second,
+			Dropped: func(peer netip.Addr, err error) {
+				// At most one line a minute: a balancer that is not a
+				// trusted hop of the pack fails every connection.
+				now := time.Now().Unix()
+				if last := told.Load(); now-last >= 60 && told.CompareAndSwap(last, now) {
+					fmt.Fprintf(stderr, "frontdoor: connection from %s closed: %v\n", peer, err)
+				}
+			}}
+	}
 	if cert != nil {
 		l = tls.NewListener(l, siteTLS(cert, o.h2, inForce.Load))
 	}

@@ -20,6 +20,17 @@
   or on the operator's release. The unit is stopped as before when no such
   page is known, when the front door does not take the rule, or when
   another shell follows.
+- **Behind a load balancer or a content network** (`docs/load-balancers.md`).
+  - `-proxy-protocol`: the front door reads a PROXY protocol header,
+    version 1 or 2, from a trusted hop and takes the client's address from
+    it. For a balancer that passes TCP through.
+  - A request from a trusted hop keeps the hop's `X-Forwarded-Proto` and
+    `X-Forwarded-Port` where the front door sets the forwarding header, so
+    a site behind a balancer that ends TLS still knows the visitor's scheme.
+  - Threshold `hop-idle-seconds` (default 120): how long a connection from
+    a trusted hop may stay open between requests.
+  - A source refused for `block_ip` is answered 403 when it comes through
+    a trusted hop.
 
 ## 1.0.0-beta.7 (2026-12-15)
 
