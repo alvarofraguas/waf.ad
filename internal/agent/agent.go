@@ -104,6 +104,10 @@ type Env struct {
 	// Watchdog is called after each pass of the agent loop. On Linux it
 	// sends WATCHDOG=1 to the sd_notify socket. Nil means no watchdog.
 	Watchdog func()
+
+	// boot is what Windows answered for the boot the agent runs in
+	// (winBootID). It is read from the agent's own goroutine only.
+	boot string
 }
 
 func (e *Env) root() string {

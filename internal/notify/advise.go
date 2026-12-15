@@ -31,6 +31,8 @@ import (
 //     package name.
 //   - A host whose package manager gives the CVE ids itself (dnf, from the
 //     repository's signed metadata): nothing is looked up.
+//   - Windows: the monthly documents of the Microsoft Security Response
+//     Center (msrc.go). They are plain file downloads named by their month.
 //   - Exploited: the Known Exploited Vulnerabilities catalogue of CISA, a
 //     plain file download.
 //
@@ -86,6 +88,9 @@ type advice struct {
 	debianAt time.Time
 
 	notices map[string]keptFixes
+
+	// msrc holds the documents read for Windows hosts (msrc.go).
+	msrc msrcAdvice
 }
 
 func newAdvice() advice {
@@ -216,9 +221,14 @@ func (n *Notifier) advised(ctx context.Context, m wire.Advise) []byte {
 
 	var debian *updates.Advisories
 	debianTried, calls, missed := false, 0, 0
+	if m.Distro == updates.Windows {
+		n.adviseWindows(ctx, m, kev, reply.Packages)
+	}
 	for i, p := range m.Packages {
 		out := &reply.Packages[i]
 		switch {
+		case m.Distro == updates.Windows:
+			// Answered above, from the documents of the vendor.
 		case len(p.CVEs) > 0:
 			out.Looked, out.CVEs = true, updates.AddCVEs(nil, p.CVEs...)
 		case !updates.ValidName(updates.Apt, p.Name) || !updates.ValidVersion(updates.Apt, p.Installed) || !updates.ValidVersion(updates.Apt, p.Candidate):

@@ -47,6 +47,9 @@ type Package struct {
 	Candidate string `json:"candidate"`
 	// CVEs are the ids the package manager itself gave (dnf).
 	CVEs []string `json:"cves,omitempty"`
+	// Label is what a case shows for the update when that is not its name:
+	// the KB article of a Windows update, whose name is an id.
+	Label string `json:"label,omitempty"`
 }
 
 var (
@@ -69,6 +72,8 @@ func ValidName(manager, s string) bool {
 		return debNameRE.MatchString(s)
 	case Dnf:
 		return rpmNameRE.MatchString(s)
+	case WUA:
+		return ValidUpdateID(s)
 	}
 	return false
 }
@@ -81,6 +86,8 @@ func ValidVersion(manager, s string) bool {
 		return debVersionRE.MatchString(s)
 	case Dnf:
 		return rpmVersionRE.MatchString(s)
+	case WUA:
+		return ValidRevision(s)
 	}
 	return false
 }
@@ -753,14 +760,18 @@ func Names(set []Package, max int) string {
 		if i > 0 {
 			sep = ", "
 		}
-		if b.Len()+len(sep)+len(p.Name)+len(more) > max {
+		name := p.Name
+		if p.Label != "" {
+			name = p.Label
+		}
+		if b.Len()+len(sep)+len(name)+len(more) > max {
 			if i == 0 {
 				return strconv.Itoa(len(set)) + " packages"
 			}
 			b.WriteString(more)
 			break
 		}
-		b.WriteString(sep + p.Name)
+		b.WriteString(sep + name)
 	}
 	return b.String()
 }

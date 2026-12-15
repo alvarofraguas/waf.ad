@@ -150,6 +150,32 @@ version. The detail names the product, its version and the CVE ids.
    vulnerability database could not be read.
 6. To turn the question off, set the threshold `cve-lookup` to 0 in the
    pack. The notifier then makes no call to the NVD.
+On Windows the same case names the security updates Windows Update offers
+and has not installed (SPEC.md section 11.4), by their KB articles. The
+buttons, the thresholds and the restart rules are the same. What differs:
+
+- The updates come from the update source the host is configured for,
+  Microsoft Update or your own update server. The agent downloads nothing
+  and does not change that setting. Drivers, feature upgrades, previews and
+  optional updates are never in the set; install those the usual way.
+- "The exploited check did not run for N of them": the notifier found the
+  KB article of those updates in none of the last 12 monthly documents of
+  the Microsoft Security Response Center, or could not read them. Its log
+  names the month.
+- *the install failed, or a listed version is not installed after it*:
+  Windows Update refused or failed the install, or no longer offers one of
+  the updates at the revision the case named. The next scan lists what is
+  pending now. The Windows Update log of the host
+  (`Get-WindowsUpdateLog`) says why an install failed.
+- *a health probe failed*: the agent asked Windows Update to uninstall
+  exactly the updates it had installed. The reason says what Windows
+  recorded: all uninstalled, some of them, or none ("the updates stay
+  installed"). Windows cannot uninstall every update. Where an update
+  stays, decide whether to remove it by hand (Settings, Windows Update,
+  Update history, Uninstall updates) or to fix the site.
+- The restart is `shutdown.exe /r` with a delay of 30 seconds; a signed-in
+  administrator sees its notice. A host that already asks for a restart,
+  whoever installed the update, gets the same case and the same button.
 
 ## Operational scenarios
 
