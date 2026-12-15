@@ -25,6 +25,19 @@
   `cmd.exe /c ping -n 1 {value}`. `{value}` is one word of letters, digits,
   `.`, `_`, `:` and `-`. A start with exactly that shape is no case and no
   hold; any other command line of the same program is judged as before.
+- **Start-of-value patterns in every kind of body.** A value in a held
+  multipart or JSON body is now also matched as `=` and the value, so the
+  patterns that begin at the start of a value apply to a multipart part and
+  a JSON string as they do to a form.
+- **Rule `traversal.short-name`.** A Windows short file name
+  (`REPORT~1.DOC`) in a path, a query or a body value is refused.
+- **Rule `xxe.external-entity`.** An XML entity declared with `SYSTEM` or
+  `PUBLIC` is refused whatever its identifier is: a URL, a path or a bare
+  name.
+- **53 more patterns** (1158 in all): Windows folders named from the root
+  of the drive without a drive letter, in both slash forms; system folders
+  anywhere in a value; and key and certificate store files at the end of a
+  value (`.key`, `.pem`, `.pfx`, `.p12`, `.jks`, `.kdbx`, `.ppk`).
 - **Behind a load balancer or a content network** (`docs/load-balancers.md`).
   - `-proxy-protocol`: the front door reads a PROXY protocol header,
     version 1 or 2, from a trusted hop and takes the client's address from

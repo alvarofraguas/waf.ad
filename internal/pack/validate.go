@@ -96,7 +96,7 @@ var frontDoorRules = map[string]bool{
 
 // builtinPatternRules are front-door rules judged as a signed pattern match:
 // their source is pack_pattern, like the ids of the rule part's patterns.
-var builtinPatternRules = map[string]bool{"token.no-alg": true}
+var builtinPatternRules = map[string]bool{"token.no-alg": true, "traversal.short-name": true, "xxe.external-entity": true}
 
 // osRules are the rule ids of what the agent reads from the operating system
 // (internal/agent, internal/checks, internal/dbaudit, internal/egress and the

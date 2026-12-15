@@ -1293,6 +1293,19 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 	}
 
+	// The shape of a value (valueshape.go): the path and the query, decoded
+	// once and twice.
+	shapes := valueShapes(nil, decodeTwice([]byte(req.Path), false))
+	shapes = valueShapes(shapes, decodeTwice([]byte(req.RawQuery), true))
+	for _, f := range queryFields {
+		shapes = valueShapes(shapes, f.Value)
+	}
+	for _, rule := range shapes {
+		if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "head") {
+			refused = true
+		}
+	}
+
 	// A token whose header names no signature algorithm.
 	noAlg := false
 	for _, v := range req.Values("Authorization") {
@@ -1696,16 +1709,34 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			// UTF-32 body is read decoded.
 			ct := req.Get("Content-Type")
 			var fields []Field
+			var bodyShapes []string
 			if charset == charsetWide {
 				for _, text := range decodeWide(held, charsetLabel) {
 					scan.View(text)
 					more := bodyFields(text, ct)
 					scan.Ends(text, more)
 					fields = append(fields, more...)
+					bodyShapes = valueShapes(bodyShapes, text)
 				}
 			} else {
 				fields = bodyFields(held, ct)
 				scan.Ends(held, fields)
+				bodyShapes = valueShapes(bodyShapes, held)
+			}
+			// A value a multipart or JSON body carries is matched as the
+			// value of a form is: with the "=" a pattern for the start of
+			// a value begins with.
+			named := mediaType(ct) != "application/x-www-form-urlencoded"
+			for _, f := range fields {
+				if named {
+					scan.Value(f.Value)
+				}
+				bodyShapes = valueShapes(bodyShapes, f.Value)
+			}
+			for _, rule := range bodyShapes {
+				if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "body") {
+					refused = true
+				}
 			}
 			for _, f := range fields {
 				if cfg.Base64Fields.has(f.Name) {
