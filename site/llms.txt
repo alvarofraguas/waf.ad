@@ -34,7 +34,7 @@ A code fix draft is asked for only when a rejected request names a fixable mista
 
 ## Supported OS & Web Servers
 
-- **Web servers (lab-tested with nginx, Apache httpd, and IIS)**: nginx, Apache httpd, IIS / HTTP.sys, Caddy, Apache Tomcat, and any other Linux HTTP/1.1 or HTTP/2 listener on the mapped web port (including LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, or standalone language runtimes).
+- **Web servers it works on**: nginx, Apache httpd, IIS / HTTP.sys, Caddy, Apache Tomcat, and any other Linux HTTP/1.1 or HTTP/2 listener on the mapped web port (including LiteSpeed, OpenLiteSpeed, lighttpd, HAProxy, Envoy, Traefik, Jetty, WildFly, Kestrel, uWSGI, Gunicorn, Uvicorn, Puma, or standalone language runtimes).
 - **Load balancers and CDNs**: works behind AWS Application Load Balancer, AWS Network Load Balancer, Cloudflare, and any proxy that appends `X-Forwarded-For` or sends PROXY protocol v1/v2. The balancer's addresses are named in the pack's `trusted_hops`; the front door then counts, limits and refuses by the real client address (`docs/load-balancers.md`).
 - **Linux (CI-tested)**: Debian 12 (Bookworm), Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, RHEL / AlmaLinux / Rocky Linux 9 (`linux-amd64`, `linux-arm64`).
 - **Windows**: Windows Server 2019, 2022 and 2025 (build 17763+, `windows-amd64`; HTTPS sites require an English UI language for `netsh` output parsing).
