@@ -219,6 +219,18 @@ func (a *Agent) isAutoApplied(x *extra) bool {
 			return true
 		}
 	}
+	if u := x.Updates; u != nil {
+		// An install or a restart that started, or will start, without a
+		// tap. A restart that waits for its button, and a case that ended
+		// badly, wait for the operator.
+		switch u.Stage {
+		case updReboot:
+			return a.rebootPreapproved()
+		case updAttention:
+			return false
+		}
+		return u.Auto
+	}
 	return x.AutoInstalled
 }
 

@@ -285,6 +285,9 @@ type Notifier struct {
 	// draftMu makes the model calls for fixes one at a time.
 	draftMu sync.Mutex
 
+	// advice is the public security data read for the agent (advise.go).
+	advice advice
+
 	// watch is the link to the fleet watcher. Nil: none is configured.
 	watchMu sync.Mutex
 	watch   *watchLink
@@ -323,7 +326,7 @@ type heldTap struct {
 
 // New returns a notifier. With no token it only logs.
 func New(cfg Config) (*Notifier, error) {
-	n := &Notifier{cfg: cfg, http: cfg.HTTP, waits: map[string]*waiting{}}
+	n := &Notifier{cfg: cfg, http: cfg.HTTP, waits: map[string]*waiting{}, advice: newAdvice()}
 	if n.cfg.Now == nil {
 		n.cfg.Now = time.Now
 	}
@@ -1216,6 +1219,15 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 			case wire.Probe:
 				go func() {
 					if line := n.probed(ctx, m); line != nil {
+						writeLine(line)
+					}
+				}()
+				continue
+			case wire.Advise:
+				// The downloads take their time; the answer goes to the
+				// agent beside the messages, one question at a time.
+				go func() {
+					if line := n.advised(ctx, m); line != nil && ctx.Err() == nil {
 						writeLine(line)
 					}
 				}()

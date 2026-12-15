@@ -519,8 +519,8 @@ func typeOf(line []byte) string {
 }
 
 // DecodeFromAgent reads one line the agent sent: a Notice, a Digest, a
-// Backlog, a Heartbeat, a Tapped, or one of the messages of fix.go (a Fix, a
-// Draft, a Probe). Anything else is dropped.
+// Backlog, a Heartbeat, a Tapped, one of the messages of fix.go (a Fix, a
+// Draft, a Probe), or an Advise. Anything else is dropped.
 func DecodeFromAgent(line []byte) (any, error) {
 	switch typeOf(line) {
 	case TypeNotice:
@@ -562,13 +562,15 @@ func DecodeFromAgent(line []byte) (any, error) {
 		return decodeBig[Probe](line, MaxLine)
 	case TypeOpen:
 		return decodeBig[Open](line, MaxBig)
+	case TypeAdvise:
+		return decodeBig[Advise](line, MaxBig)
 	}
 	return nil, drop("not a message from the agent")
 }
 
 // DecodeFromNotifier reads one line the notifier sent: a Tap, an Ack, a
-// Hello, a Drafted or a Probed. None of them can name a command, a path or
-// a package.
+// Hello, a Drafted, a Probed or an Advised. None of them can name a
+// command, a path or a package.
 func DecodeFromNotifier(line []byte) (any, error) {
 	switch typeOf(line) {
 	case TypeTap:
@@ -595,6 +597,8 @@ func DecodeFromNotifier(line []byte) (any, error) {
 		return decodeBig[Drafted](line, MaxBig)
 	case TypeProbed:
 		return decodeBig[Probed](line, MaxLine)
+	case TypeAdvised:
+		return decodeBig[Advised](line, MaxBig)
 	}
 	return nil, drop("not a message from the notifier")
 }

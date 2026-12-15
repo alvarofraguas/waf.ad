@@ -1,0 +1,33 @@
+{
+  "notices": [
+    {
+      "id": "USN-9001-1",
+      "title": "Fixture HTTP server vulnerabilities",
+      "published": "2026-12-14T10:00:00",
+      "cves_ids": ["CVE-2026-1111", "CVE-2026-2222", "not-an-id"],
+      "release_packages": {
+        "jammy": [
+          {"name": "apache2", "version": "2.4.52-1ubuntu4.20", "is_source": true},
+          {"name": "apache2-bin", "version": "2.4.52-1ubuntu4.20", "is_source": false}
+        ],
+        "noble": [
+          {"name": "apache2", "version": "2.4.58-1ubuntu8.12", "is_source": true}
+        ]
+      }
+    },
+    {
+      "id": "USN-8950-1",
+      "title": "Fixture HTTP server vulnerability",
+      "published": "2026-10-02T10:00:00",
+      "cves_ids": ["CVE-2026-0101"],
+      "release_packages": {
+        "jammy": [
+          {"name": "apache2", "version": "2.4.52-1ubuntu4.19", "is_source": true}
+        ]
+      }
+    }
+  ],
+  "offset": 0,
+  "limit": 20,
+  "total_results": 2
+}

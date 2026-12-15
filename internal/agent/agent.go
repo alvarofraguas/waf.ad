@@ -82,9 +82,13 @@ type Env struct {
 	Executable string
 	// Sleep waits between the steps of "agent upgrade". Nil means time.Sleep.
 	Sleep func(time.Duration)
-	// Background starts a Windows install off the agent's pass. Nil means
-	// its own goroutine; tests run it in place.
+	// Background starts a Windows install, or a scan or an install of
+	// security updates, off the agent's pass. Nil means its own goroutine;
+	// tests run it in place.
 	Background func(func())
+	// Local is the host's time zone, for the hours of the restart window.
+	// Nil means time.Local.
+	Local *time.Location
 	// Scan starts a pass of the checks that read site and home files off
 	// the agent's pass. Nil means its own goroutine; tests run it in place.
 	Scan func(func())
@@ -317,6 +321,14 @@ type Agent struct {
 	installs installResults
 	// hotfix is the list of installed Windows updates as last read.
 	hotfix hotfixes
+	// upd collects the scans and installs of security updates that
+	// finished off the pass (secupdates.go). updNext is when the next scan
+	// is due, updScanning is true while one runs, and updJob is the case
+	// whose install or rollback runs.
+	upd         updateResults
+	updNext     time.Time
+	updScanning bool
+	updJob      uint64
 }
 
 // Open loads the agent's directory: the cases, the host record and the pack
@@ -879,6 +891,9 @@ func (a *Agent) pending(c cases.Case) []telegram.Kind {
 		}
 		return []telegram.Kind{telegram.Acknowledge}
 	case cases.Patching:
+		if x.Updates != nil {
+			return a.pendingUpdates(x)
+		}
 		switch {
 		case !x.Installed && x.Item != "" && (x.Running || x.Reboot):
 			return nil
@@ -924,8 +939,8 @@ func (a *Agent) Flush(now time.Time) {
 }
 
 // HandleLine takes one line the notifier sent: a tap, the acknowledgement of
-// a delivered message, the notifier's hello, or the answer to a draft or a
-// probe the agent asked for. Anything else is dropped. A tap that carries an
+// a delivered message, the notifier's hello, or the answer to a draft, a
+// probe or an advise request the agent asked for. Anything else is dropped. A tap that carries an
 // id is answered with "tapped" once it was handled, applied or not.
 func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 	m, err := wire.DecodeFromNotifier(line)
@@ -944,8 +959,11 @@ func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 	case wire.Drafted:
 		a.handleDrafted(ctx, m, now)
 		return
+	case wire.Advised:
+		a.handleAdvised(ctx, m, now)
+		return
 	case wire.Probed:
-		if a.handleInstallProbed(ctx, m, now) {
+		if a.handleUpdateProbed(ctx, m, now) || a.handleInstallProbed(ctx, m, now) {
 			return
 		}
 		a.handleProbed(ctx, m, now)
@@ -1057,6 +1075,8 @@ func (a *Agent) HandleTap(ctx context.Context, tap wire.Tap, now time.Time) erro
 		err = a.quarantineRefused(c, now)
 	case telegram.UndoInstall:
 		err = a.undoInstall(ctx, c, now)
+	case telegram.RebootHost:
+		err = a.rebootTapped(c, now)
 	default:
 		err = ErrNotPending
 	}

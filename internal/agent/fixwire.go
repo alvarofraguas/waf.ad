@@ -51,6 +51,9 @@ const (
 	RuleFix           = "codefix.fix"
 	RuleFixRefused    = "codefix.file-not-approved"
 	RuleFixRolledBack = "codefix.rolled-back"
+	// RuleFixNoDraft: a file holds code a fix answers and no fix could be
+	// drafted for it. The page stays as it is, and the operator is told.
+	RuleFixNoDraft = "codefix.no-draft"
 
 	// KeyFixSites and KeyFixTemplates are the allowlists of the pack's site
 	// part that turn code fixes on for a site and arm a template.
@@ -496,6 +499,15 @@ func (a *Agent) handleDrafted(ctx context.Context, m wire.Drafted, now time.Time
 			// The model was not asked or did not answer: the file may be
 			// tried again.
 			delete(a.st.FixSeen, rec.Key)
+			return
+		}
+		// The same content is not drafted again, so the page stays weak
+		// until someone changes it: one case says so.
+		if c, created, err := a.book.OpenOnce(cases.Spec{Key: hashKey(RuleFixNoDraft, rec.Key+"\x00"+rec.SHA256), Rule: RuleFixNoDraft,
+			Unit: rec.Site, Action: cases.AlertOnly, State: cases.NeedsHelp,
+			Reason: "A page that was sent attack patterns holds code a fix answers, and no fix could be drafted for it. The file is unchanged and is not drafted again until its content changes. Look at the file."}, now); err == nil && created {
+			x := a.extra(c.ID)
+			x.Site, x.Path, x.Detail = rec.Site, rec.Path, "rule "+rec.Rule+"; file "+filepath.Base(rec.Path)
 		}
 		return
 	}

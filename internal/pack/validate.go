@@ -77,7 +77,7 @@ func (v *validator) add(key, format string, args ...any) {
 // frontDoorRules are the rule ids of the front door's own observations
 // (internal/frontdoor/config.go). Their source is front_door.
 var frontDoorRules = map[string]bool{
-	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true,
+	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true, "cap.refused": true,
 	"cap.total-connections": true, "frontdoor.panic": true, "frontdoor.accept-retry": true,
 	"login.abuse": true, "login.account": true, "login.success-after-failures": true, "login.spray": true,
 	"login.new-source": true, "login.second-step": true, "login.empty-password": true,
@@ -96,7 +96,7 @@ var frontDoorRules = map[string]bool{
 
 // builtinPatternRules are front-door rules judged as a signed pattern match:
 // their source is pack_pattern, like the ids of the rule part's patterns.
-var builtinPatternRules = map[string]bool{"token.no-alg": true}
+var builtinPatternRules = map[string]bool{"token.no-alg": true, "traversal.short-name": true, "traversal.rooted-file": true, "xxe.external-entity": true}
 
 // osRules are the rule ids of what the agent reads from the operating system
 // (internal/agent, internal/checks, internal/dbaudit, internal/egress and the
@@ -108,7 +108,7 @@ var osRules = map[string]bool{
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
 	"db_audit_missing": true, "db_forbidden_statement": true, "db_audit_entry_unusable": true,
 	"egress.deny": true, "egress.new-destination": true,
-	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true,
+	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "version.security-updates": true,
 	"pack.expired": true, "pack.new-signing-key": true, "pack.problems": true, "pack.signatures": true,
 	// The agent's own state and the ring measurement.
 	"agent_integrity": true, "ring_too_small": true, "case_limit_reached": true,
@@ -119,7 +119,7 @@ var osRules = map[string]bool{
 	"posture.code_writable_by_web_account": true, "posture.tls_key_readable_by_web_account": true, "posture.executable_upload_dir": true, "posture.debug_mode_on": true,
 	"posture.directory_listing_on": true, "posture.version_disclosure": true, "posture.exposed_admin_console": true,
 	"posture.missing_security_header": true, "posture.service_runs_as_root": true,
-	"codefix.fix": true, "codefix.file-not-approved": true, "codefix.rolled-back": true,
+	"codefix.fix": true, "codefix.file-not-approved": true, "codefix.rolled-back": true, "codefix.no-draft": true,
 }
 
 const ruleEgressDeny = "egress.deny"
@@ -223,6 +223,9 @@ var thresholdRanges = map[string][2]uint64{
 	"source-rate-seconds":           {1, 3600},
 	"source-long-rate-requests":     {0, 1 << 40},
 	"source-long-rate-seconds":      {1, 24 * 3600},
+	"source-refused-requests":       {0, 1 << 32},
+	"source-refused-seconds":        {1, 24 * 3600},
+	"source-shut-seconds":           {1, 7 * 24 * 3600},
 	"header-timeout-seconds":        {1, 3600},
 	"hop-idle-seconds":              {1, 4000},
 	"observe-seconds":               {0, maxSeconds},
@@ -261,6 +264,13 @@ var thresholdRanges = map[string][2]uint64{
 	// armed template fix applies by itself, and the rollback window.
 	"codefix-max-lines":        {0, 400},
 	"codefix-rollback-seconds": {60, 24 * 3600},
+	// Security updates from the package manager (SPEC section 11): off, on,
+	// or on with exploited sets installed without a tap; whether the host
+	// may restart without a tap, and the hours of the day it may.
+	"security-updates":         {0, 2},
+	"reboot-preapproved":       {0, 1},
+	"reboot-window-start-hour": {0, 23},
+	"reboot-window-hours":      {1, 24},
 }
 
 func (v *validator) thresholds() {
@@ -405,7 +415,7 @@ var codefixTemplates = map[string]bool{
 // notExcepted are the front-door rules an "except:<rule id>" entry cannot
 // name (frontdoor.notExcepted): the front door refuses a pack that does.
 var notExcepted = map[string]bool{
-	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true,
+	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true, "cap.refused": true,
 	"login.abuse": true, "observe.daily": true, "edge.deny-path": true, "source.concentration": true,
 }
 
