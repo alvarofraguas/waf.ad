@@ -78,7 +78,7 @@
         "description": "Tallafocs d'aplicacions web (WAF) autònom natiu de l'amfitrió amb contenció, anàlisi de postura i pedaços per a servidors web Linux i Windows. Sense proxy al núvol, sense mòduls de servidor web, paquets de polítiques signats fora de línia amb ed25519 i reversió amb un sol toc a Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
-        "softwareVersion": "1.0.0-beta.7",
+        "softwareVersion": "1.0.0-beta.8",
         "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022/2025",
         "programmingLanguage": "Go",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -98,7 +98,7 @@
           "Sense proxy al núvol ni mòduls de servidor web mitjançant redirecció nftables a Linux o vinculació IIS/HTTP.sys a Windows",
           "Correlació HTTP-a-SO de 10 segons amb auditd, Sysmon i 6 lectors locals només de lectura de registres d'auditoria de bases de dades (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
           "Paquets de polítiques signats fora de línia amb ed25519 i verificats abans d'analitzar-se, sense interfície web de configuració ni sortida de xarxa des de l'agent privilegiat",
-          "Actualitzacions simulades d'un sol paquet (apt, dnf, winget, .msu signats) amb UndoInstall i sense reinicis automàtics",
+          "Actualitzacions de seguretat simulades des del gestor de paquets del mateix servidor i Windows Update (apt, dnf, winget, .msu signats) amb marxa enrere, i reinicis només amb permís",
           "Escaneig de postura només de lectura en 10 tipus de troballes amb correccions reversibles i operacions de fitxers ancorades a l'arrel del lloc",
           "Esborranys opcionals de correcció de codi d'un sol fitxer amb Ollama sota baranes estrictes, llistes de denegació estàtiques, comprovació nativa de sintaxi, reproducció benigna i reversió de 10 minuts",
           "Aprovacions amb botons de Telegram en llista permesa (Mode 0 Aprovació / Mode 1 Automàtic amb reversió) i supervisor independent fail-closed o fail-open"
@@ -1696,12 +1696,12 @@
 
           <article class="cap-card">
             <span class="cap-num">03 / PEGATS</span>
-            <h3>Actualitzacions simulades paquet a paquet</h3>
-            <p><code>packsnap</code> compara l'inventari del servidor amb els avisos KEV, Debian, USN, CSAF i els avisos mensuals MSRC de Windows. Cada instal·lació d'<code>apt</code>, <code>dnf</code>, <code>winget</code> o <code>.msu</code> signat es simula abans amb opció de desfer (Undo).</p>
+            <h3>Actualitzacions de seguretat simulades</h3>
+            <p>L'agent pregunta al gestor de paquets del mateix servidor o a Windows Update quines actualitzacions de seguretat hi ha pendents, i <code>packsnap</code> compara l'inventari del servidor amb els avisos KEV, Debian, USN, CSAF i MSRC. Cada instal·lació d'<code>apt</code>, <code>dnf</code>, <code>winget</code>, Windows Update o <code>.msu</code> signat es simula abans i es desfà on la plataforma ho permet; les fallades que ja s'exploten van primer.</p>
             <div class="cap-tags">
               <span class="tag-mono">packsnap windows</span>
               <span class="tag-mono">UndoInstall</span>
-              <span class="tag-mono">sense reinici auto</span>
+              <span class="tag-mono">reinici amb permís</span>
             </div>
           </article>
 
@@ -1935,7 +1935,7 @@
               <li><strong>Sense descàrrega automàtica de regles:</strong> els agents mai no descarreguen regles d'Internet; les regles s'inclouen a cada versió i els operadors signen els paquets fora de línia mitjançant <code>addpack</code>.</li>
               <li><strong>Sense interfície web de configuració:</strong> no hi ha cap panell d'administració exposat; les aprovacions es fan mitjançant botons d'un sol ús a Telegram restringits a usuaris autoritzats.</li>
               <li><strong>Sense control autònom d'LLM:</strong> Ollama mai no tria una acció, ordre, paquet ni ruta; els resums que anomenen accions es descarten i se substitueixen per una plantilla.</li>
-              <li><strong>Sense reinicis automàtics ni actualitzacions completes del SO:</strong> només s'instal·len paquets individuals especificats a la instantània després d'una simulació prèvia; mai no executa actualitzacions completes del SO ni pegats per a Exchange, Proxmox o SAP.</li>
+              <li><strong>Sense reinicis sense permís ni actualitzacions completes del SO:</strong> només s'instal·len les actualitzacions de seguretat llistades i els paquets especificats a la instantània, després d'una simulació prèvia; el servidor només es reinicia amb un toc o dins d'una finestra que l'operador ha aprovat abans. Mai no executa actualitzacions completes del SO ni pegats per a Exchange, Proxmox o SAP.</li>
               <li><strong>No pensat per a dispositius ni infraestructura no web:</strong> fora de l'abast per a hipervisors (Proxmox, ESXi), encaminadors/tallafocs, centrals telefòniques, correu web, RDWA, eBPF o bloqueig d'intèrprets Windows AppLocker.</li>
             </ul>
           </div>

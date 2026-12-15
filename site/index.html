@@ -78,7 +78,7 @@
         "description": "Host-native autonomous Web Application Firewall (WAF), containment, posture scanner, and patching agent for Linux and Windows web servers. Zero cloud proxy, zero web-server modules, offline ed25519-signed policy packs, and one-tap rollback in Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
-        "softwareVersion": "1.0.0-beta.7",
+        "softwareVersion": "1.0.0-beta.8",
         "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022/2025",
         "programmingLanguage": "Go",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -98,7 +98,7 @@
           "Zero cloud proxy and zero web-server modules via Linux nftables redirect or Windows IIS/HTTP.sys binding move",
           "10-second HTTP-to-OS correlation with auditd, Sysmon, and 6 local read-only database audit readers (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
           "Offline ed25519-signed policy packs verified before parsing, with no web configuration UI and no outbound network access from the privileged agent",
-          "Simulated single-package updates (apt, dnf, winget, signed .msu) with UndoInstall and no automatic reboots",
+          "Simulated security updates from the host's own package manager and Windows Update (apt, dnf, winget, signed .msu) with rollback, and restarts only with permission",
           "Read-only posture scan across 10 finding kinds with reversible fixes and root-pinned file operations",
           "Optional guardrailed one-file Ollama code fix drafts with static deny-lists, native syntax checks, benign replay, and 10-minute rollback",
           "Allowlisted Telegram button approvals (Mode 0 Approve / Mode 1 Auto with rollback) and independent fail-closed or fail-open supervisor"
@@ -1696,12 +1696,12 @@
 
           <article class="cap-card">
             <span class="cap-num">03 / PATCHING</span>
-            <h3>Simulated single-package updates</h3>
-            <p><code>packsnap</code> matches host inventories against KEV, Debian, USN, CSAF, and MSRC monthly Windows advisories. Every <code>apt</code>, <code>dnf</code>, <code>winget</code>, or signed <code>.msu</code> install simulates first with Undo.</p>
+            <h3>Simulated security updates</h3>
+            <p>The agent asks the host's own package manager or Windows Update which security updates are pending, and <code>packsnap</code> matches host inventories against KEV, Debian, USN, CSAF, and MSRC advisories. Every <code>apt</code>, <code>dnf</code>, <code>winget</code>, Windows Update or signed <code>.msu</code> install simulates first and rolls back where the platform can; flaws known to be exploited go first.</p>
             <div class="cap-tags">
               <span class="tag-mono">packsnap windows</span>
               <span class="tag-mono">UndoInstall</span>
-              <span class="tag-mono">no auto-reboot</span>
+              <span class="tag-mono">restart with permission</span>
             </div>
           </article>
 
@@ -1935,7 +1935,7 @@
               <li><strong>No automatic rule-pull channel:</strong> Agents never download rules from the internet; rules ship with each release and operators sign packs offline via <code>addpack</code>.</li>
               <li><strong>No web configuration UI:</strong> There is no admin panel to expose; approvals happen through one-time allowlisted Telegram buttons.</li>
               <li><strong>No autonomous LLM control:</strong> Ollama never chooses an action, command, package, or path; summaries naming actions are discarded and replaced with a template.</li>
-              <li><strong>No automatic OS reboots or full upgrades:</strong> Single snapshot-named packages only after dry-run simulation; never runs full OS upgrades, Exchange, Proxmox, or SAP patches.</li>
+              <li><strong>No restart without permission, no full upgrades:</strong> Only the listed security updates and snapshot-named packages, after a dry-run simulation; the host restarts only on a tap or inside a window the operator approved beforehand. Never runs full OS upgrades, Exchange, Proxmox, or SAP patches.</li>
               <li><strong>Not for appliances or non-web infrastructure:</strong> Out of scope for hypervisors (Proxmox, ESXi), routers/firewalls, phone systems, webmail, RDWA, eBPF, or Windows AppLocker shell-deny.</li>
             </ul>
           </div>
