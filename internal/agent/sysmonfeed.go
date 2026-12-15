@@ -209,7 +209,8 @@ func (a *Agent) sysmonSignals(p *pack.Pack, w *winFeed, cl *execfeed.Classifier,
 			if a.expectedShell(p, unit, &ev, true) {
 				return nil
 			}
-			base.Kind, base.Rule = SignalProcess, RuleShell
+			base.Kind, base.Rule, base.Image = SignalProcess, RuleShell, execfeed.Base(ev.Exe)
+			base.Extended = extendedShell(p, unit, &ev, true)
 			return []Signal{base}
 		}
 	case execfeed.KindConnect:

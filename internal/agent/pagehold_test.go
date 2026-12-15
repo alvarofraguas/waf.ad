@@ -222,3 +222,33 @@ func TestPageTemplate(t *testing.T) {
 		}
 	}
 }
+
+// In steps: a shell closes the page it came through and its process is
+// ended; the unit keeps running. A shell after the page was closed came
+// another way, and stops the unit.
+func TestShellInStepsClosesThePage(t *testing.T) {
+	w := newPages(t, stepped)
+	ctx := context.Background()
+	w.hitRule(t, fixtureCommand, "/Reach.php/extra?host=x", 1)
+	w.a.Signal(ctx, child(120, t0.Add(10*time.Second)), t0.Add(10*time.Second))
+	if got := w.pagesAsked(operator.DenyPath); len(got) != 1 || got[0] != "/reach.php" || w.stops() != 0 {
+		t.Fatalf("asked of the front door: %+v, ran %v", w.edges, w.host.argvs())
+	}
+	if got := w.host.argvs(); len(got) != 1 || got[0] != "kill -KILL 120 121" {
+		t.Fatalf("the process: ran %v", got)
+	}
+	w.a.Signal(ctx, child(122, t0.Add(time.Minute)), t0.Add(time.Minute))
+	if w.stops() != 1 {
+		t.Fatalf("a shell after the page was closed: %v", w.host.argvs())
+	}
+}
+
+// In steps with no page to point at: the process is ended, the shell is a
+// case, and the unit keeps running.
+func TestShellInStepsWithNoPage(t *testing.T) {
+	w := newPages(t, stepped)
+	w.a.Signal(context.Background(), child(120, t0.Add(time.Second)), t0.Add(time.Second))
+	if w.stops() != 0 || len(w.edges) != 0 || len(w.byAction(cases.KillChild)) != 1 || len(w.byAction(cases.HoldService)) != 0 {
+		t.Fatalf("no suspect page: ran %v, edges %+v, cases %+v", w.host.argvs(), w.edges, w.a.Book().List())
+	}
+}
