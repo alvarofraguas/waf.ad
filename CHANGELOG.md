@@ -24,11 +24,18 @@
   site behind a proxy must name it as a trusted hop, as for the short window.
 - **Matching ignores the Windows command-line caret.** The folded copy drops
   `^`, so a command written `who^ami` is matched by the pattern for `whoami`.
+- **Command patterns are matched as a command line reads them.** `cmdi`
+  patterns are matched once more with quotes and backslashes read past, in
+  the query, the body and at the end of a value: `who""ami` and `w'h'oami`
+  are matched by the pattern for `whoami`. Other categories are unchanged.
 
 ### Changed
 
 - **`source.concentration` repeats.** A source that stays most of the traffic
   is reported again every hour, no longer once.
+- **Shells of one unit are one case.** Off-baseline shells that nothing holds
+  no longer open one case each: the open case of the unit counts them, and
+  the operator is told again once per duplicate window with the count.
 - **Agent upgrade: no integrity report while the agent stops.** An agent
   that is stopping no longer checks its own state, so an upgrade does not
   open a short `agent_integrity` case for the egress table.

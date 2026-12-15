@@ -1416,6 +1416,38 @@ func TestFeedRotationWhileDown(t *testing.T) {
 // a shell in its normal work opens a case and the unit keeps running. A new
 // file or a forbidden connection from the same unit inside the attribution
 // window holds it, whichever of the two comes first.
+// Shells of one unit that nothing holds are one open case with a count. The
+// operator hears of it again once per duplicate window, and a shell after
+// the case is closed opens a new one. Another unit has its own case.
+func TestShellsOfOneUnitAreOneCase(t *testing.T) {
+	ctx := context.Background()
+	c := newContain(t, "linux", nil)
+	for i := 0; i < 50; i++ {
+		at := t0.Add(time.Duration(i) * time.Second)
+		c.a.Signal(ctx, child(200+i, at), at)
+	}
+	open := c.byState(cases.Open)
+	if len(open) != 1 || open[0].Rule != RuleShell {
+		t.Fatalf("50 shells: %+v", open)
+	}
+	x := c.a.extras[open[0].ID]
+	if x.Count != 50 || x.Detail != "" {
+		t.Fatalf("count %d, detail %q", x.Count, x.Detail)
+	}
+	x.Sent = "sent"
+	later := t0.Add(c.a.duplicateWindow() + time.Minute)
+	c.a.Signal(ctx, child(300, later), later)
+	if x.Count != 51 || x.Detail != "51 shells from this unit since the case opened." || x.Sent != "" {
+		t.Fatalf("after the window: count %d, detail %q, sent %q", x.Count, x.Detail, x.Sent)
+	}
+	other := child(301, later)
+	other.Unit = "other.service"
+	c.a.Signal(ctx, other, later)
+	if open := c.byState(cases.Open); len(open) != 2 {
+		t.Fatalf("another unit: %+v", open)
+	}
+}
+
 func TestHoldServiceWaitsForASecondSignal(t *testing.T) {
 	wait := func(s *pack.SitePart) { s.Thresholds = map[string]uint64{ThresholdHoldSecond: 1} }
 	second := func(at time.Time) Signal {

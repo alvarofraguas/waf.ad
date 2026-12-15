@@ -91,11 +91,26 @@ func newAutomaton(patterns [][]byte) *automaton {
 // scan advances state over data and calls found for each pattern index that
 // ends inside data. It returns the new state.
 func (a *automaton) scan(state int32, data []byte, found func(int32)) int32 {
+	return a.scanSkipping(state, data, false, found)
+}
+
+// shellSkipped reports a byte a command line reads past inside a word: a
+// quote of either kind and a backslash. "who""ami", "w'h'oami" and
+// "who\ami" all run "whoami".
+func shellSkipped(b byte) bool { return b == '"' || b == '\'' || b == '\\' }
+
+// scanSkipping is scan that, with shell set, reads the data as if the bytes
+// of shellSkipped were not there. It keeps no copy and no state beyond the
+// automaton's, so it is a stream like scan.
+func (a *automaton) scanSkipping(state int32, data []byte, shell bool, found func(int32)) int32 {
 	if a == nil {
 		return 0
 	}
 	s := state
 	for _, b := range data {
+		if shell && shellSkipped(b) {
+			continue
+		}
 		for {
 			if s == 0 {
 				s = a.root[b]
@@ -135,11 +150,33 @@ type Hit struct {
 
 // patternSet is the patterns of one place compiled twice: as signed, and
 // folded for the normalized pass (case, whitespace and inline comments, see
-// folder). Both automatons index the same ids.
+// folder). Both automatons index the same ids. shell is the folded command
+// patterns once more, for the copy read as a command line reads it (see
+// shellSkipped); nil when the set has none.
 type patternSet struct {
 	auto   *automaton
 	folded *automaton
+	shell  *automaton
 	ids    []string
+}
+
+// shellPrefix is the category whose patterns are matched on the command
+// line view. A quote means something else to every other category.
+const shellPrefix = "cmdi."
+
+// shellPattern is the folded pattern p for the command line view, or nil
+// when the pattern is not a command pattern or itself holds a byte that view
+// skips: such a pattern matches as written only.
+func shellPattern(p pack.Pattern, folded []byte) []byte {
+	if !strings.HasPrefix(p.ID, shellPrefix) || len(folded) == 0 {
+		return nil
+	}
+	for _, b := range folded {
+		if shellSkipped(b) {
+			return nil
+		}
+	}
+	return folded
 }
 
 func buildSet(patterns []pack.Pattern) *patternSet {
@@ -147,14 +184,22 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		return nil
 	}
 	set := &patternSet{}
-	var lits, folded [][]byte
+	var lits, folded, shell [][]byte
+	any := false
 	for _, p := range patterns {
 		set.ids = append(set.ids, p.ID)
 		lits = append(lits, p.Match)
-		folded = append(folded, foldPattern(p.Match))
+		f := foldPattern(p.Match)
+		folded = append(folded, f)
+		sh := shellPattern(p, f)
+		shell = append(shell, sh)
+		any = any || sh != nil
 	}
 	set.auto = newAutomaton(lits)
 	set.folded = newAutomaton(folded)
+	if any {
+		set.shell = newAutomaton(shell)
+	}
 	return set
 }
 
@@ -189,7 +234,8 @@ func NewMatcher(patterns []pack.Pattern) *Matcher {
 		headers: map[string]*patternSet{},
 	}
 	for _, p := range by["query-end"] {
-		m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: foldPattern(p.Match)})
+		f := foldPattern(p.Match)
+		m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
 	}
 	for name, list := range headers {
 		if name == pack.AnyHeader {
@@ -205,6 +251,28 @@ func NewMatcher(patterns []pack.Pattern) *Matcher {
 type endPattern struct {
 	id            string
 	match, folded []byte
+	// shell is folded for a command pattern, matched at the end of the
+	// value as a command line reads it; nil for any other pattern.
+	shell []byte
+}
+
+// shellView is value without the bytes a command line reads past, or nil
+// when it holds none of them and the view is the value itself.
+func shellView(value []byte) []byte {
+	i := 0
+	for i < len(value) && !shellSkipped(value[i]) {
+		i++
+	}
+	if i == len(value) {
+		return nil
+	}
+	out := append(make([]byte, 0, len(value)), value[:i]...)
+	for _, b := range value[i:] {
+		if !shellSkipped(b) {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // endMatch matches the "query-end" patterns at the end of one decoded value,
@@ -215,8 +283,10 @@ func endMatch(l *hitList, pats []endPattern, where string, value []byte) {
 		return
 	}
 	folded := foldBytes(make([]byte, 0, len(value)), value)
+	shell := shellView(folded)
 	for _, p := range pats {
-		if bytes.HasSuffix(value, p.match) || len(p.folded) > 0 && bytes.HasSuffix(folded, p.folded) {
+		if bytes.HasSuffix(value, p.match) || len(p.folded) > 0 && bytes.HasSuffix(folded, p.folded) ||
+			len(p.shell) > 0 && shell != nil && bytes.HasSuffix(shell, p.shell) {
 			l.add(p.id, where, true)
 		}
 	}
@@ -278,7 +348,9 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 		return
 	}
 	s.find(l, where, data, true)
-	s.folded.scan(0, foldBytes(make([]byte, 0, len(data)), data), func(i int32) { l.add(s.ids[i], where, true) })
+	folded := foldBytes(make([]byte, 0, len(data)), data)
+	s.folded.scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
+	s.shell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
 }
 
 // decodeTwice applies percent-decoding twice (section 6.5).
@@ -366,7 +438,8 @@ func (t *transform) feed(p []byte, final bool) []byte {
 
 // BodyScan is the rolling match over one body. Each window is matched as
 // sent, percent-decoded twice, and with JSON string escapes removed; the two
-// normalized forms are then matched again folded. The five automaton states
+// normalized forms are then matched again folded, and the folded forms once
+// more as a command line reads them. The seven automaton states
 // and a few carried bytes (an escape or a comment cut by a window edge) are
 // all it keeps.
 type BodyScan struct {
@@ -374,6 +447,7 @@ type BodyScan struct {
 	ends                        []endPattern
 	raw, decoded, quoted        int32
 	decodedFolded, quotedFolded int32
+	decodedShell, quotedShell   int32
 	pct1, pct2, js              transform
 	foldDecoded, foldQuoted     transform
 	foldDecodedSt, foldQuotedSt folder
@@ -441,8 +515,13 @@ func (s *BodyScan) feed(p []byte, final bool) {
 	q := s.js.feed(p, final)
 	s.quoted = a.scan(s.quoted, q, func(i int32) { s.list.add(s.set.ids[i], "body", true) })
 	f := s.set.folded
-	s.decodedFolded = f.scan(s.decodedFolded, s.foldDecoded.feed(d, final), func(i int32) { s.list.add(s.set.ids[i], "body", true) })
-	s.quotedFolded = f.scan(s.quotedFolded, s.foldQuoted.feed(q, final), func(i int32) { s.list.add(s.set.ids[i], "body", true) })
+	add := func(i int32) { s.list.add(s.set.ids[i], "body", true) }
+	df, qf := s.foldDecoded.feed(d, final), s.foldQuoted.feed(q, final)
+	s.decodedFolded = f.scan(s.decodedFolded, df, add)
+	s.quotedFolded = f.scan(s.quotedFolded, qf, add)
+	sh := s.set.shell
+	s.decodedShell = sh.scanSkipping(s.decodedShell, df, true, add)
+	s.quotedShell = sh.scanSkipping(s.quotedShell, qf, true, add)
 }
 
 // View matches one more normalized copy of body content: a decoded base64

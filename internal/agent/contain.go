@@ -201,8 +201,7 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 		}
 		// An off-baseline shell is a case from the first signal and stays
 		// open until an operator acknowledges it (SPEC.md section 6.7).
-		a.alert(fmt.Sprintf("shell:%s:%d:%d", s.Unit, s.PID, s.At.Unix()), s,
-			"A site unit started a shell or a database client that is not on its baseline.", now)
+		a.shellAlert(s, now)
 		if action == cases.KillChild {
 			a.watchChild(ctx, s, now)
 		}
@@ -261,6 +260,48 @@ func (a *Agent) refused(s Signal, now time.Time) {
 	if _, err := a.book.Move(c.ID, cases.Contained, cases.CauseActionSucceeded, now); err != nil {
 		a.logf("case %d: %v", c.ID, err)
 	}
+}
+
+// shellAlert files one off-baseline shell nothing held: a new case, or one
+// more of the open case that stands for its unit. A page that is driven to
+// start a shell on every request is then one case with a count, and the
+// operator hears of it again once per duplicate window, not once per shell.
+func (a *Agent) shellAlert(s Signal, now time.Time) {
+	if s.Filed {
+		return
+	}
+	unit := s.Unit
+	if unit == "" {
+		unit = s.Site
+	}
+	key := "shell:" + unit + ":" + s.Rule
+	if w, ok := a.st.Windows[key]; ok {
+		if c, found := a.book.Get(w.CaseID); found && c.State == cases.Open {
+			x := a.extra(c.ID)
+			x.Count++
+			x.LastAt = now
+			if now.Before(w.Until) {
+				a.counted = true
+				return
+			}
+			a.st.Windows[key] = window{CaseID: c.ID, Until: now.Add(a.duplicateWindow())}
+			x.Detail = strconv.FormatUint(x.Count, 10) + " shells from this unit since the case opened."
+			x.Sent, a.dirty = "", true
+			return
+		}
+	}
+	c, err := a.book.Open(cases.Spec{Rule: s.Rule, Unit: unit, Action: cases.AlertOnly, State: cases.Open,
+		Reason: "A site unit started a shell or a database client that is not on its baseline."}, now)
+	if err != nil {
+		a.logf("shell case not opened: %v", err)
+		return
+	}
+	x := a.extra(c.ID)
+	x.Site, x.Count, x.LastAt, x.Fold = s.Site, 1, now, key
+	if a.st.Windows == nil {
+		a.st.Windows = map[string]window{}
+	}
+	a.st.Windows[key] = window{CaseID: c.ID, Until: now.Add(a.duplicateWindow())}
 }
 
 // alert opens the one open case of a keyed signal.
