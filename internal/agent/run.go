@@ -78,6 +78,7 @@ func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 	if slow {
 		a.scanUpdates(ctx, now)
 		a.collectUpdates(ctx, now)
+		a.matchCVEs(ctx, now)
 		a.pollAudit(ctx, now)
 		a.readSupervisor(ctx)
 		a.checkReleases(ctx, now)

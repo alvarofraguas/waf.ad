@@ -1,0 +1,53 @@
+{
+  "_fixture": "Written by hand in the format of the NVD CVE API 2.0 (the field names and nesting of a real reply). The products, versions and ids are made up.",
+  "resultsPerPage": 9,
+  "startIndex": 0,
+  "totalResults": 9,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "timestamp": "2026-12-14T10:00:00.000",
+  "vulnerabilities": [
+    {"cve": {"id": "CVE-2026-1111", "sourceIdentifier": "fixture@example.test", "vulnStatus": "Analyzed",
+      "descriptions": [{"lang": "en", "value": "Fixture entry: a range that holds the version."}],
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "versionStartIncluding": "2.4.0", "versionEndExcluding": "2.4.72", "matchCriteriaId": "00000000-0000-4000-8000-000000000001"}]}]}]}},
+    {"cve": {"id": "CVE-2026-2222", "vulnStatus": "Modified",
+      "weaknesses": [
+        {"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "NVD-CWE-noinfo"}]},
+        {"source": "fixture@example.test", "type": "Secondary", "description": [{"lang": "en", "value": "CWE-23"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:2.4.71:*:*:*:*:*:*:*", "matchCriteriaId": "00000000-0000-4000-8000-000000000002"}]}]}]}},
+    {"cve": {"id": "CVE-2026-10002", "vulnStatus": "Analyzed",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-89"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "versionEndIncluding": "2.4.71", "matchCriteriaId": "00000000-0000-4000-8000-000000000003"}]}]}]}},
+    {"cve": {"id": "CVE-2026-10003", "vulnStatus": "Analyzed",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "versionStartExcluding": "2.4.10", "versionEndExcluding": "2.4.60", "matchCriteriaId": "00000000-0000-4000-8000-000000000004"}]}]}]}},
+    {"cve": {"id": "CVE-2026-10004", "vulnStatus": "Analyzed",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"operator": "AND", "nodes": [
+        {"operator": "OR", "negate": false, "cpeMatch": [
+          {"vulnerable": true, "criteria": "cpe:2.3:a:fixture:gallery\\:plugin:*:*:*:*:*:*:*:*", "versionEndExcluding": "3.0", "matchCriteriaId": "00000000-0000-4000-8000-000000000005"}]},
+        {"operator": "OR", "negate": false, "cpeMatch": [
+          {"vulnerable": false, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "matchCriteriaId": "00000000-0000-4000-8000-000000000006"}]}]}]}},
+    {"cve": {"id": "CVE-2026-10005", "vulnStatus": "Rejected",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "matchCriteriaId": "00000000-0000-4000-8000-000000000007"}]}]}]}},
+    {"cve": {"id": "CVE-2026-10006", "vulnStatus": "Analyzed",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:tomcat:*:*:*:*:*:*:*:*", "matchCriteriaId": "00000000-0000-4000-8000-000000000008"}]}]}]}},
+    {"cve": {"id": "CVE-2026-10007", "vulnStatus": "Analyzed",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:2.4.71:rc1:*:*:*:*:*:*", "matchCriteriaId": "00000000-0000-4000-8000-000000000009"}]}]}]}},
+    {"cve": {"id": "not-an-id", "vulnStatus": "Analyzed",
+      "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "CWE-22"}]}],
+      "configurations": [{"nodes": [{"operator": "OR", "negate": false, "cpeMatch": [
+        {"vulnerable": true, "criteria": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*", "matchCriteriaId": "00000000-0000-4000-8000-00000000000a"}]}]}]}}
+  ]
+}

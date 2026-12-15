@@ -110,6 +110,10 @@ packages and, when any, the CVE ids that are known to be exploited.
      could not be; the reason says which). The set is not installed again
      without a tap. Find out why the site did not answer before you approve
      it again.
+   "Of a kind of attack refused on this host: CVE ids" in the detail means
+   the front door refuses requests of the kind those vulnerabilities belong
+   to (see the next section). They count as exploited like an entry of the
+   CISA catalogue.
 4. "N more need a new package" in the detail: these updates need a package
    from outside the security archive, and the agent does not install them.
    Install them by hand (`apt-get dist-upgrade`). A new kernel package from
@@ -125,7 +129,30 @@ packages and, when any, the CVE ids that are known to be exploited.
    `needs_help` case says so.
 6. To turn the scan off for a host, set `security-updates` to 0 in the pack.
 
+#### Known vulnerabilities of an attack (`version.attacked-cve`)
+
+One `needs_help` case per site and kind of attack (SPEC.md section 11.3):
+the front door refused at least 3 requests of that kind in 24 hours, and a
+product on the host has known vulnerabilities of that kind at its installed
+version. The detail names the product, its version and the CVE ids.
+
+1. The requests were refused; nothing on the host was changed by this case.
+2. "A pending security update fixes them": install the pending set (the
+   `version.security-updates` case). With `security-updates` = 2 in the pack
+   it installs by itself. The case ends when the update is installed.
+3. "They are named by the version alone" (Windows): the installed version is
+   in a range the NVD lists as vulnerable. Update the product.
+4. The case also ends when no request of that kind was refused for 24 hours.
+   **Acknowledge** ends it at once.
+5. No case does not mean no vulnerability: only products of the fixed table
+   are asked about, and on Debian, Ubuntu and the RHEL family only ids a
+   pending update fixes are named. The notifier's log says when the
+   vulnerability database could not be read.
+6. To turn the question off, set the threshold `cve-lookup` to 0 in the
+   pack. The notifier then makes no call to the NVD.
+
 ## Operational scenarios
+
 
 ### Bypassed site (`bypassed_until_operator`)
 

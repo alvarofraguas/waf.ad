@@ -331,6 +331,8 @@ type Agent struct {
 	updRelisted time.Time
 	updScanning bool
 	updJob      uint64
+	// cve is what cvematch.go keeps in memory.
+	cve cveMemory
 }
 
 // Open loads the agent's directory: the cases, the host record and the pack
@@ -741,6 +743,7 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 		return
 	}
 	a.noteSuspect(site, rec)
+	a.noteRefused(site, rec)
 	// A source is dropped at the firewall only when the pack arms block_ip
 	// for this rule and the trust table lets this source of signal trigger
 	// it (SPEC.md section 5). The hit is filed as its own case either way.
@@ -942,7 +945,7 @@ func (a *Agent) Flush(now time.Time) {
 
 // HandleLine takes one line the notifier sent: a tap, the acknowledgement of
 // a delivered message, the notifier's hello, or the answer to a draft, a
-// probe or an advise request the agent asked for. Anything else is dropped. A tap that carries an
+// probe, an advise or a cvelookup request the agent asked for. Anything else is dropped. A tap that carries an
 // id is answered with "tapped" once it was handled, applied or not.
 func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 	m, err := wire.DecodeFromNotifier(line)
@@ -963,6 +966,9 @@ func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 		return
 	case wire.Advised:
 		a.handleAdvised(ctx, m, now)
+		return
+	case wire.CVELooked:
+		a.handleCVELooked(ctx, m, now)
 		return
 	case wire.Probed:
 		if a.handleUpdateProbed(ctx, m, now) || a.handleInstallProbed(ctx, m, now) {

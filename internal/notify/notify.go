@@ -287,6 +287,8 @@ type Notifier struct {
 
 	// advice is the public security data read for the agent (advise.go).
 	advice advice
+	// nvd is the public vulnerability data read for the agent (nvd.go).
+	nvd nvd
 
 	// watch is the link to the fleet watcher. Nil: none is configured.
 	watchMu sync.Mutex
@@ -326,7 +328,7 @@ type heldTap struct {
 
 // New returns a notifier. With no token it only logs.
 func New(cfg Config) (*Notifier, error) {
-	n := &Notifier{cfg: cfg, http: cfg.HTTP, waits: map[string]*waiting{}, advice: newAdvice()}
+	n := &Notifier{cfg: cfg, http: cfg.HTTP, waits: map[string]*waiting{}, advice: newAdvice(), nvd: newNVD()}
 	if n.cfg.Now == nil {
 		n.cfg.Now = time.Now
 	}
@@ -1228,6 +1230,14 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 				// agent beside the messages, one question at a time.
 				go func() {
 					if line := n.advised(ctx, m); line != nil && ctx.Err() == nil {
+						writeLine(line)
+					}
+				}()
+				continue
+			case wire.CVELookup:
+				// As above: the calls are spaced out and take their time.
+				go func() {
+					if line := n.cveLooked(ctx, m); line != nil && ctx.Err() == nil {
 						writeLine(line)
 					}
 				}()
