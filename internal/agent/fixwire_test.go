@@ -1063,3 +1063,46 @@ func TestFixThatRemovesACheckWaitsForTheTap(t *testing.T) {
 		}
 	}
 }
+
+// A page that holds code a fix answers and gets no draft is one case for the
+// operator: the file is unchanged, and the same content is not asked again.
+func TestNoDraftIsACaseForTheOperator(t *testing.T) {
+	w := newWired(t, "linux", ordersSite, fixSites())
+	path := filepath.Join(w.root, "orders.php")
+	original := read(t, path)
+	w.hit(t, "/orders.php", 1)
+	d := w.draft(t, t0.Add(2*time.Second))
+	refuse := func(id uint64) {
+		line, err := wire.EncodeDrafted(id, nil, wire.DraftRefused)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.a.HandleLine(context.Background(), bytes.TrimSpace(line), t0.Add(3*time.Second))
+	}
+	refuse(d.ID)
+	var found []cases.Case
+	for _, c := range w.a.Book().List() {
+		if c.Rule == RuleFixNoDraft {
+			found = append(found, c)
+		}
+	}
+	if len(found) != 1 || found[0].State != cases.NeedsHelp || w.a.extras[found[0].ID].Path != path {
+		t.Fatalf("no-draft cases: %+v", found)
+	}
+	if read(t, path) != original {
+		t.Fatal("the file changed")
+	}
+	// More hits on the same content ask nothing more and open nothing more.
+	before := len(sentOf[wire.Draft](t, w))
+	w.hit(t, "/orders.php", 5)
+	w.a.Flush(t0.Add(6 * time.Second))
+	n := 0
+	for _, c := range w.a.Book().List() {
+		if c.Rule == RuleFixNoDraft {
+			n++
+		}
+	}
+	if n != 1 || len(sentOf[wire.Draft](t, w)) != before {
+		t.Fatalf("%d cases, %d drafts after %d", n, len(sentOf[wire.Draft](t, w)), before)
+	}
+}

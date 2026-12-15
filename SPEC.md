@@ -183,6 +183,18 @@ The shape of the path is judged without a pattern, because a fault in how a web 
 
 Before matching, the front door normalizes a copy of the request. Percent-decoding is applied twice. Form fields, multipart parts, and JSON strings are split and unescaped. A field the pack names as base64 is decoded. The normalized copy is then folded: lower case, one space for a run of whitespace or a short inline comment, one `/` for a `/` followed by more `/` or by `./`, and no `^`, which the Windows command line drops. Command patterns (`cmdi`) are matched once more on the folded copy with quotes and backslashes read past, as a command line reads a word. A quoted cookie value is also read with its backslash escapes. Patterns run on both the raw and the normalized bytes. The forwarded request is not changed by normalization.
 
+Each value a held multipart or JSON body carries is also matched written as a form writes it, `=` and the value, so a pattern for the start of a value (`=/etc/`, `=c:\`) finds it in a part and in a JSON string as it does in a form.
+
+Two shapes of a value are judged without a pattern, in the path, the query, a held body and each of its values, decoded as above. Both are refused by default and can be armed, excepted on a path or observed like a pattern.
+
+| Rule | Shape |
+|---|---|
+| `traversal.short-name` | A Windows short file name such as `REPORT~1.DOC`: two or more name characters, `~`, a digit from 1 to 9, and then the end of the value, a path separator, or an extension of one to three letters or digits with a letter among them. It names a file without one letter of the file's long name, so no pattern for a file name sees it. A version range such as `name~1.2.3` is not that shape. |
+| `traversal.rooted-file` | One named value that is a path from the root of the file system to a file a server keeps for itself: it begins with `/` or `\` and a name, has two segments or more, and ends in a file name with the extension of a log, a key or certificate store, a database, a backup, a configuration file, a script of the system or source code. The address of a page or a document (`/account/index.php`, `/default.aspx`, `/docs/report.pdf`) and a URL without its scheme (`//host/…`) are not that shape. |
+| `xxe.external-entity` | An XML entity declared with an external identifier: `<!ENTITY`, a name with or without `%`, and `SYSTEM` or `PUBLIC`, in any case and with any white space, whatever the identifier is. An entity with a value of its own is not that shape. |
+
+A source that the rules keep refusing is shut out. When more than `source-refused-requests` requests of one source (default 100) are refused with 403 inside `source-refused-seconds` (default 600), every request of that source is refused for `source-shut-seconds` (default 3600), under the rule `cap.refused`, reported once. A source that tries one request after another against the rules has that many tries and no more. A source on the trusted network and a trusted hop are not counted; behind a trusted hop the client's address is the one counted. `source-refused-requests` 0 turns it off. Like the other caps it is not subject to observe mode and cannot be excepted on a path.
+
 Not inspected: an encrypted ASP.NET view state, a compressed request body the front door cannot decode, and WebSocket frames. Those are covered only by side effects on the host. A WebSocket frame is not a case until a file, a process, or a connection says so.
 
 ### 6.6 Matching and the buffers

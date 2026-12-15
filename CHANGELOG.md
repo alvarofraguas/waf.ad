@@ -23,6 +23,30 @@
   `cmd.exe /c ping -n 1 {value}`. `{value}` is one word of letters, digits,
   `.`, `_`, `:` and `-`. A start with exactly that shape is no case and no
   hold; any other command line of the same program is judged as before.
+- **Start-of-value patterns in every kind of body.** A value in a held
+  multipart or JSON body is now also matched as `=` and the value, so the
+  patterns that begin at the start of a value apply to a multipart part and
+  a JSON string as they do to a form.
+- **Rule `traversal.short-name`.** A Windows short file name
+  (`REPORT~1.DOC`) in a path, a query or a body value is refused.
+- **Rule `xxe.external-entity`.** An XML entity declared with `SYSTEM` or
+  `PUBLIC` is refused whatever its identifier is: a URL, a path or a bare
+  name.
+- **Rule `traversal.rooted-file`.** A value that is a full path from the
+  root of the file system to a log, a key, a database, a configuration
+  file or source code is refused. The address of a page or a document is
+  not.
+- **Rule `cap.refused`.** A source with more than 100 refused requests in
+  ten minutes is refused altogether for an hour. Thresholds
+  `source-refused-requests`, `source-refused-seconds` and
+  `source-shut-seconds`; 0 for the first turns it off.
+- **Case `codefix.no-draft`.** When a page holds code a fix answers and no
+  fix could be drafted for it, the operator now gets one `needs_help` case
+  that names the file.
+- **53 more patterns** (1158 in all): Windows folders named from the root
+  of the drive without a drive letter, in both slash forms; system folders
+  anywhere in a value; and key and certificate store files at the end of a
+  value (`.key`, `.pem`, `.pfx`, `.p12`, `.jks`, `.kdbx`, `.ppk`).
 - **A hold in steps.** With `hold_service` armed, a shell from a site unit
   is now contained first: the process is ended with everything it started,
   on Linux and on Windows, and the unit keeps serving. The unit is stopped

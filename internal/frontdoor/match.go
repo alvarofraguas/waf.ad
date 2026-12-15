@@ -541,6 +541,24 @@ func (s *BodyScan) View(data []byte) {
 	v.Finish()
 }
 
+// Value matches one value a body's content type split out, written as the
+// value of a form: "=" and the value. A pattern that begins at the start of
+// a value then finds it in a multipart part and a JSON string as it does in
+// a form.
+func (s *BodyScan) Value(value []byte) {
+	if s.set == nil || len(value) == 0 {
+		return
+	}
+	v := s.NewView()
+	v.Write([]byte{'='})
+	for len(value) > 0 {
+		n := min(len(value), viewWindow)
+		v.Write(value[:n])
+		value = value[n:]
+	}
+	v.Finish()
+}
+
 // Ends matches the "query-end" patterns against a held body: the body as
 // form data (see endValues), and each value its content type splits out.
 func (s *BodyScan) Ends(body []byte, fields []Field) {
