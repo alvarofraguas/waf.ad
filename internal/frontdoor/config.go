@@ -48,14 +48,17 @@ const (
 	RuleLoginNewSource = "login.new-source"
 	// RuleLoginEmpty: a sign-in that names an account and leaves the
 	// password empty.
-	RuleLoginEmpty    = "login.empty-password"
-	RuleSecondStep    = "login.second-step"
-	RuleSessionSource = "session.second-source"
-	RuleSessionFixed  = "session.fixation"
-	RuleSessionNeeded = "session.required"
-	RuleBinding       = "session.binding"
-	RuleAdmin         = "session.admin"
-	RuleField         = "request.forbidden-field"
+	RuleLoginEmpty = "login.empty-password"
+	// RuleLoginNoPassword: a sign-in sent as a body that names an account
+	// and has no password field.
+	RuleLoginNoPassword = "login.no-password"
+	RuleSecondStep      = "login.second-step"
+	RuleSessionSource   = "session.second-source"
+	RuleSessionFixed    = "session.fixation"
+	RuleSessionNeeded   = "session.required"
+	RuleBinding         = "session.binding"
+	RuleAdmin           = "session.admin"
+	RuleField           = "request.forbidden-field"
 	// RuleCharset: a body in a character set the front door does not read
 	// (EBCDIC, UTF-7, an unknown name), or a UTF-16 or UTF-32 body too large
 	// to hold and so to decode (review S-09).

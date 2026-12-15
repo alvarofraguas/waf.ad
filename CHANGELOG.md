@@ -22,6 +22,20 @@
   window. The security-updates case says which signal an id comes from. The
   new threshold `cve-lookup` (0 off, 1 on, default 1) turns the question
   off. SPEC.md section 11.3.
+- **Three more front-door rules and 23 more patterns** (1181 in all).
+  - `cmdi.address-chain`: a value that is an address, `localhost` or a host
+    name and goes on with a command separator and a word, whatever the
+    command is.
+  - `sqli.quote-operator`: a single quote that opens no string of the
+    value's own, followed by `||` or `&&`, with any white space or comments
+    between.
+  - `login.no-password`: a sign-in sent as a body on a marked login path
+    that names an account and has no password field at all. `alert_only`
+    by default like `login.empty-password`, and `reject` when armed.
+  - Patterns: values that start at more root folders (`=/selinux/`,
+    `=/private/etc/`, `=/volumes/`, `=/cygdrive/`, `=/snap/`, `=/nfs/`,
+    `=/htdocs/`, `=/secrets/` and others), `'+sleep(`, and a value that
+    ends in `'#`.
 - **Security updates from Windows Update (Windows).** A Windows host now
   gets the same `patching` case as a Linux host (rule
   `version.security-updates`), from what its own Windows Update offers and

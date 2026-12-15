@@ -80,7 +80,7 @@ var frontDoorRules = map[string]bool{
 	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true, "cap.refused": true,
 	"cap.total-connections": true, "frontdoor.panic": true, "frontdoor.accept-retry": true,
 	"login.abuse": true, "login.account": true, "login.success-after-failures": true, "login.spray": true,
-	"login.new-source": true, "login.second-step": true, "login.empty-password": true,
+	"login.new-source": true, "login.second-step": true, "login.empty-password": true, "login.no-password": true,
 	"session.second-source": true, "session.fixation": true, "session.required": true,
 	"session.binding": true, "session.admin": true,
 	"body.unheld": true, "edge.deny-path": true, "source.concentration": true,
@@ -96,7 +96,7 @@ var frontDoorRules = map[string]bool{
 
 // builtinPatternRules are front-door rules judged as a signed pattern match:
 // their source is pack_pattern, like the ids of the rule part's patterns.
-var builtinPatternRules = map[string]bool{"token.no-alg": true, "traversal.short-name": true, "traversal.rooted-file": true, "xxe.external-entity": true}
+var builtinPatternRules = map[string]bool{"token.no-alg": true, "traversal.short-name": true, "traversal.rooted-file": true, "cmdi.address-chain": true, "sqli.quote-operator": true, "xxe.external-entity": true}
 
 // osRules are the rule ids of what the agent reads from the operating system
 // (internal/agent, internal/checks, internal/dbaudit, internal/egress and the

@@ -37,6 +37,76 @@ func TestShortName(t *testing.T) {
 	}
 }
 
+func TestAddressChain(t *testing.T) {
+	for v, want := range map[string]bool{
+		"192.0.2.1&name":                 true,
+		"192.0.2.1&&name":                true,
+		"192.0.2.1 & name -a":            true,
+		"192.0.2.1|name":                 true,
+		"192.0.2.1||name":                true,
+		"192.0.2.1;name":                 true,
+		"192.0.2.1&name /t":              true,
+		`192.0.2.1&c:\dir\name.exe`:      true,
+		"192.0.2.1&^na^me":               true,
+		`192.0.2.1&"name"`:               true,
+		"192.0.2.1`name`":                true,
+		"192.0.2.1$(name)":               true,
+		" localhost&name":                true,
+		"LOCALHOST | name":               true,
+		"host.example&name":              true,
+		"host.example && name arg":       true,
+		"192.0.2.1":                      false,
+		"localhost":                      false,
+		"host.example":                   false,
+		"192.0.2.1;192.0.2.2":            false, // a list of addresses
+		"192.0.2.1 & 192.0.2.2":          false,
+		"192.0.2.1, name":                false,
+		"192.0.2.1 name":                 false,
+		"192.0.2.1&":                     false,
+		"host.example;name":              false, // parts a name from a label
+		"report.pdf|Summary":             false,
+		"page.example&next=1":            false, // a query in a value
+		"host.example&utm_source=letter": false,
+		"1.5&more":                       false, // not an address
+		"R&D":                            false,
+		"Tom & Jerry":                    false,
+		"black&white":                    false,
+		"https://host.example/a&b":       false,
+		"version 1.2.3.4 & later":        false,
+		"":                               false,
+	} {
+		if got := addressChain([]byte(v)); got != want {
+			t.Errorf("%q: %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestQuoteOperator(t *testing.T) {
+	for v, want := range map[string]bool{
+		"name'||fn(2)||'":         true,
+		"name' || fn(2) || '":     true,
+		"name'/**/||/**/fn(2)":    true,
+		"name'&&fn(2)&&'":         true,
+		"'||1=1||'":               true,
+		"name'||'":                true,
+		"it's 'x'||y":             true, // the third quote
+		"name'\r\n||(select 1)":   true,
+		"a=='x'||b=='y'":          false, // strings of the value's own
+		"if (a == 'x' && b) {}":   false,
+		"name'|fn(2)":             false,
+		"name' or 1":              false,
+		"a || b && c":             false,
+		"don't":                   false,
+		"rock'n'roll || jazz":     false,
+		"name'/* never closed ||": false,
+		"":                        false,
+	} {
+		if got := quoteOperator([]byte(v)); got != want {
+			t.Errorf("%q: %v, want %v", v, got, want)
+		}
+	}
+}
+
 func TestExternalEntity(t *testing.T) {
 	for v, want := range map[string]bool{
 		`<!DOCTYPE r [<!ENTITY x SYSTEM "note.txt">]>`:           true,
@@ -176,4 +246,42 @@ func TestSourceThatKeepsTryingIsShutOut(t *testing.T) {
 		quiet.advance(time.Second)
 	}
 	want(t, quiet.do(srcA, get("/")), 200)
+}
+
+// The two shapes are judged on a value of the query and of every kind of
+// body, and a value that is not one reaches the web server.
+func TestAddressChainAndQuoteOperatorRules(t *testing.T) {
+	s := newSite(t, nil)
+	const form = "application/x-www-form-urlencoded"
+	part := func(v string) []byte {
+		return []byte("--b\r\nContent-Disposition: form-data; name=\"host\"\r\n\r\n" + v + "\r\n--b--\r\n")
+	}
+	want(t, s.do(srcA, post("/tools/check", form, []byte("host=192.0.2.1%26name"))), 403)
+	want(t, s.do(srcA, post("/tools/check", form, []byte("host=192.0.2.1%7Cname+-a"))), 403)
+	want(t, s.do(srcA, post("/tools/check", "multipart/form-data; boundary=b", part("192.0.2.1&name"))), 403)
+	want(t, s.do(srcA, post("/tools/check", "application/json", []byte(`{"host":"localhost&name"}`))), 403)
+	want(t, s.do(srcA, get("/tools/check?host=192.0.2.1%26name")), 403)
+	if ev, ok := s.event(RuleAddressChain); !ok || ev.Action != cases.Reject {
+		t.Fatalf("cmdi.address-chain = %+v, %v", ev, ok)
+	}
+	want(t, s.do(srcB, post("/search", form, []byte("q=name%27%7C%7Cfn%282%29%7C%7C%27"))), 403)
+	want(t, s.do(srcB, post("/search", "application/json", []byte(`{"q":"name' /**/ && fn(2)"}`))), 403)
+	want(t, s.do(srcB, get("/search?q=name%27%7C%7C%27")), 403)
+	if ev, ok := s.event(RuleQuoteOperator); !ok || ev.Action != cases.Reject {
+		t.Fatalf("sqli.quote-operator = %+v, %v", ev, ok)
+	}
+	if n := len(s.web.got()); n != 0 {
+		t.Fatalf("%d requests reached the web server", n)
+	}
+	for _, body := range []string{
+		"host=192.0.2.1",
+		"host=192.0.2.1%3B192.0.2.2",
+		"host=host.example",
+		"title=Tom+%26+Jerry&dept=R%26D",
+		"next=page.example%26tab%3D2",
+		"code=a%3D%3D%27x%27%7C%7Cb%3D%3D%27y%27",
+		"note=don%27t+stop",
+	} {
+		want(t, s.do(srcC, post("/form", form, []byte(body))), 200)
+	}
 }

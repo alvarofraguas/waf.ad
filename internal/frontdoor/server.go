@@ -1135,6 +1135,22 @@ func emptyPassword(fields []Field, accounts []string) bool {
 	return empty
 }
 
+// noPassword reports a sign-in that names an account and carries no
+// password field at all, in the body or in the query.
+func noPassword(fields, query []Field, accounts []string) bool {
+	if fieldValue(fields, accounts) == "" {
+		return false
+	}
+	for _, list := range [][]Field{fields, query} {
+		for _, f := range list {
+			if passwordField(f.Name) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // passwordField reports whether a field is named as a password. Only the
 // last part of a name a framework builds from several is read:
 // "ctl00$Main$Password" and "user[password]" are "password".
@@ -1776,6 +1792,12 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			if marks[MarkLogin] && emptyPassword(fields, cfg.AccountFields) {
 				tx.account = fieldValue(fields, cfg.AccountFields)
 				if tx.judge(RuleLoginEmpty, cases.AlertOnly, cases.SourceFrontDoor, "") {
+					refused = true
+				}
+			}
+			if marks[MarkLogin] && changing && noPassword(fields, queryFields, cfg.AccountFields) {
+				tx.account = fieldValue(fields, cfg.AccountFields)
+				if tx.judge(RuleLoginNoPassword, cases.AlertOnly, cases.SourceFrontDoor, "") {
 					refused = true
 				}
 			}

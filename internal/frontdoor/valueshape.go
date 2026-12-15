@@ -17,13 +17,24 @@ import "bytes"
 //	xxe.external-entity    an XML entity declared with an external
 //	                       identifier, SYSTEM or PUBLIC, whatever the
 //	                       identifier is: a URL, a path, a bare name
+//	cmdi.address-chain     a value that is an address or a host name and
+//	                       goes on with a command separator and a word,
+//	                       "192.0.2.1&name": what a page that hands a
+//	                       host to a command is sent, whatever the
+//	                       command is
+//	sqli.quote-operator    a single quote that opens no string of the
+//	                       value's own, followed by || or &&: the value
+//	                       closes a string of the page's statement and
+//	                       goes on as an expression
 //
-// Both are refused by default and can be armed, excepted on a path or
+// All are refused by default and can be armed, excepted on a path or
 // observed like a pattern.
 const (
 	RuleShortName      = "traversal.short-name"
 	RuleRootedFile     = "traversal.rooted-file"
 	RuleExternalEntity = "xxe.external-entity"
+	RuleAddressChain   = "cmdi.address-chain"
+	RuleQuoteOperator  = "sqli.quote-operator"
 )
 
 func nameByte(c byte) bool {
@@ -175,16 +186,159 @@ func valueShapes(found []string, v []byte) []string {
 }
 
 // fieldShapes is valueShapes for one named value of a query or a body: a
-// value on its own can also be a rooted path to a server file.
+// value on its own can also be a rooted path to a server file, an address
+// with a command after it, or the end of a string and an operator.
 func fieldShapes(found []string, v []byte) []string {
 	found = valueShapes(found, v)
-	if rootedFile(v) {
+	add := func(rule string) {
 		for _, r := range found {
-			if r == RuleRootedFile {
-				return found
+			if r == rule {
+				return
 			}
 		}
-		found = append(found, RuleRootedFile)
+		found = append(found, rule)
+	}
+	if rootedFile(v) {
+		add(RuleRootedFile)
+	}
+	if addressChain(v) {
+		add(RuleAddressChain)
+	}
+	if quoteOperator(v) {
+		add(RuleQuoteOperator)
 	}
 	return found
+}
+
+func blank(c byte) bool { return c == ' ' || c == '\t' }
+
+// hostEnd returns the length of the address or host name v starts with, and
+// whether it is an IPv4 address or "localhost". A host name has a dot and
+// ends in a label of two letters or more; 0 when v starts with neither.
+func hostEnd(v []byte) (n int, address bool) {
+	dots, digits := 0, true
+	for n < len(v) && n < 255 && (alnum(v[n]) || v[n] == '.' || v[n] == '-') {
+		if v[n] == '.' {
+			dots++
+		} else if v[n] < '0' || v[n] > '9' {
+			digits = false
+		}
+		n++
+	}
+	if n == 0 || v[0] == '.' || v[0] == '-' || v[n-1] == '.' || v[n-1] == '-' {
+		return 0, false
+	}
+	if digits {
+		if dots != 3 {
+			return 0, false
+		}
+		return n, true
+	}
+	if bytes.EqualFold(v[:n], []byte("localhost")) {
+		return n, true
+	}
+	last := v[bytes.LastIndexByte(v[:n], '.')+1 : n]
+	if dots == 0 || len(last) < 2 {
+		return 0, false
+	}
+	for _, c := range last {
+		if c|0x20 < 'a' || c|0x20 > 'z' {
+			return 0, false
+		}
+	}
+	return n, false
+}
+
+// addressChain reports a value that starts with an address or a host name
+// and goes on with a command separator and a word that is not a name and a
+// value: "192.0.2.1&name", "localhost | name -a", "host.example&&name". A
+// backquote or "$(" after the address is the same thing. After a host name
+// only "&" counts, since ";" and "|" also part a file name from a label; and
+// a number after the separator is a list of addresses.
+func addressChain(v []byte) bool {
+	v = bytes.TrimLeft(v, " \t")
+	n, address := hostEnd(v)
+	if n == 0 {
+		return false
+	}
+	i := n
+	for i < len(v) && blank(v[i]) {
+		i++
+	}
+	if i >= len(v) {
+		return false
+	}
+	if v[i] == '`' || (v[i] == '$' && i+1 < len(v) && v[i+1] == '(') {
+		return address
+	}
+	switch v[i] {
+	case '&':
+	case '|', ';':
+		if !address {
+			return false
+		}
+	default:
+		return false
+	}
+	sep := v[i]
+	for i < len(v) && v[i] == sep {
+		i++
+	}
+	for i < len(v) && (blank(v[i]) || v[i] == '^' || v[i] == '"' || v[i] == '\'') {
+		i++
+	}
+	start := i
+	for i < len(v) && (alnum(v[i]) || v[i] == '_' || v[i] == '.' || v[i] == '-' || v[i] == '/' || v[i] == '\\' || v[i] == ':' || v[i] == '^' || v[i] == '"' || v[i] == '%' || v[i] == '$') {
+		i++
+	}
+	if i == start {
+		return false
+	}
+	word := v[start:i]
+	letter := false
+	for _, c := range word {
+		if c|0x20 >= 'a' && c|0x20 <= 'z' {
+			letter = true
+		}
+	}
+	if !letter {
+		return false
+	}
+	// "a.example&name=value" is a query in a value, not a command.
+	return i >= len(v) || v[i] != '='
+}
+
+// quoteOperator reports a single quote that opens no string of the value's
+// own (the first, the third, ...) followed by "||" or "&&", with only
+// spaces and comments between them.
+func quoteOperator(v []byte) bool {
+	odd := false
+	for i := 0; i < len(v); i++ {
+		if v[i] != '\'' {
+			continue
+		}
+		if odd = !odd; !odd {
+			continue
+		}
+		j := i + 1
+		for j < len(v) {
+			if blank(v[j]) || v[j] == '\r' || v[j] == '\n' {
+				j++
+				continue
+			}
+			if v[j] == '/' && j+1 < len(v) && v[j+1] == '*' {
+				end := bytes.Index(v[j+2:], []byte("*/"))
+				if end < 0 || end > 64 {
+					break
+				}
+				j += end + 4
+				continue
+			}
+			break
+		}
+		if j+1 < len(v) && (v[j] == '|' || v[j] == '&') && v[j+1] == v[j] {
+			return true
+		}
+	}
+	return false
 }
