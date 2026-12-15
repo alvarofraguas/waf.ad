@@ -1160,3 +1160,25 @@ func TestNewerKernelNeedsARestart(t *testing.T) {
 		t.Fatal("a newer kernel is installed")
 	}
 }
+
+// The tests give the command lines as they are, wherever the tests run. The
+// test below sets the answer itself.
+func init() { underSystemd = func() bool { return false } }
+
+// The install runs in a unit of its own when the agent is a systemd service,
+// and as it is otherwise.
+func TestInstallRunsInItsOwnUnit(t *testing.T) {
+	was := underSystemd
+	defer func() { underSystemd = was }()
+	argv := []string{"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "fixture=1.0-2"}
+	underSystemd = func() bool { return false }
+	if got := ownUnit(argv); !reflect.DeepEqual(got, argv) {
+		t.Fatalf("outside systemd: %q", got)
+	}
+	underSystemd = func() bool { return true }
+	got := ownUnit(argv)
+	want := append([]string{"systemd-run", "--quiet", "--wait", "--collect", "--pipe", "--service-type=exec", "--"}, argv...)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("under systemd: %q", got)
+	}
+}

@@ -314,7 +314,7 @@ func (a *Agent) install(ctx context.Context, c cases.Case, now time.Time) error 
 			"A fixed version is known, but the installer simulation would change a package other than the named one. Nothing was installed.", now)
 		return err
 	}
-	err := a.run(ctx, cmdList(installArgv(x.Installer, x.Item, x.Version, false)))
+	err := a.run(ctx, cmdList(ownUnit(installArgv(x.Installer, x.Item, x.Version, false))))
 	if installed, ok := a.installedVersion(ctx, x.Installer, x.Item, x.Version); err == nil && (!ok || installed != x.Version) {
 		err = fmt.Errorf("the installed version is not %s after the install", x.Version)
 	}
