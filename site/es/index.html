@@ -78,7 +78,7 @@
         "description": "Cortafuegos de aplicaciones web (WAF) autónomo nativo del servidor con contención, análisis de postura y parcheo para servidores web Linux y Windows. Sin proxy en la nube, sin módulos de servidor web, paquetes de políticas firmados sin conexión con ed25519 y reversión con un toque en Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
-        "softwareVersion": "1.0.0-beta.7",
+        "softwareVersion": "1.0.0-beta.8",
         "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022/2025",
         "programmingLanguage": "Go",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -98,7 +98,7 @@
           "Sin proxy en la nube ni módulos de servidor web mediante redirección nftables en Linux o reubicación de enlaces IIS/HTTP.sys en Windows",
           "Correlación HTTP-a-SO de 10 segundos con auditd, Sysmon y 6 lectores locales de solo lectura de registros de auditoría de bases de datos (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
           "Paquetes de políticas firmados sin conexión con ed25519 y verificados antes de analizarse, sin interfaz web de configuración ni acceso saliente a internet desde el agente privilegiado",
-          "Actualizaciones simuladas de un solo paquete (apt, dnf, winget, .msu firmados) con UndoInstall y sin reinicios automáticos",
+          "Actualizaciones de seguridad simuladas desde el gestor de paquetes del propio host y Windows Update (apt, dnf, winget, .msu firmados) con vuelta atrás, y reinicios solo con permiso",
           "Escaneo de postura de solo lectura en 10 tipos de hallazgos con correcciones reversibles y operaciones de archivos fijadas a la raíz del sitio",
           "Borradores opcionales de corrección de código de un solo archivo con Ollama bajo guardarraíles estrictos, listas de denegación estáticas, comprobación nativa de sintaxis, repetición benigna y reversión en 10 minutos",
           "Aprobaciones mediante botones de Telegram en lista permitida (Modo 0 Aprobación / Modo 1 Automático con reversión) y supervisor independiente fail-closed o fail-open"
@@ -1696,12 +1696,12 @@
 
           <article class="cap-card">
             <span class="cap-num">03 / PARCHEADO</span>
-            <h3>Actualizaciones simuladas por paquete</h3>
-            <p><code>packsnap</code> cruza los inventarios del host con avisos KEV, Debian, USN, CSAF y los boletines mensuales de MSRC para Windows. Cada instalación con <code>apt</code>, <code>dnf</code>, <code>winget</code> o <code>.msu</code> firmado se simula antes y admite deshacer.</p>
+            <h3>Actualizaciones de seguridad simuladas</h3>
+            <p>El agente pregunta al gestor de paquetes del propio host o a Windows Update qué actualizaciones de seguridad están pendientes, y <code>packsnap</code> cruza los inventarios del host con avisos KEV, Debian, USN, CSAF y MSRC. Cada instalación con <code>apt</code>, <code>dnf</code>, <code>winget</code>, Windows Update o <code>.msu</code> firmado se simula antes y se deshace donde la plataforma lo permite; los fallos que ya se explotan van primero.</p>
             <div class="cap-tags">
               <span class="tag-mono">packsnap windows</span>
               <span class="tag-mono">UndoInstall</span>
-              <span class="tag-mono">sin reinicio auto</span>
+              <span class="tag-mono">reinicio con permiso</span>
             </div>
           </article>
 
@@ -1935,7 +1935,7 @@
               <li><strong>Sin canal automático de descarga de reglas:</strong> los agentes nunca descargan reglas de Internet; las reglas se incluyen en cada lanzamiento y los operadores firman paquetes offline mediante <code>addpack</code>.</li>
               <li><strong>Sin interfaz web de configuración:</strong> no hay panel de administración expuesto; las aprobaciones se realizan con botones de un solo uso para usuarios autorizados en Telegram.</li>
               <li><strong>Sin control autónomo de LLM:</strong> Ollama nunca elige acciones, comandos, paquetes ni rutas; cualquier resumen que mencione acciones se descarta y se sustituye por una plantilla.</li>
-              <li><strong>Sin reinicios automáticos ni actualizaciones completas del SO:</strong> solo paquetes concretos nombrados en la instantánea tras una simulación previa; nunca ejecuta actualizaciones globales del SO ni parches de Exchange, Proxmox o SAP.</li>
+              <li><strong>Sin reinicios sin permiso ni actualizaciones completas del SO:</strong> solo las actualizaciones de seguridad listadas y los paquetes nombrados en la instantánea, tras una simulación previa; el host solo se reinicia con un toque o dentro de una ventana que el operador aprobó de antemano. Nunca ejecuta actualizaciones globales del SO ni parches de Exchange, Proxmox o SAP.</li>
               <li><strong>No orientado a appliances ni infraestructura no web:</strong> fuera de alcance para hipervisores (Proxmox, ESXi), routers/firewalls, centralitas, webmail, RDWA, eBPF o bloqueo de shells mediante Windows AppLocker.</li>
             </ul>
           </div>
