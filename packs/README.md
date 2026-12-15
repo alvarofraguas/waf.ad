@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1105 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1158 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -15,7 +15,7 @@ The front door looks for the bytes of `match` in one place, named by `where`:
 | `header` | The value of the header named in `header`, as sent, percent-decoded twice, and that decoded copy folded. This pack names `User-Agent`, and `*`, which matches the value of every request header |
 | `query-end` | The end of the decoded query and the end of each form value, as decoded and folded; a held body the same way (the whole body, each value split on `&` alone, and each field its content type gives). `;id` here matches `?cmd=x;id`, `?q=x%7Cid&p=1`, `?c=x;id&p=1` and a form body `cmd=x;id`, but not `?sort=name;identity` |
 | `method` | The request method as sent, exactly: methods are case-sensitive |
-| `body` | The whole body through the rolling window: as sent, percent-decoded twice with `+` as a space, with JSON string escapes removed, and each of those two decoded copies folded |
+| `body` | The whole body through the rolling window: as sent, percent-decoded twice with `+` as a space, with JSON string escapes removed, and each of those two decoded copies folded. Each value a held multipart or JSON body carries is matched once more as `=` and the value, so a pattern that begins with `=` finds the start of a value in every kind of body |
 
 Folding is the last step of normalization and changes only the copy that is matched, never the request that is forwarded:
 
@@ -218,6 +218,29 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.value-env-programdata` | query, body | `=%programdata%` |
 | `traversal.value-env-userprofile` | query, body | `=%userprofile%` |
 | `traversal.value-env-appdata` | query, body | `=%appdata%` |
+| `traversal.value-windows-slash` | query, body | `=/windows/` |
+| `traversal.value-windows-backslash` | query, body | `=\windows\` |
+| `traversal.value-inetpub-slash` | query, body | `=/inetpub/` |
+| `traversal.value-inetpub-backslash` | query, body | `=\inetpub\` |
+| `traversal.value-programdata-slash` | query, body | `=/programdata/` |
+| `traversal.value-programdata-backslash` | query, body | `=\programdata\` |
+| `traversal.value-program-files-slash` | query, body | `=/program files` |
+| `traversal.value-program-files-backslash` | query, body | `=\program files` |
+| `traversal.value-windows-slash-backslash` | query, body | `=/windows\` |
+| `traversal.value-windows-backslash-slash` | query, body | `=\windows/` |
+| `traversal.value-inetpub-slash-backslash` | query, body | `=/inetpub\` |
+| `traversal.value-inetpub-backslash-slash` | query, body | `=\inetpub/` |
+| `traversal.value-users-backslash` | query, body | `=\users\` |
+| `traversal.windows-system32-slash` | query, body | `/windows/system32/` |
+| `traversal.windows-system32-backslash` | query, body | `\windows\system32\` |
+| `traversal.inetpub-wwwroot-slash` | query, body | `/inetpub/wwwroot/` |
+| `traversal.inetpub-wwwroot-backslash` | query, body | `\inetpub\wwwroot\` |
+| `traversal.system32-drivers-slash` | query, body | `system32/drivers/` |
+| `traversal.system32-drivers-backslash` | query, body | `system32\drivers\` |
+| `traversal.system32-config-slash` | query, body | `system32/config/` |
+| `traversal.system32-config-backslash` | query, body | `system32\config\` |
+| `traversal.inetsrv-config-slash` | query, body | `inetsrv/config/` |
+| `traversal.inetsrv-config-backslash` | query, body | `inetsrv\config\` |
 
 ### `ssi`
 
@@ -584,6 +607,13 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `secretfile.machine-config` | query | `machine.config` |
 | `secretfile.appsettings-json` | query | `appsettings.json` |
 | `secretfile.htpasswd` | query | `/.htpasswd` |
+| `secretfile.dot-key` | query-end | `.key` |
+| `secretfile.dot-pem` | query-end | `.pem` |
+| `secretfile.dot-pfx` | query-end | `.pfx` |
+| `secretfile.dot-p12` | query-end | `.p12` |
+| `secretfile.dot-jks` | query-end | `.jks` |
+| `secretfile.dot-kdbx` | query-end | `.kdbx` |
+| `secretfile.dot-ppk` | query-end | `.ppk` |
 
 ### `nosql`
 

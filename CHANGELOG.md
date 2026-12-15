@@ -40,14 +40,60 @@
   that unit that were sent a `cmdi` pattern in the last hour, and each of
   them is looked at for the `guard-command` fix. The unit keeps running and
   every other page is served. The pages come back when their fix is applied
-  or on the operator's release. The unit is stopped as before when no such
-  page is known, when the front door does not take the rule, or when
-  another shell follows.
+  or on the operator's release.
 - **Pack list `shells:<unit>`.** A unit whose pages run a fixed command in
   their normal work can name the shape of that command line, for example
   `cmd.exe /c ping -n 1 {value}`. `{value}` is one word of letters, digits,
   `.`, `_`, `:` and `-`. A start with exactly that shape is no case and no
   hold; any other command line of the same program is judged as before.
+- **Start-of-value patterns in every kind of body.** A value in a held
+  multipart or JSON body is now also matched as `=` and the value, so the
+  patterns that begin at the start of a value apply to a multipart part and
+  a JSON string as they do to a form.
+- **Rule `traversal.short-name`.** A Windows short file name
+  (`REPORT~1.DOC`) in a path, a query or a body value is refused.
+- **Rule `xxe.external-entity`.** An XML entity declared with `SYSTEM` or
+  `PUBLIC` is refused whatever its identifier is: a URL, a path or a bare
+  name.
+- **Rule `traversal.rooted-file`.** A value that is a full path from the
+  root of the file system to a log, a key, a database, a configuration
+  file or source code is refused. The address of a page or a document is
+  not.
+- **Rule `cap.refused`.** A source with more than 100 refused requests in
+  ten minutes is refused altogether for an hour. Thresholds
+  `source-refused-requests`, `source-refused-seconds` and
+  `source-shut-seconds`; 0 for the first turns it off.
+- **Case `codefix.no-draft`.** When a page holds code a fix answers and no
+  fix could be drafted for it, the operator now gets one `needs_help` case
+  that names the file.
+- **53 more patterns** (1158 in all): Windows folders named from the root
+  of the drive without a drive letter, in both slash forms; system folders
+  anywhere in a value; and key and certificate store files at the end of a
+  value (`.key`, `.pem`, `.pfx`, `.p12`, `.jks`, `.kdbx`, `.ppk`).
+- **A hold in steps.** With `hold_service` armed, a shell from a site unit
+  is now contained first: the process is ended with everything it started,
+  on Linux and on Windows, and the unit keeps serving. The unit is stopped
+  when a second fact follows: a command named in `shells:<unit>` with text
+  added in the value's place, a new script or a denied connection from the
+  same unit near the shell, another shell after its pages were closed, or a
+  process that could not be ended. A connection the egress deny refused no
+  longer stops a unit by itself.
+- **Behind a load balancer or a content network** (`docs/load-balancers.md`).
+  - `-proxy-protocol`: the front door reads a PROXY protocol header,
+    version 1 or 2, from a trusted hop and takes the client's address from
+    it. For a balancer that passes TCP through.
+  - A request from a trusted hop keeps the hop's `X-Forwarded-Proto` and
+    `X-Forwarded-Port` where the front door sets the forwarding header, so
+    a site behind a balancer that ends TLS still knows the visitor's scheme.
+  - Threshold `hop-idle-seconds` (default 120): how long a connection from
+    a trusted hop may stay open between requests.
+  - A source refused for `block_ip` is answered 403 when it comes through
+    a trusted hop.
+
+### Changed
+
+- Threshold `hold-second-signal` now defaults to 1. Set it to 0 in a site's
+  pack to stop the unit on a shell alone, as before.
 
 ## 1.0.0-beta.7 (2026-12-15)
 

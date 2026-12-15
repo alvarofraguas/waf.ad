@@ -37,6 +37,12 @@ type sourceCaps struct {
 	longAt       int64
 	longFullAt   int64
 	longReported int64
+	// refusedUntil is the second the window of refused requests ends at,
+	// refused the requests counted in it, and shutUntil the second until
+	// which every request of the source is refused.
+	refusedUntil int64
+	refused      uint64
+	shutUntil    int64
 }
 
 // NewCaps returns an empty cap table.
@@ -48,7 +54,8 @@ func (c *Caps) get(key netip.Addr, now time.Time) *sourceCaps {
 	}
 	if len(c.sources) >= maxSources {
 		for k, s := range c.sources {
-			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil && now.Unix() >= s.longFullAt {
+			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil && now.Unix() >= s.longFullAt &&
+				now.Unix() >= s.refusedUntil && now.Unix() >= s.shutUntil {
 				delete(c.sources, k)
 			}
 		}
@@ -162,6 +169,44 @@ func (c *Caps) Request(cfg *Config, src netip.Addr, now time.Time) (over, first,
 		return true, s.requests == cfg.RateRequests+1, false
 	}
 	return false, false, false
+}
+
+// Refused counts one request of src that a rule refused. A source that is
+// refused more than RefusedRequests times in RefusedSeconds is trying one
+// request after another against the rules: it is shut out for ShutSeconds,
+// so the number of tries it has is bounded. shut is true for the request
+// that crossed the number. A source on the trusted network is not counted.
+func (c *Caps) Refused(cfg *Config, src netip.Addr, now time.Time) (shut bool) {
+	if cfg.RefusedRequests == 0 || cfg.Trusted(src) || inPrefixes(cfg.TrustedHops, src) {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.get(sourceKey(src), now)
+	if s == nil {
+		return false
+	}
+	sec := now.Unix()
+	if sec >= s.refusedUntil {
+		s.refusedUntil, s.refused = sec+cfg.RefusedSeconds, 0
+	}
+	s.refused++
+	if s.refused <= cfg.RefusedRequests || sec < s.shutUntil {
+		return false
+	}
+	s.shutUntil, s.refused = sec+cfg.ShutSeconds, 0
+	return true
+}
+
+// Shut reports whether src is shut out now (Refused).
+func (c *Caps) Shut(cfg *Config, src netip.Addr, now time.Time) bool {
+	if cfg.RefusedRequests == 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.sources[sourceKey(src)]
+	return s != nil && now.Unix() < s.shutUntil
 }
 
 // AdmitWebSocket counts an upgraded connection under its own cap.

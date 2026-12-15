@@ -702,6 +702,11 @@
       justify-content: space-between;
       gap: 16px;
     }
+    .env-second {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px dashed var(--line);
+    }
     .env-label {
       font-family: var(--font-mono);
       font-size: 11.5px;
@@ -1533,6 +1538,16 @@
           <span class="chip subtle">+ qualsevol servidor Linux HTTP/1.1 o H2 via nftables</span>
         </div>
       </div>
+      <div class="wrap env-inner env-second">
+        <div class="env-label">Funciona darrere de balancejadors i CDN</div>
+        <div class="env-chips">
+          <span class="chip">AWS Application Load Balancer</span>
+          <span class="chip">AWS Network Load Balancer</span>
+          <span class="chip">Cloudflare</span>
+          <span class="chip">HAProxy / nginx proxy</span>
+          <span class="chip subtle">adreça real del client per X-Forwarded-For o PROXY protocol v1/v2</span>
+        </div>
+      </div>
     </div>
 
     <!-- Interactive Architecture & Trust Boundary -->
@@ -1724,17 +1739,17 @@
         <div class="rules-block" id="rules">
           <div class="sec-head">
             <div class="sec-kicker">Cobertura de regles</div>
-            <h3>1105 patrons signats en 16 famílies d'atac.</h3>
+            <h3>1158 patrons signats en 16 famílies d'atac.</h3>
             <p class="sec-desc">Cada versió inclou un únic fitxer de regles signat. WAF.ad hi comprova la cadena de consulta, el cos, la ruta i les capçaleres de cada petició.</p>
           </div>
           <ul class="fam-grid">
             <li class="fam" data-family="cmdi" data-count="348"><code>cmdi</code><span class="fam-name">Injecció d'ordres</span><span class="fam-count">348</span></li>
-            <li class="fam" data-family="traversal" data-count="224"><code>traversal</code><span class="fam-name">Salt de directori</span><span class="fam-count">224</span></li>
+            <li class="fam" data-family="traversal" data-count="270"><code>traversal</code><span class="fam-name">Salt de directori</span><span class="fam-count">270</span></li>
             <li class="fam" data-family="sqli" data-count="97"><code>sqli</code><span class="fam-name">Injecció SQL</span><span class="fam-count">97</span></li>
             <li class="fam" data-family="deser" data-count="55"><code>deser</code><span class="fam-name">Deserialització insegura</span><span class="fam-count">55</span></li>
             <li class="fam" data-family="ssti" data-count="54"><code>ssti</code><span class="fam-name">Injecció de plantilles (SSTI)</span><span class="fam-count">54</span></li>
             <li class="fam" data-family="webshell" data-count="50"><code>webshell</code><span class="fam-name">Web shells</span><span class="fam-count">50</span></li>
-            <li class="fam" data-family="secretfile" data-count="46"><code>secretfile</code><span class="fam-name">Fitxers de secrets</span><span class="fam-count">46</span></li>
+            <li class="fam" data-family="secretfile" data-count="53"><code>secretfile</code><span class="fam-name">Fitxers de secrets</span><span class="fam-count">53</span></li>
             <li class="fam" data-family="nosql" data-count="42"><code>nosql</code><span class="fam-name">Injecció NoSQL</span><span class="fam-count">42</span></li>
             <li class="fam" data-family="xss" data-count="39"><code>xss</code><span class="fam-name">Cross-site scripting (XSS)</span><span class="fam-count">39</span></li>
             <li class="fam" data-family="rfi" data-count="37"><code>rfi</code><span class="fam-name">Inclusió remota de fitxers</span><span class="fam-count">37</span></li>

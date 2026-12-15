@@ -702,6 +702,11 @@
       justify-content: space-between;
       gap: 16px;
     }
+    .env-second {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px dashed var(--line);
+    }
     .env-label {
       font-family: var(--font-mono);
       font-size: 11.5px;
@@ -1533,6 +1538,16 @@
           <span class="chip subtle">+ tout serveur HTTP/1.1 ou H2 sous Linux via nftables</span>
         </div>
       </div>
+      <div class="wrap env-inner env-second">
+        <div class="env-label">Fonctionne derrière les répartiteurs de charge et CDN</div>
+        <div class="env-chips">
+          <span class="chip">AWS Application Load Balancer</span>
+          <span class="chip">AWS Network Load Balancer</span>
+          <span class="chip">Cloudflare</span>
+          <span class="chip">HAProxy / nginx proxy</span>
+          <span class="chip subtle">adresse réelle du client via X-Forwarded-For ou PROXY protocol v1/v2</span>
+        </div>
+      </div>
     </div>
 
     <!-- Interactive Architecture & Trust Boundary -->
@@ -1724,17 +1739,17 @@
         <div class="rules-block" id="rules">
           <div class="sec-head">
             <div class="sec-kicker">Couverture des règles</div>
-            <h3>1105 motifs signés dans 16 familles d'attaques.</h3>
+            <h3>1158 motifs signés dans 16 familles d'attaques.</h3>
             <p class="sec-desc">Chaque version livre un seul fichier de règles signé. WAF.ad y confronte la chaîne de requête, le corps, le chemin et les en-têtes de chaque requête.</p>
           </div>
           <ul class="fam-grid">
             <li class="fam" data-family="cmdi" data-count="348"><code>cmdi</code><span class="fam-name">Injection de commandes</span><span class="fam-count">348</span></li>
-            <li class="fam" data-family="traversal" data-count="224"><code>traversal</code><span class="fam-name">Traversée de répertoires</span><span class="fam-count">224</span></li>
+            <li class="fam" data-family="traversal" data-count="270"><code>traversal</code><span class="fam-name">Traversée de répertoires</span><span class="fam-count">270</span></li>
             <li class="fam" data-family="sqli" data-count="97"><code>sqli</code><span class="fam-name">Injection SQL</span><span class="fam-count">97</span></li>
             <li class="fam" data-family="deser" data-count="55"><code>deser</code><span class="fam-name">Désérialisation non sûre</span><span class="fam-count">55</span></li>
             <li class="fam" data-family="ssti" data-count="54"><code>ssti</code><span class="fam-name">Injection de templates (SSTI)</span><span class="fam-count">54</span></li>
             <li class="fam" data-family="webshell" data-count="50"><code>webshell</code><span class="fam-name">Web shells</span><span class="fam-count">50</span></li>
-            <li class="fam" data-family="secretfile" data-count="46"><code>secretfile</code><span class="fam-name">Fichiers de secrets</span><span class="fam-count">46</span></li>
+            <li class="fam" data-family="secretfile" data-count="53"><code>secretfile</code><span class="fam-name">Fichiers de secrets</span><span class="fam-count">53</span></li>
             <li class="fam" data-family="nosql" data-count="42"><code>nosql</code><span class="fam-name">Injection NoSQL</span><span class="fam-count">42</span></li>
             <li class="fam" data-family="xss" data-count="39"><code>xss</code><span class="fam-name">Cross-site scripting (XSS)</span><span class="fam-count">39</span></li>
             <li class="fam" data-family="rfi" data-count="37"><code>rfi</code><span class="fam-name">Inclusion de fichiers distants</span><span class="fam-count">37</span></li>

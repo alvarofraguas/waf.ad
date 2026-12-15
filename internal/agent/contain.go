@@ -108,8 +108,14 @@ type Signal struct {
 	// Unit is the service unit the operating system names as the owner.
 	Unit string
 	PID  int
-	Path string
-	Addr netip.Addr
+	// Image is the file name of the program of a process signal, where the
+	// feed gives it.
+	Image string
+	// Extended is true for a shell whose command line is one the pack
+	// names for the unit with a request's own text added.
+	Extended bool
+	Path     string
+	Addr     netip.Addr
 	// Dest is the destination of a connection signal. NotRefused is true
 	// when no deny was in force for the unit and destination: on Windows
 	// the deny covers application pools only, and not loopback.
@@ -148,6 +154,9 @@ type containment struct {
 	PID    int       `json:"pid,omitempty"`
 	At     time.Time `json:"at,omitzero"`
 	Killed []int     `json:"killed,omitempty"`
+	// Ended is true for the case of processes that were ended as the first
+	// answer to a shell, with hold_service armed (ladder.go).
+	Ended bool `json:"ended,omitempty"`
 
 	// hold_service: the unit, what kind of unit it is, when the hold began,
 	// the armed releases seen false since then, and how it ended.
@@ -204,9 +213,9 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 		// One event opens one case. With hold_service armed the held case
 		// (or the needs_help case of an owner that cannot be mapped) stands
 		// for the shell; no alert case opens beside it.
-		// The pages the shell came through are closed first; the unit is
-		// stopped only when that cannot be done (pagehold.go).
-		if action == cases.HoldService && a.holdNow(s) && (a.holdPages(ctx, s, now) || a.hold(ctx, s, now)) {
+		// The shell is contained first and the unit is stopped on evidence
+		// of a breach (ladder.go).
+		if action == cases.HoldService && a.shellHold(ctx, s, now) {
 			return
 		}
 		// An off-baseline shell is a case from the first signal and stays
@@ -231,7 +240,11 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 		a.readAlert(s, now)
 	case SignalConnection:
 		a.second(ctx, s, now)
-		if action == cases.HoldService && a.hold(ctx, s, now) {
+		// A connection the deny refused was contained by the deny. It
+		// stops the unit by itself only where a shell alone does, or when
+		// nothing refused it; beside a shell it is the second signal, and
+		// second has stopped the unit.
+		if action == cases.HoldService && (a.holdAlone() || s.NotRefused) && a.hold(ctx, s, now) {
 			return
 		}
 		a.refused(s, now)
@@ -643,29 +656,16 @@ func (a *Agent) watchChild(ctx context.Context, s Signal, now time.Time) {
 	}
 }
 
-// ThresholdHoldSecond is the site threshold that makes hold_service wait,
-// for a shell, as kill_child does: 1 holds the unit only when a new file or
-// a forbidden connection from the same unit falls inside the attribution
-// window of the shell. A page that starts a shell in its normal work then
-// opens a case and stops nothing. 0, the default, holds on the shell alone.
+// ThresholdHoldSecond is the site threshold that says what hold_service
+// does for a shell. 1, the default, contains the shell and stops the unit
+// only on evidence of a breach (ladder.go). 0 stops the unit on the shell
+// alone.
 const ThresholdHoldSecond = "hold-second-signal"
 
-// holdNow reports whether a shell holds its unit at once. With the
-// threshold set and no second signal near it, the shell is kept for
-// second() and the case of the shell opens as it does with nothing armed.
-func (a *Agent) holdNow(s Signal) bool {
+// holdAlone reports whether a shell alone stops its unit.
+func (a *Agent) holdAlone() bool {
 	p := a.store.Current()
-	if p == nil || threshold(p, ThresholdHoldSecond, 0) == 0 || s.Unit == "" {
-		return true
-	}
-	if t, ok := a.seconds[s.Unit]; ok && near(t, s.At) {
-		return true
-	}
-	if a.holds == nil {
-		a.holds = map[string]Signal{}
-	}
-	a.holds[s.Unit] = s
-	return false
+	return p == nil || threshold(p, ThresholdHoldSecond, 1) == 0
 }
 
 // second records a second signal of a unit and runs the kill_child cases of
@@ -681,7 +681,7 @@ func (a *Agent) second(ctx context.Context, s Signal, now time.Time) {
 	a.seconds[s.Unit] = s.At
 	if shell, ok := a.holds[s.Unit]; ok {
 		delete(a.holds, s.Unit)
-		if near(shell.At, s.At) && a.armed(shell) == cases.HoldService && !a.holdPages(ctx, shell, now) {
+		if near(shell.At, s.At) && a.armed(shell) == cases.HoldService {
 			a.hold(ctx, shell, now)
 		}
 	}

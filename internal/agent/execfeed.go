@@ -231,6 +231,7 @@ func (a *Agent) signalsOf(ctx context.Context, p *pack.Pack, units map[string]st
 			return nil
 		}
 		s := base
+		s.Extended = extendedShell(p, unit, ev, false)
 		s.Kind, s.Rule, s.Unit, s.Site = SignalProcess, RuleShell, unit, units[unit]
 		return []Signal{s}
 	case execfeed.KindFile:
@@ -505,4 +506,19 @@ func (a *Agent) expectedShell(p *pack.Pack, unit string, ev *execfeed.Event, fol
 type expectedCount struct {
 	n    int
 	told time.Time
+}
+
+// extendedShell reports a start that is a command the pack names for the
+// unit with a request's own text added to it (pack.ShellShape.Extended).
+func extendedShell(p *pack.Pack, unit string, ev *execfeed.Event, fold bool) bool {
+	if ev.ArgvCut {
+		return false
+	}
+	program := execfeed.Base(ev.Exe)
+	for _, entry := range p.Site.Allowlists[KeyShells+unit] {
+		if shape, err := pack.ParseShellShape(entry); err == nil && shape.Extended(program, ev.Argv, fold) {
+			return true
+		}
+	}
+	return false
 }
