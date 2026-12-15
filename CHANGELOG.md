@@ -22,6 +22,32 @@
   window. The security-updates case says which signal an id comes from. The
   new threshold `cve-lookup` (0 off, 1 on, default 1) turns the question
   off. SPEC.md section 11.3.
+- **Security updates from Windows Update (Windows).** A Windows host now
+  gets the same `patching` case as a Linux host (rule
+  `version.security-updates`), from what its own Windows Update offers and
+  has not installed. The agent asks the Windows Update Agent of the host,
+  which searches, downloads and installs from the update source the host is
+  configured for; the agent downloads nothing and changes neither the
+  update policy nor the update source. The set is the updates Windows files
+  as security updates or gives a rating, the monthly cumulative update
+  among them; drivers, feature upgrades, previews and optional updates are
+  never in it. The install is exactly the update ids of the case at their
+  revisions, and counts as done only when Windows records it. The notifier
+  reads which CVE ids a KB article fixes from the monthly documents of the
+  Microsoft Security Response Center, follows the updates a cumulative
+  update replaces as far as the host is behind, and checks the ids against
+  the CISA Known Exploited Vulnerabilities catalogue. The thresholds
+  (`security-updates`, `reboot-preapproved`, `reboot-window-start-hour`,
+  `reboot-window-hours`), the install button and the **Restart host**
+  button work as on Linux; the restart is `shutdown.exe /r`. After the
+  install the sites' health probes are asked, and a failing probe
+  uninstalls exactly those updates where Windows can; the case says how
+  many Windows recorded as uninstalled and never more. The `winget` and
+  update-package installs of the snapshot are unchanged. SPEC.md section
+  11.4 has the details and says what is checked on a live host: the scan
+  and the reading of its output are, the install and the uninstall are not
+  yet.
+
 - **Security updates from the package manager (Linux).** The agent now asks
   the host's own package manager which security updates are pending (`apt`
   on Debian and Ubuntu, `dnf` on AlmaLinux, Rocky Linux and RHEL), every 6

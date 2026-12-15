@@ -106,6 +106,7 @@ func (a Advise) check() error {
 	switch {
 	case a.Distro == "" && a.Release == "":
 	case oneOf(a.Distro, updates.Debian, updates.Ubuntu) && updates.ValidRelease(a.Release):
+	case a.Distro == updates.Windows && a.Release == "" && windowsAdvise(a):
 	default:
 		return drop("the request names no known distribution and release")
 	}

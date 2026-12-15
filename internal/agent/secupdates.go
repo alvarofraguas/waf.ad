@@ -37,8 +37,8 @@ import (
 // are collected on a later one. Such a job reads and changes the host only
 // through the Env and holds no state of the agent.
 //
-// Windows hosts are not scanned: their updates stay with the snapshot
-// (winpatch.go).
+// On a Windows host the same case is kept from what Windows Update lists:
+// winupdates.go has what differs there.
 
 // RuleUpdates is the rule of the one case that names the pending security
 // updates of the host, and of the needs_help cases about them.
@@ -317,6 +317,8 @@ func updateTargets(manager string, versions map[string]string) ([]string, error)
 				return nil, errBadPackage
 			}
 			targets = append(targets, nevra)
+		case updates.WUA:
+			targets = append(targets, name)
 		default:
 			return nil, errNoManager
 		}
@@ -381,6 +383,9 @@ func readHostFile(e *Env, name string) string {
 
 // bootID is the id the kernel gives each boot.
 func bootID(e *Env) string {
+	if e.GOOS == "windows" {
+		return winBootID(e)
+	}
 	id := strings.TrimSpace(readHostFile(e, "proc/sys/kernel/random/boot_id"))
 	if len(id) > 64 || strings.ContainsAny(id, " \t\n") {
 		return ""
@@ -392,6 +397,9 @@ func bootID(e *Env) string {
 // an update: the marker file of Debian and Ubuntu, or the answer of
 // needs-restarting where dnf is the package manager.
 func rebootRequired(ctx context.Context, e *Env, manager string) bool {
+	if manager == updates.WUA {
+		return winRebootRequired(ctx, e)
+	}
 	if manager == updates.Dnf {
 		out, _ := e.Output(ctx, dnfRebootArgv)
 		reboot, _ := updates.NeedsRestartingReboot(out)
@@ -429,6 +437,9 @@ func newerKernel(e *Env) bool {
 
 // scanHost asks the package manager for the pending security updates.
 func scanHost(ctx context.Context, e *Env) updateScan {
+	if e.GOOS == "windows" {
+		return scanWindows(ctx, e)
+	}
 	var s updateScan
 	s.manager, s.distro, s.release = updates.Host(readHostFile(e, "etc/os-release"))
 	switch s.manager {
@@ -568,6 +579,9 @@ type updateJob struct {
 // new, and change only the listed packages to the listed versions;
 // otherwise nothing is run.
 func changePackages(ctx context.Context, e *Env, job updateJob) updateDone {
+	if job.manager == updates.WUA {
+		return changeWindows(ctx, e, job)
+	}
 	d := updateDone{caseID: job.caseID, rollback: job.rollback}
 	targets, err := updateTargets(job.manager, job.versions)
 	if err != nil {
@@ -705,7 +719,7 @@ func (a *Agent) background(job func()) {
 // off, 1 on, 2 on and an exploited set installs without a tap.
 func (a *Agent) updatesMode() int {
 	p := a.store.Current()
-	if p == nil || a.env.GOOS != "linux" {
+	if p == nil || !updatesHost(a.env.GOOS) {
 		return 0
 	}
 	return min(threshold(p, ThresholdSecurityUpdates, 1), 2)
@@ -758,7 +772,7 @@ func (a *Agent) updateCase() (cases.Case, *extra, bool) {
 // openUpdateCase opens the case of a pending set or a pending restart.
 func (a *Agent) openUpdateCase(now time.Time) (cases.Case, *extra, bool) {
 	c, created, err := a.book.OpenOnce(cases.Spec{Key: a.condKey(keyUpdates), Rule: RuleUpdates, Action: cases.UpgradePackage,
-		State: cases.Patching, Reason: "The host's package manager lists security updates that are not installed, or the host must restart to finish some."}, now)
+		State: cases.Patching, Reason: updatesFrom(a.env) + " lists security updates that are not installed, or the host must restart to finish some."}, now)
 	if err != nil || !created {
 		return cases.Case{}, nil, false
 	}
@@ -830,7 +844,7 @@ func (a *Agent) describe(x *extra) {
 	case updInstalling:
 		b.WriteString("Installing " + countUpdates(n) + ": " + updates.Names(rec.Packages, 120) + ".")
 	case updRollingBack:
-		b.WriteString("A health probe failed after " + countUpdates(n) + ". The previous versions are being installed again.")
+		b.WriteString("A health probe failed after " + countUpdates(n) + ". " + rollingBackText(rec))
 	case updRebooting:
 		b.WriteString("The host is restarting to finish security updates.")
 	case updAttention:
@@ -914,7 +928,7 @@ func (a *Agent) startUpdateScan(ctx context.Context, now time.Time) {
 // case on: the advise request, the start of an install, the probes and the
 // restart of the host.
 func (a *Agent) collectUpdates(ctx context.Context, now time.Time) {
-	if a.env.GOOS != "linux" {
+	if !updatesHost(a.env.GOOS) {
 		return
 	}
 	scans, done := a.upd.take()
@@ -1243,6 +1257,10 @@ func (a *Agent) updateFinished(ctx context.Context, d updateDone, now time.Time)
 		}
 		rec.Stage, rec.Failed = updAttention, true
 		a.st.Updates.Failed = updates.Key(rec.Packages)
+		if rec.Manager == updates.WUA {
+			a.winRolledBack(c, x, d, now)
+			return
+		}
 		if d.err != nil {
 			a.logf("case %d: the rollback of the security updates did not finish: %v", c.ID, d.err)
 			rec.Note = "A health probe failed after the install and the previous versions could not be installed again."
@@ -1426,7 +1444,7 @@ func (a *Agent) runReboot(ctx context.Context, c cases.Case, x *extra, now time.
 	if err := a.saveOutbox(); err != nil {
 		a.logf("outbox not saved before the restart: %v", err)
 	}
-	if err := a.run(ctx, cmdList(rebootArgv)); err != nil {
+	if err := a.run(ctx, cmdList(hostRebootArgv(a.env))); err != nil {
 		fail("The host needs a restart to finish security updates, and the restart command failed.", err)
 	}
 }
