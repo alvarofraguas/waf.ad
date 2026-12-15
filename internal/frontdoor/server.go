@@ -49,6 +49,9 @@ type Options struct {
 	// each wait on the client outside the request head.
 	BackendTimeout time.Duration
 	IdleTimeout    time.Duration
+	// Refused, when set, reports a source the front door refuses. It is
+	// asked for the source of a request that came through a trusted hop.
+	Refused func(netip.Addr) bool
 	// WriteTimeout bounds each write of a relayed response to the client,
 	// not the response: a response may take as long as the web server and
 	// the client's link need, and a client that stops reading is dropped
@@ -872,7 +875,7 @@ func (s *Server) serveConn(c net.Conn, peer netip.AddrPort) {
 		rt := s.rt.Load()
 		// Wait for the first byte on the idle clock, then give the head
 		// the header timeout (section 9).
-		c.SetReadDeadline(time.Now().Add(s.opt.IdleTimeout))
+		c.SetReadDeadline(time.Now().Add(s.idleFor(rt.cfg, peer.Addr())))
 		b, err := cs.br.Peek(1)
 		if err != nil {
 			return
@@ -951,6 +954,18 @@ func (s *Server) respondBody(cs *connState, status int, body string) {
 		cs.c.SetReadDeadline(time.Now().Add(time.Second))
 		io.CopyN(io.Discard, cs.br, 256<<10)
 	}
+}
+
+// SetRefused sets the report of refused sources (Options.Refused). It is
+// called before Serve.
+func (s *Server) SetRefused(f func(netip.Addr) bool) { s.opt.Refused = f }
+
+// idleFor is how long a connection of peer may wait for its next request.
+func (s *Server) idleFor(cfg *Config, peer netip.Addr) time.Duration {
+	if cfg.HopIdle > s.opt.IdleTimeout && inPrefixes(cfg.TrustedHops, peer) {
+		return cfg.HopIdle
+	}
+	return s.opt.IdleTimeout
 }
 
 // source is the address a request is counted under: the TCP peer, unless the
@@ -1150,6 +1165,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	tx := &txn{s: s, rt: rt, cfg: cfg, now: s.opt.Now(), req: req}
 	tx.src = source(cfg, cs.peer.Addr(), req)
 	s.Stats.Requests.Add(1)
+	if tx.src != cs.peer.Addr() && s.opt.Refused != nil && s.opt.Refused(tx.src) {
+		// A refused source is closed as it connects. One that comes
+		// through a trusted hop shares the hop's connection, so it is
+		// answered here instead.
+		s.Stats.Refused.Add(1)
+		s.respond(cs, 403, "request refused")
+		return false
+	}
 
 	cands := candidatePaths(req.Path)
 	rules := cfg.pathRules(cands)
@@ -1430,6 +1453,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	opt := RewriteOptions{Identity: authPath && rt.failure != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
 	if cfg.ForwardHeader {
 		opt.ForwardFor = tx.src.String()
+		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
 	}
 	scan := rt.matcher.NewBodyScan()
 	bodyHits := func() bool {

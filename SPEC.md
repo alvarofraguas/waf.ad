@@ -149,6 +149,15 @@ The front door connects to the web server on its existing port and protocol. If 
 
 The source address is the TCP peer. A forwarding header is ignored unless the operator has named that proxy as a trusted hop.
 
+A site behind a load balancer or a content network names its addresses in the pack's `trusted_hops` (`docs/load-balancers.md`). Four things then follow.
+
+- The source of a request from a trusted hop is the last address of `X-Forwarded-For` that is not itself a trusted hop. The hop's own addresses are not counted against the per-source limits.
+- A source the front door refuses for the agent (`block_ip`) is closed as it connects. When it comes through a trusted hop it shares the hop's connection, so its request is answered 403 instead and the connection is closed after the answer.
+- A connection from a trusted hop may stay open with no request on it for `hop-idle-seconds` (default 120, 1 to 4000), where any other connection has 60 seconds. A balancer sends the next request on a connection it kept, so the front door must not be the first to close it: the threshold is set above the balancer's own idle time.
+- Where the front door sets the forwarding header (below), a request from a trusted hop keeps the hop's `X-Forwarded-Proto` and `X-Forwarded-Port`, each only when it is there once and holds a scheme (`http`, `https`, `ws`, `wss`) or a port number. A balancer that ends TLS sets both and replaces what the client sent; the site reads the visitor's scheme from them. Every other forwarding header is removed as before, from a hop too: a hop passes on what the client wrote in them.
+
+With `-proxy-protocol` the listener reads a PROXY protocol header, version 1 or 2, before the first byte of the client, and the source of the connection is the address it names. This is for a balancer that passes TCP through without keeping the client's address. The header is a claim about the source, so every connection must then come from a trusted hop and start with a header; one that does not is closed before anything else is read, as is one whose header names a refused source. A header that names no client (`UNKNOWN`, or the `LOCAL` command a balancer's health check sends) leaves the peer as the source. Extensions of a version 2 header are skipped, up to 4096 bytes. The header is read before the TLS handshake and has ten seconds.
+
 The web server must still see the real client address, or its own bans and logs would name loopback. On Linux the front door opens its loopback connection with the client's address as the source (V1). A web server that sees loopback is a failed spike: the site's own ban would then apply to that one address for every user. On Windows it sets one forwarding header, removes any the client sent, and the site must be configured to trust loopback as a hop. If the site is not, its own logs show loopback, and that is stated on the host record.
 
 ### 6.4 Bypass

@@ -702,6 +702,11 @@
       justify-content: space-between;
       gap: 16px;
     }
+    .env-second {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px dashed var(--line);
+    }
     .env-label {
       font-family: var(--font-mono);
       font-size: 11.5px;
@@ -1531,6 +1536,16 @@
           <span class="chip">RHEL / Alma / Rocky 9</span>
           <span class="chip">Windows Server 2019 / 2022 / 2025</span>
           <span class="chip subtle">+ qualsevol servidor Linux HTTP/1.1 o H2 via nftables</span>
+        </div>
+      </div>
+      <div class="wrap env-inner env-second">
+        <div class="env-label">Funciona darrere de balancejadors i CDN</div>
+        <div class="env-chips">
+          <span class="chip">AWS Application Load Balancer</span>
+          <span class="chip">AWS Network Load Balancer</span>
+          <span class="chip">Cloudflare</span>
+          <span class="chip">HAProxy / nginx proxy</span>
+          <span class="chip subtle">adreça real del client per X-Forwarded-For o PROXY protocol v1/v2</span>
         </div>
       </div>
     </div>

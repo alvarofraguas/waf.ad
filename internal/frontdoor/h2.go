@@ -228,7 +228,7 @@ func (s *Server) serveH2(c net.Conn, r io.Reader, peer netip.AddrPort) {
 			// timeout, however many frames carry it (section 9).
 			c.SetReadDeadline(h.blockSince.Add(s.rt.Load().cfg.HeaderTimeout))
 		default:
-			c.SetReadDeadline(time.Now().Add(s.opt.IdleTimeout))
+			c.SetReadDeadline(time.Now().Add(s.idleFor(s.rt.Load().cfg, h.peer.Addr())))
 		}
 		f, payload, err := peekH2Frame(h.br)
 		if err != nil {
