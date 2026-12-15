@@ -1042,6 +1042,9 @@ func (a *Agent) checkRelease(ctx context.Context, c cases.Case, now time.Time) {
 		}
 		return
 	}
+	if a.startedOnHost(ctx, c, k, p, now) {
+		return
+	}
 	if k.Waiting == nil {
 		k.Waiting = map[cases.Release]bool{}
 	}
@@ -1059,6 +1062,74 @@ func (a *Agent) checkRelease(ctx context.Context, c cases.Case, now time.Time) {
 			return
 		}
 	}
+}
+
+// How long after a hold the unit is first looked at, and how long it must
+// be seen running, before the case is taken as released on the host.
+const (
+	hostReleaseAfter = 30 * time.Second
+	hostReleaseFor   = 10 * time.Second
+)
+
+// startedOnHost resolves the case of a held unit that an administrator
+// started again on the host (docs/runbook.md): the unit runs, on two looks
+// at least hostReleaseFor apart. Starting a unit takes the rights the agent
+// itself has, so the start is the operator's word.
+func (a *Agent) startedOnHost(ctx context.Context, c cases.Case, k *containment, p *pack.Pack, now time.Time) bool {
+	if k.HeldAt.IsZero() || now.Sub(k.HeldAt) < hostReleaseAfter {
+		return false
+	}
+	kind, name, ok := a.holdTarget(p, k.HoldUnit)
+	if !ok || kind != k.HoldKind || !a.unitRuns(ctx, kind, name) {
+		if !k.RunningAt.IsZero() {
+			k.RunningAt, a.dirty = time.Time{}, true
+		}
+		return false
+	}
+	if k.RunningAt.IsZero() {
+		k.RunningAt, a.dirty = now, true
+		return false
+	}
+	if now.Sub(k.RunningAt) < hostReleaseFor {
+		return false
+	}
+	k.StartFailed, k.Released = false, "host"
+	if _, err := a.book.Move(c.ID, cases.Resolved, cases.CauseReleaseTrue, now); err != nil {
+		a.logf("case %d: %v", c.ID, err)
+		return false
+	}
+	a.logf("case %d: unit %s was started on the host; the hold is released", c.ID, k.HoldUnit)
+	a.dirty = true
+	return true
+}
+
+// unitRuns reports whether the service manager says the unit runs now.
+func (a *Agent) unitRuns(ctx context.Context, kind, name string) bool {
+	if a.env.Output == nil {
+		return false
+	}
+	switch kind {
+	case holdSystemd:
+		// is-active exits non-zero for a unit that is not active and still
+		// prints its state.
+		out, _ := a.env.Output(ctx, []string{"systemctl", "is-active", name})
+		return strings.TrimSpace(out) == "active"
+	case holdService:
+		out, err := a.env.Output(ctx, []string{system32(a.env, "sc.exe"), "query", name})
+		if err != nil {
+			return false
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if f := strings.Fields(line); len(f) >= 4 && f[0] == "STATE" {
+				return f[3] == "RUNNING"
+			}
+		}
+		return false
+	case holdPool:
+		out, err := a.env.Output(ctx, []string{a.appcmd(), "list", "apppool", "/name:" + name, "/text:state"})
+		return err == nil && strings.TrimSpace(out) == "Started"
+	}
+	return false
 }
 
 // release starts a held unit again: by is the release that became true, or

@@ -1502,3 +1502,54 @@ func TestHoldServiceWaitsForASecondSignal(t *testing.T) {
 		t.Fatalf("without the threshold the shell ran %v", got)
 	}
 }
+
+// A held unit that an administrator starts again on the host is released:
+// the case is resolved once the unit is seen running twice, and not before
+// the hold has settled. A unit that is still stopped stays held.
+func TestHoldIsReleasedByAStartOnTheHost(t *testing.T) {
+	ctx := context.Background()
+	const ask = "systemctl is-active fixture.service"
+	c := newContain(t, "linux", arm(RuleShell, cases.HoldService))
+	c.a.Signal(ctx, child(120, t0), t0)
+	if len(c.byState(cases.Held)) != 1 {
+		t.Fatalf("not held: %+v", c.a.Book().List())
+	}
+	c.host.outputs[ask] = "inactive\n"
+	c.a.checkReleases(ctx, t0.Add(time.Minute))
+	c.a.checkReleases(ctx, t0.Add(2*time.Minute))
+	if len(c.byState(cases.Held)) != 1 {
+		t.Fatal("a stopped unit was released")
+	}
+	// Running, but only just after the hold: not looked at yet.
+	c.host.outputs[ask] = "active\n"
+	d := newContain(t, "linux", arm(RuleShell, cases.HoldService))
+	d.host.outputs[ask] = "active\n"
+	d.a.Signal(ctx, child(120, t0), t0)
+	d.a.checkReleases(ctx, t0.Add(5*time.Second))
+	d.a.checkReleases(ctx, t0.Add(20*time.Second))
+	if len(d.byState(cases.Held)) != 1 {
+		t.Fatal("released before the hold settled")
+	}
+	// Seen running once is not enough; seen again later it is.
+	c.a.checkReleases(ctx, t0.Add(3*time.Minute))
+	if len(c.byState(cases.Held)) != 1 {
+		t.Fatal("released on the first look")
+	}
+	// Stopped again in between: the count starts over.
+	c.host.outputs[ask] = "inactive\n"
+	c.a.checkReleases(ctx, t0.Add(4*time.Minute))
+	c.host.outputs[ask] = "active\n"
+	c.a.checkReleases(ctx, t0.Add(5*time.Minute))
+	if len(c.byState(cases.Held)) != 1 {
+		t.Fatal("released after a stop in between")
+	}
+	c.a.checkReleases(ctx, t0.Add(5*time.Minute+15*time.Second))
+	hold := c.byAction(cases.HoldService)
+	if len(hold) != 1 || hold[0].State != cases.Resolved || c.a.extras[hold[0].ID].Contain.Released != "host" {
+		t.Fatalf("hold case %+v", hold)
+	}
+	// The agent itself ran nothing but the stop.
+	if got := c.host.argvs(); len(got) != 1 || got[0] != "systemctl stop fixture.service" {
+		t.Fatalf("ran %v", got)
+	}
+}

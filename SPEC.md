@@ -257,7 +257,7 @@ A unit whose pages start a program in their normal work names each such start in
 
 For a shell, `hold_service` acts on the shell alone. A site whose pages start a shell in their normal work can set the pack threshold `hold-second-signal` to 1: the unit is then held only when a new file or a forbidden connection from the same unit falls inside the attribution window of the shell, the rule `kill_child` follows. The shell alone still opens its case, which stays `open` until an operator acknowledges it. The default, 0, holds on the shell alone.
 
-A held unit starts again when the first armed release becomes true after the hold began. A release that was already true before the hold does not count.
+A held unit starts again when the first armed release becomes true after the hold began. A unit that an administrator starts again on the host is taken as released too: from thirty seconds after the hold the agent asks the service manager whether the unit runs, and a unit seen running on two looks at least ten seconds apart resolves the case, with `host` as the release. A release that was already true before the hold does not count.
 
 | Release | Condition |
 |---|---|

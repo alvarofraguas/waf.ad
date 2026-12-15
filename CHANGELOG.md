@@ -25,6 +25,10 @@
   `cmd.exe /c ping -n 1 {value}`. `{value}` is one word of letters, digits,
   `.`, `_`, `:` and `-`. A start with exactly that shape is no case and no
   hold; any other command line of the same program is judged as before.
+- **A hold is released by a start on the host.** When an administrator
+  starts a held unit again on the host (`systemctl start`, `Start-WebAppPool`,
+  `sc.exe start`), the agent sees the unit running on two looks and
+  resolves the case, as the runbook describes.
 - **Behind a load balancer or a content network** (`docs/load-balancers.md`).
   - `-proxy-protocol`: the front door reads a PROXY protocol header,
     version 1 or 2, from a trusted hop and takes the client's address from
