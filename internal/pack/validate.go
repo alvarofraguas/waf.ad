@@ -108,7 +108,7 @@ var osRules = map[string]bool{
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
 	"db_audit_missing": true, "db_forbidden_statement": true, "db_audit_entry_unusable": true,
 	"egress.deny": true, "egress.new-destination": true,
-	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true,
+	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "version.security-updates": true,
 	"pack.expired": true, "pack.new-signing-key": true, "pack.problems": true, "pack.signatures": true,
 	// The agent's own state and the ring measurement.
 	"agent_integrity": true, "ring_too_small": true, "case_limit_reached": true,
@@ -264,6 +264,13 @@ var thresholdRanges = map[string][2]uint64{
 	// armed template fix applies by itself, and the rollback window.
 	"codefix-max-lines":        {0, 400},
 	"codefix-rollback-seconds": {60, 24 * 3600},
+	// Security updates from the package manager (SPEC section 11): off, on,
+	// or on with exploited sets installed without a tap; whether the host
+	// may restart without a tap, and the hours of the day it may.
+	"security-updates":         {0, 2},
+	"reboot-preapproved":       {0, 1},
+	"reboot-window-start-hour": {0, 23},
+	"reboot-window-hours":      {1, 24},
 }
 
 func (v *validator) thresholds() {

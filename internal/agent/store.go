@@ -78,6 +78,9 @@ type extra struct {
 	// back to PrevVersion.
 	InstallProbeID uint64    `json:"install_probe_id,omitempty"`
 	InstallProbeAt time.Time `json:"install_probe_at,omitzero"`
+	// Updates is the pending set of the security-updates case
+	// (secupdates.go).
+	Updates *updateRecord `json:"updates,omitempty"`
 	// Link numbers the notifier connection that acknowledged the notice.
 	Link uint64 `json:"-"`
 }
@@ -150,6 +153,9 @@ type savedState struct {
 	FixWrites map[string]codefix.Applied `json:"fix_writes,omitempty"`
 	// Request is the last id of a draft or a probe asked of the notifier.
 	Request uint64 `json:"request,omitempty"`
+	// Updates is what is kept about security updates for the host as a
+	// whole.
+	Updates updateHost `json:"updates,omitzero"`
 	// DroppedHits counts the hits that were not filed because the book held
 	// its limit of cases.
 	DroppedHits uint64 `json:"dropped_hits,omitempty"`

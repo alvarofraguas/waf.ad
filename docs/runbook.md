@@ -85,6 +85,45 @@ the operator.
    (`apt-get install --simulate` or `dnf install --assumeno`).
 3. Tap **Apply** in Telegram to install, or **Acknowledge** to dismiss.
 
+#### Security updates (`version.security-updates`)
+
+On Linux one `patching` case names the security updates the host's package
+manager lists as pending (SPEC.md section 11.2). Its detail lists the
+packages and, when any, the CVE ids that are known to be exploited.
+
+1. Read the detail. "The exploited check did not run" means the notifier
+   could not read the vendor's advisories or the CISA catalogue; nothing was
+   treated as exploited. The notifier's log names the source.
+2. When every site is in `auto-sites`, or the pack sets `security-updates`
+   to 2 and the set holds an exploited CVE, the install starts by itself.
+   Otherwise tap **Approve install**. The agent installs exactly the listed
+   packages at the listed versions, restarts the services that run old code,
+   and asks the sites' health probes.
+3. A `needs_help` case of the same rule says what went wrong:
+   - *the simulation would remove a package, install one that is not
+     installed, or change a package outside the listed set*: nothing was
+     installed. Run `apt-get -s upgrade` (or `dnf upgrade --security
+     --assumeno`) on the host, resolve what it shows, and tap **Approve
+     install** again.
+   - *a health probe failed*: the previous versions were installed again (or
+     could not be; the reason says which). The set is not installed again
+     without a tap. Find out why the site did not answer before you approve
+     it again.
+4. "N more need a new package" in the detail: these updates need a package
+   from outside the security archive, and the agent does not install them.
+   Install them by hand (`apt-get dist-upgrade`). A new kernel package from
+   the security archive is installed with the set.
+5. When the detail says the host needs a restart: tap **Restart host** to
+   restart at once, or restart the host yourself at a time you choose. With
+   `reboot-preapproved` = 1 in the pack the host restarts by itself, at once
+   for a set with an exploited CVE and otherwise inside
+   `reboot-window-start-hour` / `reboot-window-hours` (host local time). The
+   chat is told before the host goes down. After the boot the agent checks
+   that no restart is needed any more, asks the health probes and resolves
+   the case; when the host still asks for a restart or a probe fails, a
+   `needs_help` case says so.
+6. To turn the scan off for a host, set `security-updates` to 0 in the pack.
+
 ## Operational scenarios
 
 ### Bypassed site (`bypassed_until_operator`)

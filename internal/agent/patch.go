@@ -298,6 +298,10 @@ func (a *Agent) versionMatched(c cases.Case, now time.Time) {
 // in force still has that snapshot line.
 func (a *Agent) install(ctx context.Context, c cases.Case, now time.Time) error {
 	x := a.extra(c.ID)
+	if x.Updates != nil {
+		// The case of the package manager's security updates.
+		return a.installUpdatesTapped(ctx, c, now)
+	}
 	line := pack.SnapshotLine{Package: x.Item, FixedVersion: x.Version}
 	if !a.installerHere(x.Installer) || !snapshotLine(a.store.Current(), x.Item, x.Version, x.Installer) {
 		return errors.New("the pack in force no longer names this install")
