@@ -567,6 +567,51 @@ func TestSignInWithEmptyPassword(t *testing.T) {
 	}
 }
 
+// A sign-in that names an account and has no password field is reported, and
+// refused when the pack arms it.
+func TestSignInWithNoPasswordField(t *testing.T) {
+	form := func(path, body string) []byte {
+		return post(path, "application/x-www-form-urlencoded", []byte(body))
+	}
+	s := newSite(t, nil)
+	want(t, s.do(srcA, form("/login", "username=alice")), 200)
+	ev, ok := s.event(RuleLoginNoPassword)
+	if !ok || ev.Action != cases.AlertOnly || ev.Account != "alice" {
+		t.Fatalf("login.no-password = %+v, %v", ev, ok)
+	}
+
+	a := newSite(t, func(p *pack.Pack) { p.Site.Arming[RuleLoginNoPassword] = cases.Reject })
+	for _, body := range []string{
+		"username=alice",
+		"username=alice&remember=1",
+		"ctl00%24Main%24UserName=alice&ctl00%24Main%24Button=Sign+in",
+		"username=alice&compass=north",
+	} {
+		want(t, a.do(srcA, form("/login", body)), 403)
+	}
+	want(t, a.do(srcA, post("/login", "application/json", []byte(`{"username":"alice"}`))), 403)
+	if len(a.web.got()) != 0 {
+		t.Fatal("a sign-in with no password field reached the web server")
+	}
+	n := a.count(RuleLoginNoPassword)
+	for _, body := range []string{
+		"username=alice&password=fixture-pass",
+		"username=alice&password=", // the other rule's
+		"username=&remember=1",
+		"remember=1",
+	} {
+		want(t, a.do(srcB, form("/login", body)), 200)
+	}
+	// The password in the query, a view of the page, and a path that is
+	// not a login.
+	want(t, a.do(srcB, form("/login?password=fixture-pass", "username=alice")), 200)
+	want(t, a.do(srcB, get("/login?username=alice")), 200)
+	want(t, a.do(srcB, form("/profile", "username=alice")), 200)
+	if a.count(RuleLoginNoPassword) != n {
+		t.Fatal("a request that is not a sign-in without a password field was reported")
+	}
+}
+
 // SPEC.md section 19: a foreign Origin on a state-changing method is
 // alert_only.
 func TestForeignOrigin(t *testing.T) {

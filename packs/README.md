@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1158 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1181 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -95,6 +95,8 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.paren-sleep-sp` | query, body | `(sleep (` |
 | `sqli.select-sleep-sp` | query, body | `select sleep (` |
 | `sqli.comma-sleep-sp` | query, body | `,sleep (` |
+| `sqli.plus-sleep` | query, body | `'+sleep(` |
+| `sqli.quote-hash` | query-end | `'#` |
 | `sqli.pipe-sleep-sp` | query, body | `\|sleep (` |
 | `sqli.minus-sleep-sp` | query, body | `-sleep (` |
 | `sqli.star-sleep-sp` | query, body | `*sleep (` |
@@ -231,6 +233,16 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.value-inetpub-slash-backslash` | query, body | `=/inetpub\` |
 | `traversal.value-inetpub-backslash-slash` | query, body | `=\inetpub/` |
 | `traversal.value-users-backslash` | query, body | `=\users\` |
+| `traversal.value-selinux` | query, body | `=/selinux/` |
+| `traversal.value-lost-found` | query, body | `=/lost+found/` |
+| `traversal.value-private-etc` | query, body | `=/private/etc/` |
+| `traversal.value-private-var` | query, body | `=/private/var/` |
+| `traversal.value-volumes` | query, body | `=/volumes/` |
+| `traversal.value-cygdrive` | query, body | `=/cygdrive/` |
+| `traversal.value-snap` | query, body | `=/snap/` |
+| `traversal.value-nfs` | query, body | `=/nfs/` |
+| `traversal.value-htdocs` | query, body | `=/htdocs/` |
+| `traversal.value-secrets` | query, body | `=/secrets/` |
 | `traversal.windows-system32-slash` | query, body | `/windows/system32/` |
 | `traversal.windows-system32-backslash` | query, body | `\windows\system32\` |
 | `traversal.inetpub-wwwroot-slash` | query, body | `/inetpub/wwwroot/` |
