@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Code fix `guard-command`.** The page a `cmdi` rule matched is now a
+  candidate for a code fix, like the page of an `sqli`, `xss`, `traversal`
+  or `rfi` rule. The agent looks in the file for a process started with a
+  value joined into its command line, and the fix that is recognized adds a
+  strict test of that value before the process and refuses the request that
+  does not pass: letters, digits, `.`, `_`, `:` and `-` only, anchored at
+  both ends. It removes nothing. The same checks, rollback window and Undo
+  apply as for the other kinds, and a pack may arm it as a template.
+
 ## 1.0.0-beta.7 (2026-12-15)
 
 ### Added

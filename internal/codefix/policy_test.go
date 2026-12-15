@@ -12,12 +12,13 @@ func TestFixFor(t *testing.T) {
 		"xss.script-tag":          TemplateEscape,
 		"traversal.dot-dot":       TemplatePath,
 		"rfi.remote-include":      TemplatePath,
+		"cmdi.amp-whoami-body":    TemplateCommand,
 	} {
 		if got, ok := FixFor(rule); !ok || got != want {
 			t.Errorf("%s: %q %v, want %q", rule, got, ok, want)
 		}
 	}
-	for _, rule := range []string{"scanner.tool-name", "cmdi.shell-word", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
+	for _, rule := range []string{"scanner.tool-name", "ssti.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
 		if got, ok := FixFor(rule); ok && rule != "sqli" {
 			t.Errorf("%s: a fix of kind %q answers it", rule, got)
 		}
@@ -98,6 +99,18 @@ func TestWeak(t *testing.T) {
 		{"php open by a value", PHP, TemplatePath, "<?php\n$f = fopen($dir . $_GET['f'], 'r');\n", 1},
 		{"php open by fixed text", PHP, TemplatePath, "<?php\n$f = fopen('/var/data/list.txt', 'r');\ninclude 'header.php';\n", 0},
 		{"php open after a check", PHP, TemplatePath, "<?php\n$p = realpath($dir . '/' . $name);\nif (strpos($p, $dir) !== 0) { exit; }\n$f = fopen($p, 'r');\n", 0},
+		{"php command joined to a value", PHP, TemplateCommand, "<?php\n$out = shell_exec(\"ping -c 1 \" . $host);\n", 1},
+		{"php command with a value inside", PHP, TemplateCommand, "<?php\nsystem(\"ping -c 1 $host\");\n", 1},
+		{"php fixed command", PHP, TemplateCommand, "<?php\n$out = shell_exec(\"uptime\");\nsystem('df -h');\n", 0},
+		{"php quoted value", PHP, TemplateCommand, "<?php\n$out = shell_exec(\"ping -c 1 \" . escapeshellarg($host));\n", 0},
+		{"php command after a test", PHP, TemplateCommand, "<?php\nif (!preg_match('/^[A-Za-z0-9.:-]+$/', $host)) {\n    http_response_code(400);\n    exit;\n}\n$out = shell_exec(\"ping -c 1 \" . $host);\n", 0},
+		{"php command after a loose test", PHP, TemplateCommand, "<?php\nif (!preg_match('/^.+$/', $host)) { exit; }\n$out = shell_exec(\"ping -c 1 \" . $host);\n", 1},
+		{"php statement run by a method", PHP, TemplateCommand, "<?php\n$n = $pdo->exec(\"DELETE FROM t WHERE id = \" . $id);\n", 0},
+		{"aspx process arguments", CSharp, TemplateCommand, "var psi = new System.Diagnostics.ProcessStartInfo(\"cmd.exe\", \"/c ping -n 1 \" + host);\nvar p = System.Diagnostics.Process.Start(psi);\n", 1},
+		{"python shell command", Python, TemplateCommand, "out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)\nos.system('uptime')\n", 1},
+		{"python shell by a name", Python, TemplateCommand, "subprocess.run(cmd, shell=True)\n", 1},
+		{"go shell line", Go, TemplateCommand, "out, err := exec.Command(\"sh\", \"-c\", \"ping -c 1 \"+host).Output()\n", 1},
+		{"java runtime exec", Java, TemplateCommand, "Process p = Runtime.getRuntime().exec(\"ping -c 1 \" + host);\n", 1},
 		{"debug flag on", Python, TemplateDebug, "DEBUG = True\nALLOWED = ['x']\n", 1},
 		{"debug flag off", Python, TemplateDebug, "DEBUG = False\n", 0},
 	} {

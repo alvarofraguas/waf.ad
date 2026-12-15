@@ -20,13 +20,16 @@ const (
 	// TemplatePath inserts a path-canonicalization check before a file
 	// open and removes nothing.
 	TemplatePath Template = "canonicalize-path"
+	// TemplateCommand inserts a check of a value before the process it is
+	// handed to and removes nothing.
+	TemplateCommand Template = "guard-command"
 	// TemplateDebug turns one debug flag off.
 	TemplateDebug Template = "debug-off"
 )
 
 // Templates returns the closed set, in spec order.
 func Templates() []Template {
-	return []Template{TemplateSQL, TemplateEscape, TemplatePath, TemplateDebug}
+	return []Template{TemplateSQL, TemplateEscape, TemplatePath, TemplateCommand, TemplateDebug}
 }
 
 // ValidTemplate reports whether name is one of the set.
@@ -60,6 +63,8 @@ func Recognize(lang Lang, p *Patch) (Template, bool) {
 		return TemplateSQL, true
 	case canonicalized(lang, added, removed, string(p.Result)):
 		return TemplatePath, true
+	case guarded(lang, added, removed, string(p.Result)):
+		return TemplateCommand, true
 	}
 	return "", false
 }
@@ -342,7 +347,7 @@ func parameterized(lang Lang, added, removed []string) bool {
 var (
 	canonical = regexp.MustCompile(`\b(?:realpath|abspath|resolve|normalize|realpathSync|getCanonicalPath|getCanonicalFile|toRealPath|toAbsolutePath|GetFullPath|expand_path|Clean|Abs|EvalSymlinks)\s*\(`)
 	prefixed  = regexp.MustCompile(`\b(?:strpos|strncmp|str_starts_with|startswith|startsWith|StartsWith|start_with\?|HasPrefix|Rel|commonpath|is_relative_to|relative)\s*\(?`)
-	rejects   = regexp.MustCompile(`^(?:return|exit|die|abort|raise|throw|halt|head|http_response_code|http\.Error|res\.(?:status|sendStatus)|w\.WriteHeader|Response\.StatusCode\s*=|response\.sendError|context\.Response\.StatusCode\s*=)\b`)
+	rejects   = regexp.MustCompile(`^(?:return|exit|die|abort|raise|throw|halt|head|http_response_code|http\.Error|res\.(?:status|sendStatus)|w\.WriteHeader|Response\.StatusCode\s*=|response\.sendError|context\.Response\.StatusCode\s*=)(?:\b|\s)`)
 	opens     = regexp.MustCompile(`\b(?:fopen|file_get_contents|readfile|file|open|send_file|send_from_directory|sendFile|readFile|readFileSync|createReadStream|download|FileInputStream|FileReader|newInputStream|readAllBytes|readAllLines|OpenRead|ReadAllText|ReadAllBytes|OpenText|PhysicalFile|TransmitFile|WriteFile|File\.open|File\.read|IO\.read|Open|ReadFile|ServeFile)\s*\(|\bFile\.(?:open|read|binread|new)\b|\b(?:include|require)(?:_once)?\b`)
 	keyword   = regexp.MustCompile(`^(?:if|unless|elif|else|end|try|catch|\}\s*else)\b`)
 )
@@ -387,6 +392,143 @@ func canonicalized(lang Lang, added, removed []string, result string) bool {
 		end := i + len(added)
 		for _, next := range lines[end:min(end+3, len(lines))] {
 			if opens.MatchString(next) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ---- guard-command -----------------------------------------------------------
+
+var (
+	// processCall is a call that starts a process or hands a line to a
+	// shell, by a name no other call has.
+	processCall = regexp.MustCompile(`\b(?:shell_exec|passthru|popen|proc_open|execSync|execFileSync|spawnSync)\s*\(|` +
+		`\bos\s*\.\s*(?:system|popen)\s*\(|\bsubprocess\s*\.\s*\w+\s*\(|\b(?:child_process|cp)\s*\.\s*(?:exec|execFile|spawn)\w*\s*\(|` +
+		`\bgetRuntime\s*\(\s*\)\s*\.\s*exec\s*\(|\bnew\s+ProcessBuilder\b|` +
+		`\bProcess\s*\.\s*Start\s*\(|\bProcessStartInfo\b|\.\s*Arguments\s*=|` +
+		`\bexec\s*\.\s*Command(?:Context)?\s*\(|\bIO\s*\.\s*popen\b|\bOpen3\s*\.\s*\w+|%x[\[{(]`)
+	// plainProcessCall is "system(" or "exec(". A method of that name
+	// ($pdo->exec, db.exec) is another call.
+	plainProcessCall = regexp.MustCompile(`(?:(?:->|::|\.)\s*)?\b(?:system|exec)\s*\(`)
+	// shellFlag is Python's request for a shell.
+	shellFlag = regexp.MustCompile(`\bshell\s*=\s*True\b`)
+
+	// shellQuoted is a value passed through the language's own shell
+	// quoting.
+	shellQuoted = regexp.MustCompile(`\b(?:escapeshellarg|escapeshellcmd|shlex\s*\.\s*quote|pipes\s*\.\s*quote|Shellwords\s*\.\s*(?:escape|shellescape))\s*\(|\.\s*shellescape\b`)
+	// patternTest is a test of a value against a pattern.
+	patternTest = regexp.MustCompile(`\b(?:preg_match|fullmatch|IsMatch|MatchString)\s*\(|\bre\s*\.\s*match\s*\(|\.\s*(?:matches|test|match\?)\s*\(|=~|!~`)
+	// classTest is a test that a value is letters and digits only, or one
+	// address or number.
+	classTest = regexp.MustCompile(`\bctype_(?:alnum|digit|xdigit)\s*\(|\.\s*(?:isalnum|isdigit|isdecimal)\s*\(|\bfilter_var\s*\([^)]*\bFILTER_VALIDATE_(?:IP|INT)\b`)
+	// strictPattern is a pattern anchored at both ends that lets through
+	// letters, digits, ".", "_", ":" and "-" and nothing else: no blank, no
+	// quote and none of the characters a shell reads as its own.
+	strictPattern = regexp.MustCompile(`(\^|\\A)(?:(?:\[(?:a-z|A-Z|0-9|a-f|A-F|\\[-.dw]|[A-Za-z0-9_.:])+-?\]|\\[dw]|\\\.|[A-Za-z0-9_:-])(?:[+*?]|\{\d+(?:,\d*)?\})?)+(\$|\\[zZ])([/#~][A-Za-z]*)?`)
+	// manyLines makes "^" and "$" match at every line of a value.
+	manyLines = regexp.MustCompile(`(?i)\bmultiline\b|\bre\s*\.\s*M\b`)
+	// negated says a test is of the value that does not pass.
+	negated = regexp.MustCompile(`!\s*[\w\\(@$]|!~|\bnot\s|\bunless\b|===?\s*(?:0|false|null|nil|None|False)\b|\bis\s+None\b`)
+)
+
+// runsProcess reports whether a line starts a process or a shell.
+func runsProcess(line string) bool {
+	if processCall.MatchString(line) || shellFlag.MatchString(line) {
+		return true
+	}
+	for _, m := range plainProcessCall.FindAllString(line, -1) {
+		if c := m[0]; c != '-' && c != ':' && c != '.' {
+			return true
+		}
+	}
+	return false
+}
+
+// processArgs returns what follows the first call of a line that starts a
+// process or a shell.
+func processArgs(line string) (string, bool) {
+	at := -1
+	if m := processCall.FindStringIndex(line); m != nil {
+		at = m[1]
+	}
+	for _, m := range plainProcessCall.FindAllStringIndex(line, -1) {
+		if c := line[m[0]]; c != '-' && c != ':' && c != '.' && (at < 0 || m[1] < at) {
+			at = m[1]
+		}
+	}
+	if at < 0 {
+		if !shellFlag.MatchString(line) {
+			return "", false
+		}
+		at = 0
+	}
+	return line[at-min(at, 1):], true
+}
+
+// strictTest reports whether a line tests a value so that only letters,
+// digits, ".", "_", ":" and "-" pass. In Ruby "^" and "$" are the ends of a
+// line, so the pattern must be anchored with \A and \z there; the same
+// holds anywhere a pattern is read line by line.
+func strictTest(lang Lang, line string) bool {
+	if classTest.MatchString(line) {
+		return true
+	}
+	if !patternTest.MatchString(line) || manyLines.MatchString(line) {
+		return false
+	}
+	for _, m := range strictPattern.FindAllStringSubmatch(line, -1) {
+		lineAnchors := m[1] == "^" || m[2] == "$"
+		if lang == Ruby && lineAnchors {
+			continue
+		}
+		if len(m[3]) > 1 && strings.ContainsAny(m[3][1:], "mMxX") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// guarded: nothing is removed; the added lines test a value against a
+// strict pattern and refuse the request when it does not pass; and the
+// process the value is handed to follows them in the patched file.
+func guarded(lang Lang, added, removed []string, result string) bool {
+	if _, ok := denyLists[lang]; !ok || len(removed) != 0 {
+		return false
+	}
+	var tested, refused bool
+	for _, l := range added {
+		switch {
+		case strictTest(lang, l) && negated.MatchString(l) && keyword.MatchString(l):
+			tested = true
+			// A test and its refusal on one line.
+			if i := strings.IndexAny(l, "{:"); i >= 0 && rejects.MatchString(strings.TrimSpace(strings.TrimLeft(l[i+1:], "{ "))) {
+				refused = true
+			}
+		case rejects.MatchString(l):
+			refused = true
+		case bareLine.MatchString(l), keyword.MatchString(l) && !strings.Contains(l, "("):
+		default:
+			return false
+		}
+	}
+	if !tested || !refused {
+		return false
+	}
+	lines := meaningful(strings.Split(result, "\n"))
+	for i := 0; i+len(added) <= len(lines); i++ {
+		block := true
+		for j := range added {
+			block = block && lines[i+j] == added[j]
+		}
+		if !block {
+			continue
+		}
+		end := i + len(added)
+		for _, next := range lines[end:min(end+4, len(lines))] {
+			if runsProcess(next) {
 				return true
 			}
 		}
