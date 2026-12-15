@@ -29,9 +29,14 @@ type sourceCaps struct {
 	// the requests counted in it.
 	rateUntil int64
 	requests  uint64
-	// longUntil and longRequests are the same for the longer window.
-	longUntil    int64
-	longRequests uint64
+	// The long window is an allowance that refills at a steady rate:
+	// longLeft is what is left of it at longAt (Unix nanoseconds; 0 before
+	// the first request). longFullAt is the second it is whole again, and
+	// longReported the second it was last reported as used up.
+	longLeft     float64
+	longAt       int64
+	longFullAt   int64
+	longReported int64
 }
 
 // NewCaps returns an empty cap table.
@@ -43,7 +48,7 @@ func (c *Caps) get(key netip.Addr, now time.Time) *sourceCaps {
 	}
 	if len(c.sources) >= maxSources {
 		for k, s := range c.sources {
-			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil && now.Unix() >= s.longUntil {
+			if s.conns == 0 && s.ws == 0 && s.second != now.Unix() && now.Unix() >= s.rateUntil && now.Unix() >= s.longFullAt {
 				delete(c.sources, k)
 			}
 		}
@@ -103,15 +108,20 @@ func (c *Caps) Release(cfg *Config, src netip.Addr) {
 	}
 }
 
-// Request counts one request of src in the two request windows of the site:
-// the short one, which bounds a burst, and the long one, which bounds what a
-// source that stays under the short limit can send over minutes. over is
-// true for each request past either number in its window, and first only
-// for the one that crossed it, so a window is reported once. long says the
-// long window is the one that is over. A source on the trusted network, and
-// a trusted hop that stands for many clients under its own address, are not
-// counted. A table that is full counts nothing for a source it does not
-// hold: the connection caps still bound it.
+// Request counts one request of src against the two request limits of the
+// site. The short window bounds a burst: past its number every request is
+// over until the window ends. The long window bounds what a source that
+// stays under the short limit can send over minutes. It is an allowance of
+// LongRateRequests that refills evenly over LongRateSeconds: a source that
+// has used it up is over for each request the refill does not cover, so it
+// is held to the steady rate rather than shut out until a window ends. over
+// is true for a request past either limit. first is true for the request
+// that crossed the short number, and for the long window once in
+// LongRateSeconds, so each is reported once. long says the long window is
+// the one that is over. A source on the trusted network, and a trusted hop
+// that stands for many clients under its own address, are not counted. A
+// table that is full counts nothing for a source it does not hold: the
+// connection caps still bound it.
 func (c *Caps) Request(cfg *Config, src netip.Addr, now time.Time) (over, first, long bool) {
 	if (cfg.RateRequests == 0 && cfg.LongRateRequests == 0) || cfg.Trusted(src) || inPrefixes(cfg.TrustedHops, src) {
 		return false, false, false
@@ -126,13 +136,27 @@ func (c *Caps) Request(cfg *Config, src netip.Addr, now time.Time) (over, first,
 	if sec >= s.rateUntil {
 		s.rateUntil, s.requests = sec+cfg.RateSeconds, 0
 	}
-	if sec >= s.longUntil {
-		s.longUntil, s.longRequests = sec+cfg.LongRateSeconds, 0
-	}
 	s.requests++
-	s.longRequests++
-	if cfg.LongRateRequests > 0 && s.longRequests > cfg.LongRateRequests {
-		return true, s.longRequests == cfg.LongRateRequests+1, true
+	if cfg.LongRateRequests > 0 && cfg.LongRateSeconds > 0 {
+		whole := float64(cfg.LongRateRequests)
+		perSecond := whole / float64(cfg.LongRateSeconds)
+		ns := now.UnixNano()
+		if s.longAt == 0 || ns < s.longAt {
+			s.longLeft = whole
+		} else if s.longLeft += float64(ns-s.longAt) / 1e9 * perSecond; s.longLeft > whole {
+			s.longLeft = whole
+		}
+		s.longAt = ns
+		if s.longLeft < 1 {
+			s.longFullAt = sec + cfg.LongRateSeconds
+			first = s.longReported == 0 || sec >= s.longReported+cfg.LongRateSeconds || sec < s.longReported
+			if first {
+				s.longReported = sec
+			}
+			return true, first, true
+		}
+		s.longLeft--
+		s.longFullAt = sec + int64((whole-s.longLeft)/perSecond) + 1
 	}
 	if cfg.RateRequests > 0 && s.requests > cfg.RateRequests {
 		return true, s.requests == cfg.RateRequests+1, false

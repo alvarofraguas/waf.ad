@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 970 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1105 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -160,6 +160,64 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.dots-four-backslash` | path, query, body | `....\` |
 | `traversal.dotdot-slash-backslash` | query, body | `../..\` |
 | `traversal.dotdot-backslash-slash` | query, body | `..\../` |
+| `traversal.value-drive-a-backslash` | query, body | `=a:\` |
+| `traversal.value-drive-a-slash` | query, body | `=a:/` |
+| `traversal.value-drive-b-backslash` | query, body | `=b:\` |
+| `traversal.value-drive-b-slash` | query, body | `=b:/` |
+| `traversal.value-drive-e-backslash` | query, body | `=e:\` |
+| `traversal.value-drive-e-slash` | query, body | `=e:/` |
+| `traversal.value-drive-f-backslash` | query, body | `=f:\` |
+| `traversal.value-drive-f-slash` | query, body | `=f:/` |
+| `traversal.value-drive-g-backslash` | query, body | `=g:\` |
+| `traversal.value-drive-g-slash` | query, body | `=g:/` |
+| `traversal.value-drive-h-backslash` | query, body | `=h:\` |
+| `traversal.value-drive-h-slash` | query, body | `=h:/` |
+| `traversal.value-drive-i-backslash` | query, body | `=i:\` |
+| `traversal.value-drive-i-slash` | query, body | `=i:/` |
+| `traversal.value-drive-j-backslash` | query, body | `=j:\` |
+| `traversal.value-drive-j-slash` | query, body | `=j:/` |
+| `traversal.value-drive-k-backslash` | query, body | `=k:\` |
+| `traversal.value-drive-k-slash` | query, body | `=k:/` |
+| `traversal.value-drive-l-backslash` | query, body | `=l:\` |
+| `traversal.value-drive-l-slash` | query, body | `=l:/` |
+| `traversal.value-drive-m-backslash` | query, body | `=m:\` |
+| `traversal.value-drive-m-slash` | query, body | `=m:/` |
+| `traversal.value-drive-n-backslash` | query, body | `=n:\` |
+| `traversal.value-drive-n-slash` | query, body | `=n:/` |
+| `traversal.value-drive-o-backslash` | query, body | `=o:\` |
+| `traversal.value-drive-o-slash` | query, body | `=o:/` |
+| `traversal.value-drive-p-backslash` | query, body | `=p:\` |
+| `traversal.value-drive-p-slash` | query, body | `=p:/` |
+| `traversal.value-drive-q-backslash` | query, body | `=q:\` |
+| `traversal.value-drive-q-slash` | query, body | `=q:/` |
+| `traversal.value-drive-r-backslash` | query, body | `=r:\` |
+| `traversal.value-drive-r-slash` | query, body | `=r:/` |
+| `traversal.value-drive-s-backslash` | query, body | `=s:\` |
+| `traversal.value-drive-s-slash` | query, body | `=s:/` |
+| `traversal.value-drive-t-backslash` | query, body | `=t:\` |
+| `traversal.value-drive-t-slash` | query, body | `=t:/` |
+| `traversal.value-drive-u-backslash` | query, body | `=u:\` |
+| `traversal.value-drive-u-slash` | query, body | `=u:/` |
+| `traversal.value-drive-v-backslash` | query, body | `=v:\` |
+| `traversal.value-drive-v-slash` | query, body | `=v:/` |
+| `traversal.value-drive-w-backslash` | query, body | `=w:\` |
+| `traversal.value-drive-w-slash` | query, body | `=w:/` |
+| `traversal.value-drive-x-backslash` | query, body | `=x:\` |
+| `traversal.value-drive-x-slash` | query, body | `=x:/` |
+| `traversal.value-drive-y-backslash` | query, body | `=y:\` |
+| `traversal.value-drive-y-slash` | query, body | `=y:/` |
+| `traversal.value-drive-z-backslash` | query, body | `=z:\` |
+| `traversal.value-drive-z-slash` | query, body | `=z:/` |
+| `traversal.value-dev-shm` | query, body | `=/dev/shm/` |
+| `traversal.value-dev-fd` | query, body | `=/dev/fd/` |
+| `traversal.value-dev-stdin` | query, body | `=/dev/stdin` |
+| `traversal.value-dev-tcp` | query, body | `=/dev/tcp/` |
+| `traversal.value-env-windir` | query, body | `=%windir%` |
+| `traversal.value-env-systemroot` | query, body | `=%systemroot%` |
+| `traversal.value-env-systemdrive` | query, body | `=%systemdrive%` |
+| `traversal.value-env-programdata` | query, body | `=%programdata%` |
+| `traversal.value-env-userprofile` | query, body | `=%userprofile%` |
+| `traversal.value-env-appdata` | query, body | `=%appdata%` |
 
 ### `ssi`
 
@@ -440,6 +498,20 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xss.form-tag` | query | `<form` |
 | `xss.object-tag` | query | `<object` |
 | `xss.embed-tag` | query | `<embed` |
+| `xss.anchor-href` | query | `<a href` |
+| `xss.img-tag` | query | `<img␣` |
+| `xss.style-tag` | query | `<style` |
+| `xss.link-tag` | query | `<link␣` |
+| `xss.svg-tag` | query | `<svg` |
+| `xss.video-tag` | query | `<video` |
+| `xss.audio-tag` | query | `<audio` |
+| `xss.details-tag` | query | `<details` |
+| `xss.input-tag` | query | `<input␣` |
+| `xss.button-tag` | query | `<button` |
+| `xss.body-tag` | query | `<body␣` |
+| `xss.marquee-tag` | query | `<marquee` |
+| `xss.math-tag` | query | `<math` |
+| `xss.textarea-tag` | query | `<textarea` |
 
 ### `scanner`
 
@@ -507,6 +579,11 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `secretfile.private-key-pem` | query, body | `privkey.pem` |
 | `secretfile.ssl-private` | query, body | `/ssl/private/` |
 | `secretfile.letsencrypt` | query, body | `/letsencrypt/` |
+| `secretfile.web-config` | query | `web.config` |
+| `secretfile.applicationhost-config` | query | `applicationhost.config` |
+| `secretfile.machine-config` | query | `machine.config` |
+| `secretfile.appsettings-json` | query | `appsettings.json` |
+| `secretfile.htpasswd` | query | `/.htpasswd` |
 
 ### `nosql`
 

@@ -672,11 +672,14 @@ func isOctal(c byte) bool { return c >= '0' && c <= '7' }
 
 // cookieValues returns the value of each cookie as the header carries it
 // and, for a quoted value with escapes, also as cookieUnquoted reads it.
+// Spaces and tabs around the name and around the value are not part of
+// either, as a cookie parser reads `name = "value"`.
 func cookieValues(values []string) []string {
 	var out []string
 	for _, v := range values {
 		for _, pair := range strings.Split(v, ";") {
-			name, value, _ := strings.Cut(strings.TrimSpace(pair), "=")
+			name, value, _ := strings.Cut(pair, "=")
+			name, value = strings.TrimSpace(name), strings.TrimSpace(value)
 			if name == "" || len(out) >= 2*maxFields {
 				continue
 			}

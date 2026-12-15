@@ -39,6 +39,12 @@ func TestCookieValues(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("cookieValues = %q, want %q", got, want)
 	}
+	// Spaces and tabs around the name and the value are not part of them.
+	got = cookieValues([]string{"a = 1; b =\t\"two\" ;c\t= \"x\\056y\"", ` = e`})
+	want = []string{"1", "two", `x\056y`, "x.y"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("cookieValues with spaces = %q, want %q", got, want)
+	}
 }
 
 // A header pattern is also looked for in a quoted cookie value as a parser
@@ -56,6 +62,8 @@ func TestHeaderPatternInQuotedCookie(t *testing.T) {
 		{"cookie", "a=fixture.marker", true},
 		{"cookie", `a="fixture\056marker"`, true},
 		{"Cookie", `x=1; a="FIXTURE\056Marker"; y=2`, true},
+		{"cookie", `a = "fixture\056marker"`, true},
+		{"cookie", "x=1;a\t=\t\"fixture\\056marker\"", true},
 		{"cookie", `a="fixture\057marker"`, false},
 		{"cookie", `a=fixture\056marker`, false},
 		{"x-other", `a="fixture\056marker"`, false},
