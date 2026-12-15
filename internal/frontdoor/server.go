@@ -1241,7 +1241,20 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		s.logReject(tx.now, tx.lastRule, tx.lastAction, tx.src, req.Method, req.Path, code, rid)
 		s.respondWithID(cs, code, text, rid)
+		// A request a rule refused counts against its source, and the
+		// source that keeps trying is shut out (cap.refused).
+		if code == 403 && !answered && tx.lastRule != RuleCapRefused && s.caps.Refused(cfg, tx.src, tx.now) {
+			s.emit(Event{Time: tx.now, Rule: RuleCapRefused, Action: cases.Reject, Source: tx.src,
+				Detail: "refused=" + strconv.FormatUint(cfg.RefusedRequests, 10) + " shut=" + strconv.FormatInt(cfg.ShutSeconds, 10) + "s"})
+		}
 		return false
+	}
+
+	// A source that was shut out for the requests the rules refused.
+	if s.caps.Shut(cfg, tx.src, tx.now) {
+		tx.flags |= FlagHit
+		tx.lastRule, tx.lastAction = RuleCapRefused, cases.Reject
+		return refuse(403, "request refused")
 	}
 
 	// One source, more requests than the site allows it in the window
@@ -1298,7 +1311,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	shapes := valueShapes(nil, decodeTwice([]byte(req.Path), false))
 	shapes = valueShapes(shapes, decodeTwice([]byte(req.RawQuery), true))
 	for _, f := range queryFields {
-		shapes = valueShapes(shapes, f.Value)
+		shapes = fieldShapes(shapes, f.Value)
 	}
 	for _, rule := range shapes {
 		if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "head") {
@@ -1731,7 +1744,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				if named {
 					scan.Value(f.Value)
 				}
-				bodyShapes = valueShapes(bodyShapes, f.Value)
+				bodyShapes = fieldShapes(bodyShapes, f.Value)
 			}
 			for _, rule := range bodyShapes {
 				if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "body") {

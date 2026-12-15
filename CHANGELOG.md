@@ -34,6 +34,17 @@
 - **Rule `xxe.external-entity`.** An XML entity declared with `SYSTEM` or
   `PUBLIC` is refused whatever its identifier is: a URL, a path or a bare
   name.
+- **Rule `traversal.rooted-file`.** A value that is a full path from the
+  root of the file system to a log, a key, a database, a configuration
+  file or source code is refused. The address of a page or a document is
+  not.
+- **Rule `cap.refused`.** A source with more than 100 refused requests in
+  ten minutes is refused altogether for an hour. Thresholds
+  `source-refused-requests`, `source-refused-seconds` and
+  `source-shut-seconds`; 0 for the first turns it off.
+- **Case `codefix.no-draft`.** When a page holds code a fix answers and no
+  fix could be drafted for it, the operator now gets one `needs_help` case
+  that names the file.
 - **53 more patterns** (1158 in all): Windows folders named from the root
   of the drive without a drive letter, in both slash forms; system folders
   anywhere in a value; and key and certificate store files at the end of a

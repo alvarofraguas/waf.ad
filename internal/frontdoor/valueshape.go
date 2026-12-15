@@ -8,6 +8,12 @@ import "bytes"
 //	traversal.short-name   a Windows short file name, "REPORT~1.DOC": the
 //	                       second name NTFS keeps for a file, which names
 //	                       the file without one letter of its long name
+//	traversal.rooted-file  a value that is a path from the root of the
+//	                       file system to a file kept for the server and
+//	                       not for a visitor: a log, a key, a database, a
+//	                       configuration file. A page takes the name of a
+//	                       page or a document from a visitor; it has no
+//	                       reason to be handed one of these by full path
 //	xxe.external-entity    an XML entity declared with an external
 //	                       identifier, SYSTEM or PUBLIC, whatever the
 //	                       identifier is: a URL, a path, a bare name
@@ -16,6 +22,7 @@ import "bytes"
 // observed like a pattern.
 const (
 	RuleShortName      = "traversal.short-name"
+	RuleRootedFile     = "traversal.rooted-file"
 	RuleExternalEntity = "xxe.external-entity"
 )
 
@@ -57,6 +64,55 @@ func shortName(v []byte) bool {
 		}
 	}
 	return false
+}
+
+// serverFiles are the extensions of files a server keeps for itself.
+var serverFiles = map[string]bool{
+	"log": true, "jsonl": true, "ndjson": true, "key": true, "pem": true, "pfx": true, "p12": true, "jks": true, "kdbx": true, "ppk": true,
+	"crt": true, "cer": true, "der": true, "db": true, "sqlite": true, "sqlite3": true, "mdb": true, "mdf": true, "ldf": true, "bak": true,
+	"sql": true, "dump": true, "dmp": true, "ini": true, "conf": true, "cnf": true, "cfg": true, "config": true, "env": true, "yml": true,
+	"yaml": true, "toml": true, "properties": true, "htpasswd": true, "evtx": true, "reg": true, "ps1": true, "bat": true, "cmd": true,
+	"sys": true, "so": true, "cs": true, "vb": true, "ascx": true, "asax": true,
+	"cshtml": true, "java": true, "class": true, "war": true, "jar": true,
+	"inc": true, "old": true, "orig": true, "swp": true, "tmp": true, "history": true,
+}
+
+// rootedFile reports a value that is one rooted path to a server file: it
+// begins with "/" or "\" and a name, has two segments or more, holds no
+// white space, "?", "#", "=" or "&", and ends in a file name with one of
+// the extensions above. "//host/…" is a URL without its scheme and is not
+// that, and a page address ("/account/index.php", "/default.aspx") has no
+// such extension.
+func rootedFile(v []byte) bool {
+	if len(v) < 4 || len(v) > 1024 || v[0] != '/' && v[0] != '\\' || v[1] == '/' || v[1] == '\\' {
+		return false
+	}
+	segments, dot := 1, -1
+	for i := 1; i < len(v); i++ {
+		switch c := v[i]; {
+		case c == '/' || c == '\\':
+			segments++
+			dot = -1
+		case c == '.':
+			dot = i
+		case c <= ' ' || c == '?' || c == '#' || c == '=' || c == '&' || c == '<' || c == '>' || c == '"':
+			return false
+		}
+	}
+	if segments < 2 || dot < 0 || dot == len(v)-1 {
+		return false
+	}
+	ext := make([]byte, 0, 12)
+	for _, c := range v[dot+1:] {
+		if len(ext) == 12 {
+			return false
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		ext = append(ext, c)
+	}
+	return serverFiles[string(ext)]
 }
 
 var entityOpen = []byte("<!entity")
@@ -114,6 +170,21 @@ func valueShapes(found []string, v []byte) []string {
 	}
 	if externalEntity(v) {
 		add(RuleExternalEntity)
+	}
+	return found
+}
+
+// fieldShapes is valueShapes for one named value of a query or a body: a
+// value on its own can also be a rooted path to a server file.
+func fieldShapes(found []string, v []byte) []string {
+	found = valueShapes(found, v)
+	if rootedFile(v) {
+		for _, r := range found {
+			if r == RuleRootedFile {
+				return found
+			}
+		}
+		found = append(found, RuleRootedFile)
 	}
 	return found
 }

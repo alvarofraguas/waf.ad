@@ -2,6 +2,7 @@ package frontdoor
 
 import (
 	"testing"
+	"time"
 
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/pack"
@@ -89,16 +90,18 @@ func TestValueShapesAreRefused(t *testing.T) {
 	const form = "application/x-www-form-urlencoded"
 	const entity = `<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x SYSTEM "note.txt">]><r>&x;</r>`
 	for name, req := range map[string][]byte{
-		"short name in the path":  get("/files/REPORT~1.DOC"),
-		"short name in the query": get("/download?file=report~1.doc"),
-		"encoded twice":           get("/download?file=report%257E1.doc"),
-		"short name in a form":    post("/download", form, []byte("file=REPORT~1.DOC")),
-		"short name in JSON":      post("/download", "application/json", []byte(`{"file":"docs/REPORT~1.DOC"}`)),
-		"entity in an XML body":   post("/import", "text/xml", []byte(entity)),
-		"entity in a form value":  post("/import", form, []byte("xml=%3C!ENTITY+x+SYSTEM+%22note.txt%22%3E")),
-		"entity in a part":        post("/import", "multipart/form-data; boundary=b", []byte("--b\r\nContent-Disposition: form-data; name=\"xml\"\r\n\r\n"+entity+"\r\n--b--\r\n")),
-		"entity in UTF-16":        post("/import", "text/xml; charset=utf-16le", utf16le(entity)),
-		"entity in the query":     get("/import?xml=%3C!ENTITY%20x%20PUBLIC%20%22i%22%20%22note.txt%22%3E"),
+		"short name in the path":   get("/files/REPORT~1.DOC"),
+		"short name in the query":  get("/download?file=report~1.doc"),
+		"encoded twice":            get("/download?file=report%257E1.doc"),
+		"short name in a form":     post("/download", form, []byte("file=REPORT~1.DOC")),
+		"short name in JSON":       post("/download", "application/json", []byte(`{"file":"docs/REPORT~1.DOC"}`)),
+		"entity in an XML body":    post("/import", "text/xml", []byte(entity)),
+		"entity in a form value":   post("/import", form, []byte("xml=%3C!ENTITY+x+SYSTEM+%22note.txt%22%3E")),
+		"entity in a part":         post("/import", "multipart/form-data; boundary=b", []byte("--b\r\nContent-Disposition: form-data; name=\"xml\"\r\n\r\n"+entity+"\r\n--b--\r\n")),
+		"entity in UTF-16":         post("/import", "text/xml; charset=utf-16le", utf16le(entity)),
+		"rooted server file":       get("/download?file=/data/log/attempts.jsonl"),
+		"rooted server file, part": post("/download", "multipart/form-data; boundary=b", []byte("--b\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n/data/keys/signing.key\r\n--b--\r\n")),
+		"entity in the query":      get("/import?xml=%3C!ENTITY%20x%20PUBLIC%20%22i%22%20%22note.txt%22%3E"),
 	} {
 		if r := s.do(srcA, req); r.Status != 403 {
 			t.Errorf("%s: status %d", name, r.Status)
@@ -108,10 +111,69 @@ func TestValueShapesAreRefused(t *testing.T) {
 		t.Fatalf("%d requests reached the web server", n)
 	}
 	want(t, s.do(srcA, get("/download?file=report.doc&v=pkg~1.2.3")), 200)
+	want(t, s.do(srcA, get("/login?ReturnUrl=%2fAccount%2fdefault.aspx")), 200)
 	want(t, s.do(srcA, post("/import", "text/xml", []byte(`<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x "a value">]><r>&x;</r>`))), 200)
 
 	alert := newSite(t, func(p *pack.Pack) {
 		p.Site.Arming[RuleShortName] = cases.AlertOnly
 	})
 	want(t, alert.do(srcA, get("/download?file=report~1.doc")), 200)
+}
+
+func TestRootedFile(t *testing.T) {
+	for v, want := range map[string]bool{
+		"/data/log/attempts.jsonl":   true,
+		`\data\keys\signing.key`:     true,
+		"/Data/App/Settings.CONFIG":  true,
+		"/app/store/main.sqlite":     true,
+		"/x/y.log":                   true,
+		"/account/index.php":         false,
+		"/default.aspx":              false,
+		"/Account/Login.aspx":        false,
+		"/docs/report.pdf":           false,
+		"/downloads/setup.exe":       false,
+		"/attempts.jsonl":            false, // one segment: a file of the site's own folder
+		"//cdn.example.test/a/b.log": false,
+		"/search?q=a.log":            false,
+		"/a b/c.log":                 false,
+		"logs/attempts.jsonl":        false,
+		"/a/b.log/c":                 false,
+		"/a/b.":                      false,
+		"/a/b":                       false,
+		"":                           false,
+	} {
+		if got := rootedFile([]byte(v)); got != want {
+			t.Errorf("%q: %v, want %v", v, got, want)
+		}
+	}
+}
+
+// A source the rules keep refusing is shut out for a time: its tries are
+// bounded. Another source is served, and so is this one afterwards.
+func TestSourceThatKeepsTryingIsShutOut(t *testing.T) {
+	s := newSite(t, func(p *pack.Pack) {
+		p.Site.Thresholds["source-refused-requests"] = 3
+		p.Site.Thresholds["source-refused-seconds"] = 60
+		p.Site.Thresholds["source-shut-seconds"] = 300
+	})
+	bad := get("/download?file=report~1.doc")
+	for i := 0; i < 4; i++ {
+		want(t, s.do(srcA, bad), 403)
+	}
+	// Shut out: an ordinary request is refused too.
+	want(t, s.do(srcA, get("/")), 403)
+	want(t, s.do(srcB, get("/")), 200)
+	if n := s.count(RuleCapRefused); n != 1 {
+		t.Fatalf("%d cap.refused events, want 1", n)
+	}
+	s.advance(301 * time.Second)
+	want(t, s.do(srcA, get("/")), 200)
+
+	// Under the number, and with the threshold at 0, nothing is shut.
+	quiet := newSite(t, func(p *pack.Pack) { p.Site.Thresholds["source-refused-requests"] = 0 })
+	for i := 0; i < 150; i++ {
+		quiet.do(srcA, bad)
+		quiet.advance(time.Second)
+	}
+	want(t, quiet.do(srcA, get("/")), 200)
 }
