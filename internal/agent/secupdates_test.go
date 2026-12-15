@@ -1118,3 +1118,24 @@ func TestUpdateArgvWithANewPackage(t *testing.T) {
 		t.Fatalf("plain %q, fresh %q", plain, fresh)
 	}
 }
+
+// A kernel under /boot that is newer than the one that runs is a restart
+// that is needed, with or without the file a host tool writes for it.
+func TestNewerKernelNeedsARestart(t *testing.T) {
+	u := newUpdates(t, nil)
+	e := u.a.env
+	if rebootRequired(context.Background(), e, updates.Apt) {
+		t.Fatal("no kernel, no file")
+	}
+	u.hostFile("proc/sys/kernel/osrelease", "6.1.0-27-fixture-amd64\n")
+	u.hostFile("boot/vmlinuz-6.1.0-27-fixture-amd64", "")
+	u.hostFile("boot/vmlinuz-6.1.0-9-fixture-amd64", "")
+	u.hostFile("boot/initrd.img-6.1.0-28-fixture-amd64", "")
+	if rebootRequired(context.Background(), e, updates.Apt) {
+		t.Fatal("the running kernel is the newest")
+	}
+	u.hostFile("boot/vmlinuz-6.1.0-28-fixture-amd64", "")
+	if !rebootRequired(context.Background(), e, updates.Apt) {
+		t.Fatal("a newer kernel is installed")
+	}
+}

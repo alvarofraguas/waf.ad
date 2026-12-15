@@ -84,6 +84,10 @@
   same unit near the shell, another shell after its pages were closed, or a
   process that could not be ended. A connection the egress deny refused no
   longer stops a unit by itself.
+- **A newer installed kernel is a restart that is needed.** On Debian and
+  Ubuntu the agent compares the kernels under `/boot` with the one that
+  runs, so a host with no tool that writes `/run/reboot-required` still
+  gets its restart asked for after a kernel update.
 - **Behind a load balancer or a content network** (`docs/load-balancers.md`).
   - `-proxy-protocol`: the front door reads a PROXY protocol header,
     version 1 or 2, from a trusted hop and takes the client's address from
