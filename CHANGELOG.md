@@ -4,6 +4,24 @@
 
 ### Added
 
+- **Known vulnerabilities of the attacks a host sees.** The agent counts,
+  per site, the kinds of attack the front door refuses (the rule family:
+  `traversal`, `sqli`, `cmdi`, `xxe`, `ssrf`, `xss`, `ssti`, `deser`, `rfi`
+  and the others with a weakness class), and when a kind was refused at
+  least 3 times in 24 hours it asks the notifier which known vulnerabilities
+  of that kind the host's products have at their installed version (new
+  wire messages `cvelookup` and `cvelooked`). The notifier reads the NIST
+  NVD CVE API by product name and version and marks the ids of the CISA
+  catalogue; nothing else is read, and only product names and versions
+  leave the host. One `needs_help` case per site and kind names them (rule
+  `version.attacked-cve`). On Debian, Ubuntu and the RHEL family an id is
+  named only when the distribution's own security data says a pending update
+  fixes it. Such an id now counts as exploited for the security updates,
+  like an entry of the catalogue: with `security-updates` = 2 the set
+  installs without a tap, and a pre-approved restart does not wait for its
+  window. The security-updates case says which signal an id comes from. The
+  new threshold `cve-lookup` (0 off, 1 on, default 1) turns the question
+  off. SPEC.md section 11.3.
 - **Security updates from the package manager (Linux).** The agent now asks
   the host's own package manager which security updates are pending (`apt`
   on Debian and Ubuntu, `dnf` on AlmaLinux, Rocky Linux and RHEL), every 6

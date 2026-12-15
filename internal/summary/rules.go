@@ -65,5 +65,6 @@ var ruleWords = map[string]string{
 	"login.abuse":                  "one source failed the site's login many times in a short period",
 	"login.spray":                  "many sources each tried a few passwords across many accounts",
 	"login.success-after-failures": "a login succeeded for an account right after many failures from several sources",
+	"version.attacked-cve":         "the front door refuses requests of a kind of attack for which a product on the host has known vulnerabilities at its installed version",
 	"egress.denied":                "a process of the web service tried to connect to a destination it is not allowed to reach",
 }

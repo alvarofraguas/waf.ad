@@ -156,6 +156,9 @@ type savedState struct {
 	// Updates is what is kept about security updates for the host as a
 	// whole.
 	Updates updateHost `json:"updates,omitzero"`
+	// CVE is what is kept of the refused attacks and of the known
+	// vulnerabilities asked about them (cvematch.go).
+	CVE cveState `json:"cve,omitzero"`
 	// DroppedHits counts the hits that were not filed because the book held
 	// its limit of cases.
 	DroppedHits uint64 `json:"dropped_hits,omitempty"`

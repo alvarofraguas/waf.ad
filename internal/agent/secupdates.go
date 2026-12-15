@@ -768,12 +768,12 @@ func (a *Agent) openUpdateCase(now time.Time) (cases.Case, *extra, bool) {
 	return c, x, true
 }
 
-// exploitedIDs returns the CVE ids of the set that are known to be
-// exploited. Today the one signal is the list of known exploited
-// vulnerabilities as the notifier matched it against the set. A second
-// signal, a front-door rule hit tagged with a CVE id, belongs here: its ids
-// would be added to these when they are among the ids of the set.
-func (a *Agent) exploitedIDs(rec *updateRecord) []string { return rec.Exploited }
+// exploitedIDs returns the CVE ids of the set that count as exploited.
+// There are two signals: the list of known exploited vulnerabilities as the
+// notifier matched it against the set, and the attacks this host itself
+// sees (cvematch.go): an id of the set whose kind of attack the front door
+// refuses here.
+func (a *Agent) exploitedIDs(rec *updateRecord) []string { return a.withOwnHits(rec) }
 
 // updateHelp opens the needs_help case of one condition of the updates.
 func (a *Agent) updateHelp(base, reason string, now time.Time) {
@@ -816,9 +816,7 @@ func (a *Agent) describe(x *extra) {
 	switch rec.Stage {
 	case updPending:
 		b.WriteString(countUpdates(n) + " pending: " + updates.Names(rec.Packages, 96) + ".")
-		if len(exploited) > 0 {
-			b.WriteString(" Known exploited: " + idList(exploited, 3) + ".")
-		}
+		b.WriteString(a.exploitedWords(rec, " Known exploited: ", 3))
 		switch {
 		case !rec.Advised:
 		case !rec.Checked && rec.Unlooked > 0 && rec.Unlooked < n:
@@ -842,9 +840,7 @@ func (a *Agent) describe(x *extra) {
 	default:
 		if n > 0 {
 			b.WriteString("Installed " + countUpdates(n) + ": " + updates.Names(rec.Packages, 80) + ".")
-			if len(exploited) > 0 {
-				b.WriteString(" Fixes known exploited " + idList(exploited, 2) + ".")
-			}
+			b.WriteString(a.exploitedWords(rec, " Fixes known exploited ", 2))
 			if len(rec.Restarted) > 0 {
 				b.WriteString(fmt.Sprintf(" Restarted %d services.", len(rec.Restarted)))
 			}

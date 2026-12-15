@@ -464,7 +464,7 @@ So package names and a release codename leave the host, to the Ubuntu service on
 
 A security update can bring a package that is not installed yet: a kernel comes as a package of its own beside the one that runs. On Debian and Ubuntu the agent reads `apt-get -s upgrade --with-new-pkgs` when the plain simulation keeps packages back, and takes its result only when every new package comes from a security archive; the new packages are then part of the set, at their versions, the install runs without `--only-upgrade`, and afterwards they are marked as installed automatically (`apt-mark auto`), so the package manager may clean them up with the package that brought them. With one new package from any other archive the agent keeps to the upgrades that need none, counts the rest, and leaves them to the operator. On AlmaLinux, Rocky Linux and RHEL a package installed in more than one build is in the set as a new build; the simulation may then remove an older build of that same package, which is how dnf bounds the number of kernels, and nothing else. A rollback returns the upgraded packages to their versions and leaves a package that came new installed. Otherwise nothing is installed and one `needs_help` case says so. The versions before the install are recorded. The install runs beside the agent's pass.
 
-Who may start it without a tap: the rule of "Auto mode" above (every site of the pack in `auto-sites`), or `security-updates` = 2 and a set that holds a known exploited CVE, whatever the sites' mode. Otherwise the case offers the install button. A set whose install was refused, failed or was rolled back is not started again without a tap.
+Who may start it without a tap: the rule of "Auto mode" above (every site of the pack in `auto-sites`), or `security-updates` = 2 and a set that holds a CVE that counts as exploited (one on the catalogue, or one of section 11.3), whatever the sites' mode. Otherwise the case offers the install button. A set whose install was refused, failed or was rolled back is not started again without a tap.
 
 **After the install.** Services that still run old code are restarted with `systemctl try-restart`: the ones `needrestart -b` names (Debian, Ubuntu) or `needs-restarting -s` names (dnf) when that tool is installed, otherwise only the units of the pack's unit map. Never restarted: a unit with a protected prefix (`ssh`, `wea-`, `systemd-`, `dbus`, `init`), a unit that carries logins or the network (`user@`, `getty@`, `serial-getty@`, `networking`, `NetworkManager`, `network-manager`), and a unit a `hold_service` keeps stopped. Then the first health probe of each site is asked of the notifier, as after an auto install. A failing probe installs the recorded previous versions again under the same simulation rule and opens `needs_help`; when the rollback's simulation is refused or it fails, the new versions stay and `needs_help` says so. With no failing probe and no restart of the host needed, the case is resolved.
 
@@ -482,7 +482,62 @@ Before the restart the case says "The host is restarting to finish security upda
 | `reboot-window-start-hour` | 0 to 23, default 3 |
 | `reboot-window-hours` | 1 to 24, default 2 |
 
-Not done: a second exploited signal (a front-door rule hit tagged with a CVE id), Windows, and updates that are not from a security archive.
+A second exploited signal, the attacks this host itself sees, is section 11.3. Not done: Windows, and updates that are not from a security archive.
+
+### 11.3 Known vulnerabilities of the attacks this host sees
+
+The second exploited signal of section 11.2: not what is exploited somewhere, but what this host is being attacked with. The agent connects the kinds of attack the front door refuses with the known vulnerabilities of what the host runs. No model takes part, and a model writes none of the text.
+
+**From a refused request to a weakness class.** The family of a front-door rule names a kind of attack. One fixed table in `internal/updates` gives each kind its weakness ids (CWE):
+
+| Rule family | Weakness ids |
+|---|---|
+| `sqli` | CWE-89 |
+| `nosql` | CWE-943 |
+| `ldap` | CWE-90 |
+| `xpath` | CWE-643 |
+| `traversal`, and the rule `request.path-dots` | CWE-22, CWE-23, CWE-36 |
+| `rfi` | CWE-98, CWE-829 |
+| `cmdi` | CWE-77, CWE-78 |
+| `xxe` | CWE-611 |
+| `ssrf` | CWE-918 |
+| `xss` | CWE-79, CWE-80 |
+| `ssti` | CWE-94, CWE-1336 |
+| `ssi` | CWE-97 |
+| `deser` | CWE-502 |
+
+Every other family (`scanner`, `webshell`, `secretfile`, `cap`, `login`, `session`, `request` and the rest) names no weakness of a product and maps to nothing. A pack cannot add to the table.
+
+**What counts as an attack.** Per site and kind, the agent counts the requests the front door refused (`reject`) in the last 24 hours, from the hit records it already reads: the rule, the time and the count, nothing else of a request. A kind counts for a site once 3 requests of it were refused in that time; one stray request is not an attack. A rule in observe mode refuses nothing and counts for nothing.
+
+**Which products.** The agent reads nothing new of the host for this. A product is a package it already knows with its installed version, and only one that is in the second fixed table of `internal/updates`, which gives a package name its vendor and product name in the NVD product dictionary (nginx, Apache httpd, PHP, Tomcat, Jetty, Node.js, Python, Ruby, uWSGI, HAProxy, libxml2, OpenSSL, MariaDB, MySQL, PostgreSQL):
+
+- Linux: the packages of the pending security updates of section 11.2, by source package name where the package manager gives one, and only a package the distribution's security data names at least one CVE id for.
+- Windows: the lines of the pack's snapshot that the Windows package manager installs (`winget`), at the version it lists.
+
+The version asked about is the publisher's: the package version without its epoch, its revision and what a distribution adds (`1:2.4.57-2+deb12u1` is `2.4.57`). A package that is a module, a binding or an extension has a version of its own and is not a product. Products belong to the host, not to one site: a product is looked at for every site of the host that is attacked.
+
+**The question.** One typed question to the notifier (`cvelookup`), strict like `advise`: the weakness ids of the kinds that count, and for each product its vendor, its name and its version, at most 32 products. Every token is checked (a weakness id is `CWE-` and a number; a vendor and a name are lower-case letters, digits, `.`, `_` and `-`; a version is numbers and dots with at most a short suffix). The question has no member for anything else: no site, path, address, host name, rule or request content. It is asked when the kinds or the products change, and otherwise at most every 6 hours; an answer is waited for 10 minutes and a question that was not answered is asked again after 30 minutes.
+
+**The lookup.** The notifier reads the National Vulnerability Database of NIST through its CVE API 2.0 (`https://services.nvd.nist.gov/rest/json/cves/2.0`), one call per product: `cpeName=cpe:2.3:a:<vendor>:<product>:<version>:*:*:*:*:*:*:*`, 100 entries per call, at most 8 calls per product and 48 per question. The weakness ids are not sent. The reply is untrusted input, at most 32 MiB per call, and the service's own match is not taken on trust: an id is kept only when its entry names the product as vulnerable (`vulnerable: true`) in one version or a range that holds the asked version, the entry is not rejected, and it is filed under an asked weakness id. Which of the ids are known to be exploited comes from the CISA catalogue of section 11.2. No other source is read: no aggregator and no third-party database.
+
+No API key is configured. The calls are at least 7 seconds apart (the service allows a client without a key 5 requests in 30 seconds), an answer for one product and version is kept in memory for 6 hours, and after a reply of 403, 429 or 503 nothing is asked for 15 minutes, doubling up to 4 hours. A product that could not be looked up is said so in the answer and in the notifier's log; the agent asks again later.
+
+The answer (`cvelooked`) has one entry per product, in the order asked: the CVE ids, each with the asked weakness id it is filed under and whether it is known to be exploited, at most 64 per product. It names no product, package or command. The agent takes it only for its own question id, only with one entry for each product, and only ids of a weakness id it asked.
+
+**Backported fixes.** Debian, Ubuntu and the RHEL family carry fixes back into the version they ship, so the publisher's version alone does not say that a host has a vulnerability. For a package of such a host an id is named only when the distribution's own security data, as read for section 11.2 (the Debian advisory lists, the Ubuntu notices, `dnf updateinfo`), says a pending security update fixes it. An id the database lists for the version and no pending update fixes is not named. On Windows the version the package manager lists is the publisher's own; an id is named by it, and the case says "named by the version alone". The conditions an entry of the database puts beside a product (the platform it runs on, another product it runs with) are not read.
+
+**What the agent does with the answer.**
+
+- One case per site and kind: rule `version.attacked-cve`, state `needs_help`, unit the site. Its detail reads "Requests of class *kind* were refused *N* times in 24 hours. *package* *version* has known vulnerabilities of that class: *ids*.", with "(known exploited)" on an id of the CISA catalogue and "A pending security update fixes them." where that is why they are named. At most three ids per product and two products are written out. The count is that of the first telling: more refusals alone do not have the operator told again; another set of ids does. The case ends by itself when nothing is left to name: the update was installed, or the kind was not refused for 24 hours.
+- **An id that a pending security update fixes and whose kind is refused on this host counts as exploited** for section 11.2, exactly like an entry of the catalogue: with `security-updates` = 2 the set installs without a tap, and with `reboot-preapproved` = 1 the restart does not wait for the window. The security-updates case says why an id counts: "Known exploited: *ids*." for the catalogue, "Of a kind of attack refused on this host: *ids*." for this signal, and an id that is both is in both. While the set waits for its install the ids follow what is refused; once it is installed they stay as they were until the case ends.
+- No vulnerability to name: nothing is said. No case is opened to report that nothing was found.
+
+| Threshold | Values |
+|---|---|
+| `cve-lookup` | 0 off: nothing is asked, the cases of this section end, and only the catalogue counts as exploited; 1 on (default) |
+
+Limits. The mapping is by class, not by request: the agent does not say that a refused request was an attempt on a named CVE, only that requests of that kind are refused and that the product has known vulnerabilities of that kind. The dictionary names in the product table were read from the NVD; the ids of the Windows package manager in it were written from its public catalogue and not yet checked on a live host. A product outside the table is not asked about.
 
 ## 12. Scheduled checks
 
@@ -517,7 +572,7 @@ One message when a case needs the operator: a `needs_help` case, a case that off
 
 Each decision button carries a one-time id of at most 64 bytes. The center maps that id to the case and to the exact pending action. The tap counts only when the Telegram user id is on the allowlist. At most 4,096 buttons wait for a tap; when a new notice needs a button beyond that, the oldest waiting button is forgotten, a tap on it is ignored, and the reminder of its case (section 13.1) issues a new one. A tap is not lost between Telegram and the agent: the notifier keeps a verified tap until the agent answers `tapped`, sends it again when the connection comes back (for up to 10 minutes; the agent applies a tap id once), and the case keeps its reminders until that answer. A tap that arrives while the agent is not connected is not applied and not spent: the operator's client shows a fixed "not applied, tap again" text and the same button still counts. Typed messages are ignored. The button acknowledges a case, removes a `reject_auth`, approves an install, approves a restart, undoes an install, restarts the host to finish security updates (section 11.2), accepts or retires a signing key, removes a named persistence item, or puts a `bypassed` host back behind the front door. It cannot name a new command.
 
-What leaves the building. Telegram receives the fields above. Ollama receives the values and the fixed texts of section 5. Both include host names and source addresses. For the security updates of section 11.2 the notifier downloads public files (the Debian advisory lists, the CISA catalogue) and, on an Ubuntu host, asks the Ubuntu security notices API by release codename and source package name; no host name or address is in those requests. Nothing else leaves. The operator can turn the model off in the center. A case is then summarized by a fixed template, as it is when a reply is discarded.
+What leaves the building. Telegram receives the fields above. Ollama receives the values and the fixed texts of section 5. Both include host names and source addresses. For the security updates of section 11.2 the notifier downloads public files (the Debian advisory lists, the CISA catalogue) and, on an Ubuntu host, asks the Ubuntu security notices API by release codename and source package name; no host name or address is in those requests. For the known vulnerabilities of section 11.3 the notifier asks the NVD CVE API by the dictionary name of a product and its version, one product per call; no weakness id, site name, path, host name or address is in those requests. Nothing else leaves. The operator can turn the model off in the center. A case is then summarized by a fixed template, as it is when a reply is discarded.
 
 ### 13.1 Fleet watcher, escalation, and the Telegram channel
 
