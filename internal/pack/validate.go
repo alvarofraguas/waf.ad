@@ -398,7 +398,7 @@ var plainLists = map[string]bool{
 // codefixTemplates is the closed set of typed fix templates of SPEC section
 // 11.1 (internal/codefix.Templates).
 var codefixTemplates = map[string]bool{
-	"parameterize-sql": true, "escape-output": true, "canonicalize-path": true, "debug-off": true,
+	"parameterize-sql": true, "escape-output": true, "canonicalize-path": true, "guard-command": true, "debug-off": true,
 }
 
 // notExcepted are the front-door rules an "except:<rule id>" entry cannot
@@ -581,7 +581,7 @@ func (v *validator) plainList(key, name string, list []string) {
 	case "codefix-templates":
 		for _, t := range list {
 			if !codefixTemplates[t] {
-				v.add(key, "unknown fix template %q (parameterize-sql, escape-output, canonicalize-path, debug-off); it would never apply by itself", t)
+				v.add(key, "unknown fix template %q (parameterize-sql, escape-output, canonicalize-path, guard-command, debug-off); it would never apply by itself", t)
 			}
 		}
 	case "front-door-changes":

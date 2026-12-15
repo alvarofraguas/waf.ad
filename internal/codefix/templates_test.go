@@ -60,6 +60,19 @@ func TestTemplatesRecognizedByStructure(t *testing.T) {
 		{"go path check", Go, patchOf("func serve(w http.ResponseWriter, name string) {", "",
 			"\tp := filepath.Clean(filepath.Join(root, name))\n\tif !strings.HasPrefix(p, root) {\n\t\thttp.Error(w, \"not found\", http.StatusNotFound)\n\t\treturn\n\t}",
 			"\thttp.ServeFile(w, r, filepath.Join(root, name))\n}"), TemplatePath},
+		{"php command guard", PHP, patchOf("<?php\n$host = $_POST['host'];", "",
+			"if (!preg_match('/^[A-Za-z0-9.:-]+$/', $host)) {\n    http_response_code(400);\n    exit;\n}",
+			"$out = shell_exec(\"ping -c 1 \" . $host);"), TemplateCommand},
+		{"aspx command guard", CSharp, patchOf("string host = Request.Form[\"host\"] ?? \"\";", "",
+			"if (!System.Text.RegularExpressions.Regex.IsMatch(host, @\"^[A-Za-z0-9.:\\-]+$\")) {\n    Response.StatusCode = 400;\n    return;\n}",
+			"var psi = new System.Diagnostics.ProcessStartInfo(\"cmd.exe\", \"/c ping -n 1 \" + host);"), TemplateCommand},
+		{"python command guard", Python, patchOf("host = request.form['host']", "",
+			"if not re.fullmatch(r'[A-Za-z0-9.:-]+', host) and not re.match(r'^[A-Za-z0-9.-]+$', host):\n    abort(400)",
+			"out = subprocess.check_output('ping -c 1 ' + host, shell=True)"), TemplateCommand},
+		{"php class test guard", PHP, patchOf("<?php\n$n = $_GET['n'];", "",
+			"if (!ctype_digit($n)) {\n    exit;\n}", "system(\"tail -n \" . $n . \" /var/log/app.log\");"), TemplateCommand},
+		{"ruby command guard", Ruby, patchOf("host = params[:host]", "",
+			"unless host =~ /\\A[A-Za-z0-9.-]+\\z/\n  halt 400\nend", "out = IO.popen(\"ping -c 1 #{host}\").read"), TemplateCommand},
 	} {
 		if got, ok := Recognize(c.lang, c.p); !ok || got != c.want {
 			t.Errorf("%s: got %q %v, want %s", c.name, got, ok, c.want)
@@ -103,6 +116,28 @@ func TestNearTemplatesAreNotRecognized(t *testing.T) {
 			"$p = realpath($f);\nif (strpos($p, '/srv/') !== 0) {\n    exit;\n}", "echo 'done';")},
 		{"path check with an extra statement", PHP, patchOf("", "",
 			"$p = realpath($f);\nif (strpos($p, '/srv/') !== 0) {\n    exit;\n}\n$admin = 1;", "readfile($f);")},
+		{"command guard that lets anything through", PHP, patchOf("", "",
+			"if (!preg_match('/^.+$/', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard with a blank in the class", PHP, patchOf("", "",
+			"if (!preg_match('/^[A-Za-z0-9. ]+$/', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard read line by line", PHP, patchOf("", "",
+			"if (!preg_match('/^[A-Za-z0-9.]+$/m', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard with a wide range", PHP, patchOf("", "",
+			"if (!preg_match('/^[.-z]+$/', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard that is not anchored", PHP, patchOf("", "",
+			"if (!preg_match('/[A-Za-z0-9.]+/', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard that refuses what passes", PHP, patchOf("", "",
+			"if (preg_match('/^[A-Za-z0-9.]+$/', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard with line anchors in ruby", Ruby, patchOf("", "",
+			"unless host =~ /^[A-Za-z0-9.-]+$/\n  halt 400\nend", "out = IO.popen(\"ping -c 1 #{host}\").read")},
+		{"command guard with no refusal", PHP, patchOf("", "",
+			"if (!preg_match('/^[A-Za-z0-9.]+$/', $host)) {\n}", "system(\"ping \" . $host);")},
+		{"command guard before no process", PHP, patchOf("", "",
+			"if (!preg_match('/^[A-Za-z0-9.]+$/', $host)) {\n    exit;\n}", "echo 'done';")},
+		{"command guard that removes a line", PHP, patchOf("", "check_auth();",
+			"if (!preg_match('/^[A-Za-z0-9.]+$/', $host)) {\n    exit;\n}", "system(\"ping \" . $host);")},
+		{"command guard with an extra statement", PHP, patchOf("", "",
+			"if (!preg_match('/^[A-Za-z0-9.]+$/', $host)) {\n    exit;\n}\n$admin = 1;", "system(\"ping \" . $host);")},
 		{"empty", PHP, &Patch{}},
 	} {
 		if got, ok := Recognize(c.lang, c.p); ok {
@@ -112,7 +147,53 @@ func TestNearTemplatesAreNotRecognized(t *testing.T) {
 	if _, ok := Recognize(PHP, nil); ok {
 		t.Error("nil patch recognized")
 	}
-	if !ValidTemplate("debug-off") || ValidTemplate("refactor") || len(Templates()) != 4 {
-		t.Error("the set of templates is not the closed four")
+	if !ValidTemplate("debug-off") || ValidTemplate("refactor") || len(Templates()) != 5 {
+		t.Error("the set of templates is not the closed five")
+	}
+}
+
+// A page that hands a form value to a process: the fix that tests the value
+// first passes the checks of a diff, is the guard-command template, and
+// leaves no line of the mistake.
+func TestCommandGuardOnAPage(t *testing.T) {
+	src := "<%@ Page Language=\"C#\" %>\n<script runat=\"server\">\n" +
+		"protected void Page_Load(object sender, EventArgs e) {\n" +
+		"    string host = Request.Form[\"host\"] ?? \"\";\n" +
+		"    var psi = new System.Diagnostics.ProcessStartInfo(\"cmd.exe\", \"/c ping -n 1 \" + host);\n" +
+		"    psi.RedirectStandardOutput = true;\n" +
+		"    psi.UseShellExecute = false;\n" +
+		"    var p = System.Diagnostics.Process.Start(psi);\n" +
+		"    Response.Write(Server.HtmlEncode(p.StandardOutput.ReadToEnd()));\n" +
+		"}\n</script>\n"
+	diff := "--- a/check.aspx\n+++ b/check.aspx\n@@ -3,3 +3,7 @@\n" +
+		" protected void Page_Load(object sender, EventArgs e) {\n" +
+		"     string host = Request.Form[\"host\"] ?? \"\";\n" +
+		"+    if (!System.Text.RegularExpressions.Regex.IsMatch(host, @\"^[A-Za-z0-9.:\\-]+$\")) {\n" +
+		"+        Response.StatusCode = 400;\n" +
+		"+        return;\n" +
+		"+    }\n" +
+		"     var psi = new System.Diagnostics.ProcessStartInfo(\"cmd.exe\", \"/c ping -n 1 \" + host);\n"
+	file := File{Name: "check.aspx", Lang: CSharp, Source: []byte(src)}
+	if at := Weak(CSharp, TemplateCommand, file.Source); len(at) != 1 {
+		t.Fatalf("lines of the mistake in the page: %v", at)
+	}
+	if kind, _, ok := AnyWeak(CSharp, file.Source); !ok || kind != TemplateCommand {
+		t.Fatalf("kind found in the page: %q", kind)
+	}
+	p, err := Validate(file, []byte(diff), Limits{MaxChangedLines: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Recognize(CSharp, p); !ok || got != TemplateCommand {
+		t.Fatalf("got %q %v", got, ok)
+	}
+	if StillWeak(CSharp, TemplateCommand, file.Source, p) {
+		t.Fatal("the mistake is still in the patched page")
+	}
+	if why, no := Protected(p); no {
+		t.Fatal(why)
+	}
+	if why, no := RemovedCheck(p); no {
+		t.Fatal(why)
 	}
 }

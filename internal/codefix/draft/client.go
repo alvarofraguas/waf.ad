@@ -27,6 +27,8 @@ const instructions = "You repair one security mistake in one source file. " +
 	"parameterize-sql binds the values of an SQL statement as parameters, " +
 	"escape-output wraps a value written into a page in the language's encoder, " +
 	"canonicalize-path resolves a file name and checks it stays under its directory before the open, " +
+	"guard-command adds, before a process is started with a value in its command line, a test that the value holds only letters, digits, dots, colons and hyphens " +
+	"(a pattern anchored at both ends, written with a fully qualified name when the file does not import the pattern library) and refuses the request otherwise, removing nothing, " +
 	"debug-off turns a debug flag off. A diff of another kind is discarded. " +
 	"Do not change a line that signs a visitor in, checks what a visitor may do, or does cryptography. " +
 	"Reply with a unified diff of that one file and nothing else: no explanation, no commands, no other file. " +

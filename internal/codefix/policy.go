@@ -33,6 +33,7 @@ var familyFix = map[string]Template{
 	"xss":       TemplateEscape,
 	"traversal": TemplatePath,
 	"rfi":       TemplatePath,
+	"cmdi":      TemplateCommand,
 }
 
 // forbiddenDirs are directories of code the site did not write. A fix there
@@ -131,6 +132,9 @@ var value = regexp.MustCompile(`\$[A-Za-z_]|\b(?:request|req|params|args|form|qu
 //	escape-output      a value written into a page with no encoder around it
 //	canonicalize-path  a file opened by a name that is not fixed text, with
 //	                   no canonicalization in the lines before it
+//	guard-command      a process started with a value joined into its
+//	                   command line, with no test of the value in the
+//	                   lines before it and no shell quoting on the line
 //	debug-off          a debug flag that is on
 //
 // It reads the file as text, line by line, and errs toward finding nothing:
@@ -176,6 +180,23 @@ func Weak(lang Lang, t Template, src []byte) []int {
 			if canonical.MatchString(line) {
 				found = false
 			}
+		case TemplateCommand:
+			if !runsProcess(line) || !commandValue(line) || shellQuoted.MatchString(line) {
+				break
+			}
+			found = true
+			// A test or a quoting in the lines just before guards it.
+			for j, seen := i-1, 0; j >= 0 && seen < 8; j-- {
+				prev := codeOf(lines[j])
+				if strings.TrimSpace(prev) == "" {
+					continue
+				}
+				seen++
+				if strictTest(lang, prev) || shellQuoted.MatchString(prev) {
+					found = false
+					break
+				}
+			}
 		case TemplateDebug:
 			found = debugOn.MatchString(line)
 		}
@@ -198,6 +219,18 @@ var (
 // not by fixed text.
 func opensValue(line string) bool {
 	return !fixedName.MatchString(line) && value.MatchString(line)
+}
+
+// commandValue reports whether a value is written into the command a line
+// runs: joined to a string, written inside one, or handed to a shell as a
+// name that is not fixed text. Only what follows the call is read, so the
+// variable a result is kept in is not taken for one.
+func commandValue(line string) bool {
+	args, ok := processArgs(line)
+	if !ok {
+		return false
+	}
+	return joined.MatchString(args) || interpolated.MatchString(args) || shellFlag.MatchString(args) && !fixedName.MatchString(args)
 }
 
 // AnyWeak returns the first kind of fix whose mistake src holds, for a case
