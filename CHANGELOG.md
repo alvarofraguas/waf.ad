@@ -9,8 +9,10 @@
   on Debian and Ubuntu, `dnf` on AlmaLinux, Rocky Linux and RHEL), every 6
   hours, and keeps one `patching` case for the set (rule
   `version.security-updates`). The install is exactly the listed packages at
-  the listed versions, after a simulation that removes nothing, installs
-  nothing new and changes nothing outside the set; it starts by itself when
+  the listed versions, after a simulation that removes nothing and changes
+  nothing outside the set. A package an update brings new, as a kernel
+  does, is installed when it comes from the security archive and is named
+  in the set at its version; it starts by itself when
   every site is in `auto-sites`, and otherwise waits for the install button.
   The notifier reads which CVE ids the updates fix from the vendor's own
   data (the Debian DSA and DLA lists, the Ubuntu security notices API, or
@@ -23,10 +25,10 @@
   `reboot-preapproved` with the window `reboot-window-start-hour` and
   `reboot-window-hours`. Only source package names and a release codename
   leave the host, and only to the Ubuntu service; the other sources are
-  plain file downloads. SPEC.md section 11.2 has the limits: updates that
-  need a new package (a new kernel package) are counted and left to the
-  operator, and the dnf and Ubuntu formats are not yet checked on a live
-  host.
+  plain file downloads. SPEC.md section 11.2 has the limits: an update that
+  needs a new package from outside the security archive is counted and left
+  to the operator, and the dnf and Ubuntu formats are not yet checked on a
+  live host.
 - **Code fix `guard-command`.** The page a `cmdi` rule matched is now a
   candidate for a code fix, like the page of an `sqli`, `xss`, `traversal`
   or `rfi` rule. The agent looks in the file for a process started with a

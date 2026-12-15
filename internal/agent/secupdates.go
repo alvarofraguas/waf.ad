@@ -255,15 +255,18 @@ var (
 // and each one argument.
 
 var (
-	aptRefreshArgv  = []string{"apt-get", "-q", "update"}
-	aptUpgradeArgv  = []string{"env", "LC_ALL=C", "apt-get", "-s", "upgrade"}
-	dpkgSourcesArgv = []string{"dpkg-query", "-W", "-f=${Package} ${source:Package} ${Version}\n"}
-	dnfListArgv     = []string{"dnf", "-q", "updateinfo", "list", "--updates", "--security"}
-	dnfCVEArgv      = []string{"dnf", "-q", "updateinfo", "list", "--updates", "--security", "--with-cve"}
-	needrestartArgv = []string{"needrestart", "-b"}
-	dnfRebootArgv   = []string{"needs-restarting", "-r"}
-	dnfServicesArgv = []string{"needs-restarting", "-s"}
-	rebootArgv      = []string{"systemctl", "reboot"}
+	aptRefreshArgv = []string{"apt-get", "-q", "update"}
+	aptUpgradeArgv = []string{"env", "LC_ALL=C", "apt-get", "-s", "upgrade"}
+	// aptUpgradeNewArgv also takes the upgrades that bring a new package (a
+	// kernel). apt-get never removes a package for it.
+	aptUpgradeNewArgv = []string{"env", "LC_ALL=C", "apt-get", "-s", "upgrade", "--with-new-pkgs"}
+	dpkgSourcesArgv   = []string{"dpkg-query", "-W", "-f=${Package} ${source:Package} ${Version}\n"}
+	dnfListArgv       = []string{"dnf", "-q", "updateinfo", "list", "--updates", "--security"}
+	dnfCVEArgv        = []string{"dnf", "-q", "updateinfo", "list", "--updates", "--security", "--with-cve"}
+	needrestartArgv   = []string{"needrestart", "-b"}
+	dnfRebootArgv     = []string{"needs-restarting", "-r"}
+	dnfServicesArgv   = []string{"needs-restarting", "-s"}
+	rebootArgv        = []string{"systemctl", "reboot"}
 )
 
 func dpkgVersionsArgv(names []string) []string {
@@ -309,7 +312,7 @@ func updateTargets(manager string, versions map[string]string) ([]string, error)
 
 // updateArgv is the install of the listed packages at the listed versions,
 // or its simulation. A rollback is the same for the previous versions.
-func updateArgv(manager string, targets []string, rollback, simulate bool) []string {
+func updateArgv(manager string, targets []string, rollback, simulate, fresh bool) []string {
 	var argv []string
 	switch {
 	case manager == updates.Dnf:
@@ -329,9 +332,13 @@ func updateArgv(manager string, targets []string, rollback, simulate bool) []str
 		if !simulate {
 			argv = []string{"env", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_SUSPEND=1", "apt-get", "install"}
 		}
-		if rollback {
+		switch {
+		case rollback:
 			argv = append(argv, "--allow-downgrades")
-		} else {
+		case !fresh:
+			// With a package that comes new in the set, the exact names
+			// and versions and the check of the simulation bound the
+			// install instead.
 			argv = append(argv, "--only-upgrade")
 		}
 		argv = append(argv, "--no-install-recommends", "-o", "Dpkg::Options::=--force-confold")
@@ -391,6 +398,15 @@ func scanHost(ctx context.Context, e *Env) updateScan {
 			return s
 		}
 		s.set, s.kept = updates.AptSecurity(out), updates.AptKeptBack(out)
+		if len(s.kept) > 0 {
+			// Some upgrades bring a new package. They are taken when every
+			// new package comes from a security archive.
+			if more, err := e.Output(ctx, aptUpgradeNewArgv); err == nil {
+				if set, ok := updates.AptSecurityNew(more); ok {
+					s.set, s.kept = set, updates.AptKeptBack(more)
+				}
+			}
+		}
 		if len(s.set) > 0 {
 			if out, err := e.Output(ctx, dpkgSourcesArgv); err == nil {
 				s.set = updates.WithSources(s.set, updates.AptSources(out))
@@ -423,13 +439,11 @@ func scanHost(ctx context.Context, e *Env) updateScan {
 			out, _ := e.Output(ctx, rpmVersionsArgv(names))
 			installed := updates.DnfInstalled(out)
 			for _, p := range listed {
-				// A package that is not installed in exactly one version
-				// (a kernel) is not an upgrade and is left out.
-				if v := installed[p.Name]; v != "" && v != p.Candidate {
+				// A package installed in more than one version (a kernel)
+				// gets its update as a new build beside the others.
+				if v := installed[p.Name]; v != p.Candidate {
 					p.Installed = v
 					s.set = append(s.set, p)
-				} else if v == "" {
-					s.kept = append(s.kept, p.Name)
 				}
 			}
 		}
@@ -476,6 +490,8 @@ type updateJob struct {
 	caseID   uint64
 	manager  string
 	versions map[string]string
+	// fresh are the packages of versions that are not installed yet.
+	fresh    map[string]bool
 	rollback bool
 	// siteUnits are the units of the pack's unit map: what is restarted
 	// when the host has no tool that says which services run old code.
@@ -504,12 +520,12 @@ func changePackages(ctx context.Context, e *Env, job updateJob) updateDone {
 	}
 	sort.Strings(names)
 
-	out, _ := e.Output(ctx, updateArgv(job.manager, targets, job.rollback, true))
+	out, _ := e.Output(ctx, updateArgv(job.manager, targets, job.rollback, true, len(job.fresh) > 0))
 	plan := updates.AptPlan(out)
 	if job.manager == updates.Dnf {
 		plan = updates.DnfPlan(out)
 	}
-	if err := plan.Within(job.versions); err != nil {
+	if err := plan.Within(job.versions, job.fresh); err != nil {
 		d.err = fmt.Errorf("%w: %v", errRefusedPlan, err)
 		return d
 	}
@@ -528,16 +544,36 @@ func changePackages(ctx context.Context, e *Env, job updateJob) updateDone {
 	}
 
 	d.ran = true
-	if err := e.Runner.Run(ctx, attach.Command{Argv: updateArgv(job.manager, targets, job.rollback, false)}); err != nil {
+	if err := e.Runner.Run(ctx, attach.Command{Argv: updateArgv(job.manager, targets, job.rollback, false, len(job.fresh) > 0)}); err != nil {
 		d.err = err
 		return d
 	}
 	after := installedVersions(ctx, e, job.manager, names)
-	for name, version := range job.versions {
+	var marked []string
+	for _, name := range names {
+		version := job.versions[name]
+		if job.fresh[name] && job.manager == updates.Dnf {
+			// Installed beside the other builds: the database is asked
+			// for exactly this one.
+			nevra, _ := updates.NEVRA(name, version)
+			if _, err := e.Output(ctx, []string{"rpm", "-q", nevra}); err != nil {
+				d.err = errNotUpgraded
+				return d
+			}
+			continue
+		}
 		if after[name] != version {
 			d.err = errNotUpgraded
 			return d
 		}
+		if job.fresh[name] {
+			marked = append(marked, name)
+		}
+	}
+	if len(marked) > 0 {
+		// A package that came in for another stays one the package manager
+		// may clean up with it. A failure here changes nothing installed.
+		_ = e.Runner.Run(ctx, attach.Command{Argv: append([]string{"apt-mark", "auto"}, marked...), MayFail: true})
 	}
 
 	// What still runs the old code is restarted, never a protected unit
@@ -926,7 +962,13 @@ func (a *Agent) sendAdvise(x *extra, now time.Time) {
 		if name == "" {
 			name = p.Name
 		}
-		m.Packages = append(m.Packages, wire.AdvisePackage{Name: name, Installed: p.Installed, Candidate: p.Candidate, CVEs: p.CVEs})
+		installed := p.Installed
+		if installed == "" {
+			// A package that comes new has no version to compare from; the
+			// package that brings it carries the fixes.
+			installed = p.Candidate
+		}
+		m.Packages = append(m.Packages, wire.AdvisePackage{Name: name, Installed: installed, Candidate: p.Candidate, CVEs: p.CVEs})
 	}
 	line, err := wire.EncodeAdvise(m)
 	if err != nil {
@@ -1062,6 +1104,7 @@ func (a *Agent) startUpdateInstall(ctx context.Context, c cases.Case, x *extra, 
 	for _, pkg := range rec.Packages {
 		job.versions[pkg.Name] = pkg.Candidate
 	}
+	job.fresh = updates.Fresh(rec.Packages)
 	if _, err := updateTargets(job.manager, job.versions); err != nil {
 		rec.Failed = true
 		a.updateHelp(keyUpdSimulation, "A pending security update has a name or a version the package manager's own rules do not allow. Nothing was installed.", now)

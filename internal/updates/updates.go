@@ -35,6 +35,8 @@ const (
 
 // Package is one pending security update: a package the package manager
 // would upgrade, the version installed now and the version it would install.
+// Installed is empty for a package the update brings new: a kernel comes as
+// a package of its own beside the one that runs.
 type Package struct {
 	// Name is the package as its package manager names it. For dnf it is
 	// "name.arch".
@@ -263,6 +265,39 @@ func AptSecurity(out string) []Package {
 		set = append(set, Package{Name: l.Name, Installed: l.Old, Candidate: l.New})
 	}
 	return bounded(set)
+}
+
+// AptSecurityNew reads "apt-get -s upgrade --with-new-pkgs": the security
+// updates of AptSecurity and, with Installed empty, the packages they bring
+// new from a security archive. ok is false when the simulation would also
+// install a new package from any other archive; the caller then keeps to
+// the upgrades that need none.
+func AptSecurityNew(out string) (set []Package, ok bool) {
+	set = AptSecurity(out)
+	seen := map[string]bool{}
+	for _, l := range ParseApt(out) {
+		if l.Op != "Inst" || l.Old != "" || seen[l.Name] {
+			continue
+		}
+		if !l.Security() || !ValidName(Apt, l.Name) || !ValidVersion(Apt, l.New) {
+			return nil, false
+		}
+		seen[l.Name] = true
+		set = append(set, Package{Name: l.Name, Candidate: l.New})
+	}
+	return bounded(set), true
+}
+
+// Fresh returns the names of the packages of a set that are not installed
+// yet.
+func Fresh(set []Package) map[string]bool {
+	fresh := map[string]bool{}
+	for _, p := range set {
+		if p.Installed == "" {
+			fresh[p.Name] = true
+		}
+	}
+	return fresh
 }
 
 func bounded(set []Package) []Package {
@@ -513,8 +548,9 @@ type Change struct {
 type Plan struct {
 	// Changed are the installed packages that would get another version.
 	Changed []Change
-	// Installed are packages that are not installed now and would be.
-	Installed []string
+	// Installed are packages that are not installed now and would be, each
+	// with the version it would get.
+	Installed []Change
 	// Removed are packages that would be removed.
 	Removed []string
 	// Unknown are parts of the output that name a change the parser does
@@ -530,7 +566,7 @@ func AptPlan(out string) Plan {
 		case l.Op != "Inst":
 			p.Removed = append(p.Removed, l.Name)
 		case l.Old == "":
-			p.Installed = append(p.Installed, l.Name)
+			p.Installed = append(p.Installed, Change{Name: l.Name, To: l.New})
 		default:
 			p.Changed = append(p.Changed, Change{Name: l.Name, From: l.Old, To: l.New})
 		}
@@ -570,7 +606,7 @@ func DnfPlan(out string) Plan {
 			case section == "Upgrading" || section == "Downgrading":
 				p.Changed = append(p.Changed, Change{Name: name, To: f[2]})
 			case strings.HasPrefix(section, "Installing"):
-				p.Installed = append(p.Installed, name)
+				p.Installed = append(p.Installed, Change{Name: name, To: f[2]})
 			case strings.HasPrefix(section, "Removing"):
 				p.Removed = append(p.Removed, name)
 			default:
@@ -584,24 +620,37 @@ func DnfPlan(out string) Plan {
 // Why a plan is not accepted.
 var (
 	ErrRemoves  = errors.New("the simulation would remove a package")
-	ErrInstalls = errors.New("the simulation would install a package that is not installed")
+	ErrInstalls = errors.New("the simulation would install a package that is not in the listed set")
 	ErrOutside  = errors.New("the simulation would change a package, or to a version, that is not in the listed set")
 	ErrNothing  = errors.New("the simulation would change nothing")
 	ErrUnknown  = errors.New("the simulation names a change that could not be read")
 )
 
-// Within accepts a plan only when it removes nothing, installs nothing new,
-// and every package it changes is in want (name to version) and goes to
-// exactly that version.
-func (p Plan) Within(want map[string]string) error {
-	switch {
-	case len(p.Unknown) > 0:
+// Within accepts a plan only when every package it changes is in want (name
+// to version) and goes to exactly that version, every package it installs
+// new is in want too, is named in fresh, and comes at exactly that version,
+// and it removes nothing. One removal is taken: an older build of a package
+// the same plan installs new, which is how dnf keeps a bounded number of
+// kernels.
+func (p Plan) Within(want map[string]string, fresh map[string]bool) error {
+	if len(p.Unknown) > 0 {
 		return ErrUnknown
-	case len(p.Removed) > 0:
-		return ErrRemoves
-	case len(p.Installed) > 0:
-		return ErrInstalls
-	case len(p.Changed) == 0:
+	}
+	coming := map[string]bool{}
+	for _, c := range p.Installed {
+		coming[c.Name] = true
+	}
+	for _, name := range p.Removed {
+		if !coming[name] {
+			return ErrRemoves
+		}
+	}
+	for _, c := range p.Installed {
+		if v, ok := want[c.Name]; !ok || !fresh[c.Name] || v != c.To {
+			return ErrInstalls
+		}
+	}
+	if len(p.Changed)+len(p.Installed) == 0 {
 		return ErrNothing
 	}
 	for _, c := range p.Changed {

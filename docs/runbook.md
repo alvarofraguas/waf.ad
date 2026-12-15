@@ -109,9 +109,10 @@ packages and, when any, the CVE ids that are known to be exploited.
      could not be; the reason says which). The set is not installed again
      without a tap. Find out why the site did not answer before you approve
      it again.
-4. "N more need a new package" in the detail: updates such as a new kernel
-   package are not installed by the agent. Install them by hand
-   (`apt-get dist-upgrade`, `dnf upgrade`).
+4. "N more need a new package" in the detail: these updates need a package
+   from outside the security archive, and the agent does not install them.
+   Install them by hand (`apt-get dist-upgrade`). A new kernel package from
+   the security archive is installed with the set.
 5. When the detail says the host needs a restart: tap **Restart host** to
    restart at once, or restart the host yourself at a time you choose. With
    `reboot-preapproved` = 1 in the pack the host restarts by itself, at once

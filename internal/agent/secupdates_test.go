@@ -521,10 +521,10 @@ func TestSecurityUpdatesNamesAreChecked(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(targets, []string{"fixture-httpd-2.4.57-11.el9_4.1.x86_64", "fixture-tls-1:3.0.7-28.el9_4.x86_64"}) {
 		t.Fatalf("dnf targets %v: %v", targets, err)
 	}
-	if got := strings.Join(updateArgv(updates.Dnf, targets, false, false), " "); got != "dnf upgrade --security -y fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64" {
+	if got := strings.Join(updateArgv(updates.Dnf, targets, false, false, false), " "); got != "dnf upgrade --security -y fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64" {
 		t.Fatalf("dnf install: %s", got)
 	}
-	if got := strings.Join(updateArgv(updates.Dnf, targets, true, true), " "); got != "dnf downgrade --assumeno fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64" {
+	if got := strings.Join(updateArgv(updates.Dnf, targets, true, true, false), " "); got != "dnf downgrade --assumeno fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64" {
 		t.Fatalf("dnf rollback simulation: %s", got)
 	}
 }
@@ -943,18 +943,26 @@ func TestSecurityUpdatesDnf(t *testing.T) {
 	u.host.outputs["needs-restarting -r"] = "Reboot should not be necessary.\n"
 	u.scan(t0)
 	c, rec := u.theCase(t)
-	if rec.Manager != updates.Dnf || len(rec.Packages) != 3 || rec.KeptBack != 1 || !rec.OwnCVEs || rec.Distro != "" {
+	if rec.Manager != updates.Dnf || len(rec.Packages) != 4 || rec.KeptBack != 0 || !rec.OwnCVEs || rec.Distro != "" ||
+		rec.Packages[3].Name != "kernel-core.x86_64" || rec.Packages[3].Installed != "" {
 		t.Fatalf("record %+v", rec)
 	}
 	q := u.asked(t)
-	if q.Distro != "" || q.Release != "" || len(q.Packages) != 3 || q.Packages[2].Name != "fixture-tls.x86_64" ||
+	if q.Distro != "" || q.Release != "" || len(q.Packages) != 4 || q.Packages[2].Name != "fixture-tls.x86_64" ||
+		q.Packages[3].Installed != q.Packages[3].Candidate ||
 		!reflect.DeepEqual(q.Packages[2].CVEs, []string{"CVE-2026-10001", "CVE-2026-10002"}) || q.Packages[2].Installed != "1:3.0.7-25.el9_3" {
 		t.Fatalf("question: %+v", q)
 	}
 	// The notifier matched the ids the host sent; the package it has no
 	// ids for was still looked up, by dnf.
-	targets := " fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-libs-1:3.0.7-28.el9_4.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64"
-	u.host.outputs["dnf upgrade --security --assumeno"+targets] = read("dnf-upgrade-assumeno.txt")
+	// The kernel comes as a new build beside the ones installed: it is in
+	// the set, and the plan may install exactly that build.
+	const kernel = "kernel-core-5.14.0-427.42.1.el9_4.x86_64"
+	names += " kernel-core.x86_64"
+	targets := " fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-libs-1:3.0.7-28.el9_4.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64 " + kernel
+	u.host.outputs["dnf upgrade --security --assumeno"+targets] = strings.Replace(read("dnf-upgrade-assumeno.txt"), "Upgrading:\n",
+		"Installing:\n kernel-core  x86_64  5.14.0-427.42.1.el9_4  baseos  17 M\nUpgrading:\n", 1)
+	u.host.outputs["rpm -q "+kernel] = kernel + "\n"
 	after := "fixture-httpd.x86_64 0:2.4.57-11.el9_4.1\nfixture-tls-libs.x86_64 1:3.0.7-28.el9_4\nfixture-tls.x86_64 1:3.0.7-28.el9_4\n"
 	u.host.outputs[rpmAsk+names] = before
 	u.wired.containFixture.host.fail = map[string]bool{}
@@ -967,7 +975,7 @@ func TestSecurityUpdatesDnf(t *testing.T) {
 	})
 	reply := wire.Advised{ID: q.ID, KEV: true, KEVAt: t0.Unix(), Packages: []wire.AdvisedPackage{
 		{Looked: true, CVEs: []string{"CVE-2026-10140"}}, {},
-		{Looked: true, CVEs: []string{"CVE-2026-10001", "CVE-2026-10002"}, Exploited: []string{"CVE-2026-10001"}},
+		{Looked: true, CVEs: []string{"CVE-2026-10001", "CVE-2026-10002"}, Exploited: []string{"CVE-2026-10001"}}, {Looked: true},
 	}}
 	u.line(t, t0.Add(time.Second))(wire.EncodeAdvised(reply))
 	u.pass(t0.Add(time.Second))
@@ -1096,5 +1104,17 @@ func TestSecurityUpdatesThresholdsAreValid(t *testing.T) {
 		if !found {
 			t.Errorf("%s = 25 is taken", name)
 		}
+	}
+}
+
+// With a package that comes new in the set, apt is not held to upgrades
+// only: the names, the versions and the simulation bound the install.
+func TestUpdateArgvWithANewPackage(t *testing.T) {
+	targets := []string{"fixture-image-6.1.0-28=6.1.119-1", "fixture-image=6.1.119-1"}
+	plain := strings.Join(updateArgv(updates.Apt, targets, false, true, false), " ")
+	fresh := strings.Join(updateArgv(updates.Apt, targets, false, true, true), " ")
+	if !strings.Contains(plain, "--only-upgrade") || strings.Contains(fresh, "--only-upgrade") ||
+		strings.Replace(plain, " --only-upgrade", "", 1) != fresh {
+		t.Fatalf("plain %q, fresh %q", plain, fresh)
 	}
 }

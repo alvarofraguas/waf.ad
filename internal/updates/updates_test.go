@@ -68,15 +68,15 @@ func TestAptSecurityFromDebian12(t *testing.T) {
 	for _, p := range set {
 		want[p.Name] = p.Candidate
 	}
-	if err := plan.Within(want); err != nil || len(plan.Changed) != 28 {
+	if err := plan.Within(want, nil); err != nil || len(plan.Changed) != 28 {
 		t.Fatalf("plan: %v, %d changed", err, len(plan.Changed))
 	}
 	delete(want, "libc6")
-	if err := plan.Within(want); !errors.Is(err, ErrOutside) {
+	if err := plan.Within(want, nil); !errors.Is(err, ErrOutside) {
 		t.Fatalf("a package outside the set: %v", err)
 	}
 	want["libc6"] = "2.36-9+deb12u99"
-	if err := plan.Within(want); !errors.Is(err, ErrOutside) {
+	if err := plan.Within(want, nil); !errors.Is(err, ErrOutside) {
 		t.Fatalf("another version than the listed one: %v", err)
 	}
 }
@@ -121,25 +121,25 @@ func TestAptLines(t *testing.T) {
 
 func TestAptPlanRefusesMore(t *testing.T) {
 	plan := AptPlan(fixture(t, "apt-simulate-install-second.txt"))
-	if !reflect.DeepEqual(plan.Removed, []string{"fixture-old"}) || !reflect.DeepEqual(plan.Installed, []string{"fixture-extra"}) || len(plan.Changed) != 1 {
+	if !reflect.DeepEqual(plan.Removed, []string{"fixture-old"}) || len(plan.Installed) != 1 || plan.Installed[0].Name != "fixture-extra" || len(plan.Changed) != 1 {
 		t.Fatalf("plan: %+v", plan)
 	}
 	want := map[string]string{"apache2": "2.4.72-1~deb12u1"}
-	if err := plan.Within(want); !errors.Is(err, ErrRemoves) {
+	if err := plan.Within(want, nil); !errors.Is(err, ErrRemoves) {
 		t.Fatalf("a removal: %v", err)
 	}
 	plan.Removed = nil
-	if err := plan.Within(want); !errors.Is(err, ErrInstalls) {
+	if err := plan.Within(want, nil); !errors.Is(err, ErrInstalls) {
 		t.Fatalf("a new package: %v", err)
 	}
 	plan.Installed = nil
-	if err := plan.Within(want); err != nil {
+	if err := plan.Within(want, nil); err != nil {
 		t.Fatalf("the one listed package: %v", err)
 	}
-	if err := (Plan{}).Within(want); !errors.Is(err, ErrNothing) {
+	if err := (Plan{}).Within(want, nil); !errors.Is(err, ErrNothing) {
 		t.Fatalf("an empty plan: %v", err)
 	}
-	if err := (Plan{Unknown: []string{"x"}, Changed: plan.Changed}).Within(want); !errors.Is(err, ErrUnknown) {
+	if err := (Plan{Unknown: []string{"x"}, Changed: plan.Changed}).Within(want, nil); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("an unread part: %v", err)
 	}
 }
@@ -292,22 +292,22 @@ func TestNEVRA(t *testing.T) {
 func TestDnfPlan(t *testing.T) {
 	plan := DnfPlan(fixture(t, "dnf-upgrade-assumeno.txt"))
 	want := map[string]string{"fixture-httpd.x86_64": "2.4.57-11.el9_4.1", "fixture-tls.x86_64": "1:3.0.7-28.el9_4", "fixture-tls-libs.x86_64": "1:3.0.7-28.el9_4"}
-	if err := plan.Within(want); err != nil || len(plan.Changed) != 3 {
+	if err := plan.Within(want, nil); err != nil || len(plan.Changed) != 3 {
 		t.Fatalf("plan %+v: %v", plan, err)
 	}
 	second := DnfPlan(fixture(t, "dnf-upgrade-assumeno-second.txt"))
-	if !reflect.DeepEqual(second.Installed, []string{"fixture-httpd-filesystem-with-a-long-name.noarch"}) {
+	if len(second.Installed) != 1 || second.Installed[0].Name != "fixture-httpd-filesystem-with-a-long-name.noarch" {
 		t.Fatalf("a dependency on two lines: %+v", second)
 	}
-	if err := second.Within(want); !errors.Is(err, ErrInstalls) {
+	if err := second.Within(want, nil); !errors.Is(err, ErrInstalls) {
 		t.Fatalf("a new package: %v", err)
 	}
 	removing := DnfPlan("Removing:\n fixture-old  x86_64  1.0-1.el9  @baseos  1 k\nUpgrading:\n fixture-httpd  x86_64  2.4.57-11.el9_4.1  appstream  47 k\n\nTransaction Summary\n")
-	if err := removing.Within(want); !errors.Is(err, ErrRemoves) {
+	if err := removing.Within(want, nil); !errors.Is(err, ErrRemoves) {
 		t.Fatalf("a removal: %v", err)
 	}
 	other := DnfPlan("Enabling module streams:\n fixture  x86_64  1  appstream  1 k\n\nTransaction Summary\n")
-	if err := other.Within(want); !errors.Is(err, ErrUnknown) {
+	if err := other.Within(want, nil); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("a heading the parser does not know: %v", err)
 	}
 }
@@ -503,5 +503,61 @@ func TestNamesAndKey(t *testing.T) {
 	other[0].Candidate = "5"
 	if Key(set) == Key(other) {
 		t.Fatal("another candidate has the same key")
+	}
+}
+
+// An upgrade that brings a new package is taken when the new package comes
+// from a security archive, and the plan is held to exactly that package at
+// exactly that version.
+func TestNewPackagesFromTheSecurityArchive(t *testing.T) {
+	const sec = "Debian-Security:12/stable-security [amd64])"
+	out := "The following NEW packages will be installed:\n  fixture-image-6.1.0-28\nThe following packages will be upgraded:\n  fixture-image\n" +
+		"Inst fixture-image-6.1.0-28 (6.1.119-1 " + sec + "\n" +
+		"Inst fixture-image [6.1.115-1] (6.1.119-1 " + sec + "\n" +
+		"Conf fixture-image-6.1.0-28 (6.1.119-1 " + sec + "\nConf fixture-image (6.1.119-1 " + sec + "\n"
+	set, ok := AptSecurityNew(out)
+	if !ok || len(set) != 2 || set[0].Name != "fixture-image" || set[0].Installed != "6.1.115-1" ||
+		set[1].Name != "fixture-image-6.1.0-28" || set[1].Installed != "" || set[1].Candidate != "6.1.119-1" {
+		t.Fatalf("set %+v, ok %v", set, ok)
+	}
+	fresh := Fresh(set)
+	if len(fresh) != 1 || !fresh["fixture-image-6.1.0-28"] {
+		t.Fatalf("fresh %v", fresh)
+	}
+	// A new package from another archive: the whole reading is not taken.
+	other := strings.Replace(out, "Inst fixture-image-6.1.0-28 (6.1.119-1 "+sec, "Inst fixture-image-6.1.0-28 (6.1.119-1 Debian:12.9/stable [amd64])", 1)
+	if _, ok := AptSecurityNew(other); ok {
+		t.Fatal("a new package from another archive was taken")
+	}
+
+	want := map[string]string{"fixture-image": "6.1.119-1", "fixture-image-6.1.0-28": "6.1.119-1"}
+	plan := AptPlan(out)
+	if err := plan.Within(want, fresh); err != nil {
+		t.Fatalf("the listed set: %v", err)
+	}
+	if err := plan.Within(want, nil); !errors.Is(err, ErrInstalls) {
+		t.Fatalf("a new package nobody named as new: %v", err)
+	}
+	if err := plan.Within(map[string]string{"fixture-image": "6.1.119-1", "fixture-image-6.1.0-28": "6.1.120-1"}, fresh); !errors.Is(err, ErrInstalls) {
+		t.Fatalf("another version: %v", err)
+	}
+	extra := AptPlan(out + "Inst fixture-extra (1.0-1 " + sec + "\n")
+	if err := extra.Within(want, fresh); !errors.Is(err, ErrInstalls) {
+		t.Fatalf("one more new package: %v", err)
+	}
+	gone := AptPlan(out + "Remv fixture-old [1.0-1]\n")
+	if err := gone.Within(want, fresh); !errors.Is(err, ErrRemoves) {
+		t.Fatalf("a removal: %v", err)
+	}
+
+	// dnf keeps a bounded number of builds of a package it installs beside
+	// the others: the oldest build of the same package goes, nothing else.
+	dnf := DnfPlan("Installing:\n fixture-kernel  x86_64  5.14.0-427.42.1.el9_4  baseos  5 M\nRemoving:\n fixture-kernel  x86_64  5.14.0-427.31.1.el9_4  @baseos  20 M\n\nTransaction Summary\n")
+	wantDnf := map[string]string{"fixture-kernel.x86_64": "5.14.0-427.42.1.el9_4"}
+	if err := dnf.Within(wantDnf, map[string]bool{"fixture-kernel.x86_64": true}); err != nil {
+		t.Fatalf("an older build of the same package: %v", err)
+	}
+	if err := dnf.Within(wantDnf, nil); !errors.Is(err, ErrInstalls) {
+		t.Fatalf("not named as new: %v", err)
 	}
 }
