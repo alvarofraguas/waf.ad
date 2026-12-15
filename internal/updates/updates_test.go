@@ -561,3 +561,11 @@ func TestNewPackagesFromTheSecurityArchive(t *testing.T) {
 		t.Fatalf("not named as new: %v", err)
 	}
 }
+
+func TestSignedKernelHasTheKernelsSource(t *testing.T) {
+	set := WithSources([]Package{{Name: "fixture-image-amd64"}, {Name: "fixture-tool"}, {Name: "fixture-lib:i386"}},
+		map[string]string{"fixture-image-amd64": "linux-signed-amd64", "fixture-tool": "fixture-tool", "fixture-lib": "fixture-src"})
+	if set[0].Source != "linux" || set[1].Source != "" || set[2].Source != "fixture-src" {
+		t.Fatalf("sources: %+v", set)
+	}
+}

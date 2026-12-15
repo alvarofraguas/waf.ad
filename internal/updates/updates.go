@@ -381,10 +381,16 @@ func AptInstalled(out string) map[string]string {
 
 // WithSources sets the source package of each package of an apt set. A
 // package of another architecture ("name:arch") has the source of its name.
+// A signed kernel is built from a source of its own, "linux-signed-<arch>",
+// and the advisories name the kernel's: "linux".
 func WithSources(set []Package, sources map[string]string) []Package {
 	for i := range set {
 		name, _, _ := strings.Cut(set[i].Name, ":")
-		if src := sources[name]; src != "" && src != set[i].Name {
+		src := sources[name]
+		if strings.HasPrefix(src, "linux-signed-") {
+			src = "linux"
+		}
+		if src != "" && src != set[i].Name {
 			set[i].Source = src
 		}
 	}

@@ -452,7 +452,7 @@ The notifier reads these sources and no other, over HTTPS only, each reply bound
 | What | Source | What is sent |
 |---|---|---|
 | CVE ids, Debian | The security team's advisory lists: `https://salsa.debian.org/security-tracker-team/security-tracker/-/raw/master/data/DSA/list` and the same path with `DLA/list` | Nothing: both are plain file downloads |
-| CVE ids, Ubuntu | The security notices API, `https://ubuntu.com/security/notices.json` (written from its documentation; not yet checked on a live Ubuntu host) | The release codename and one source package name per call, at most 64 calls per question |
+| CVE ids, Ubuntu | The security notices API, `https://ubuntu.com/security/notices.json` (read against the service's own answers; not yet run on a live Ubuntu host) | The release codename and one source package name per call, at most 64 calls per question |
 | CVE ids, dnf hosts | None: `dnf updateinfo` on the host | Nothing |
 | Known exploited | The CISA Known Exploited Vulnerabilities catalogue, `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | Nothing: a plain file download |
 
