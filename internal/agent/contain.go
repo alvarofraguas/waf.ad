@@ -153,6 +153,10 @@ type containment struct {
 	Waiting     map[cases.Release]bool `json:"waiting,omitempty"`
 	Released    string                 `json:"released,omitempty"`
 	StartFailed bool                   `json:"start_failed,omitempty"`
+	// A hold of kind "path" stops nothing: these are the pages the front
+	// doors of these sites refuse while it stands.
+	HoldPaths []string `json:"hold_paths,omitempty"`
+	HoldSites []string `json:"hold_sites,omitempty"`
 }
 
 // block is one block_ip entry in force.
@@ -196,7 +200,9 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 		// One event opens one case. With hold_service armed the held case
 		// (or the needs_help case of an owner that cannot be mapped) stands
 		// for the shell; no alert case opens beside it.
-		if action == cases.HoldService && a.holdNow(s) && a.hold(ctx, s, now) {
+		// The pages the shell came through are closed first; the unit is
+		// stopped only when that cannot be done (pagehold.go).
+		if action == cases.HoldService && a.holdNow(s) && (a.holdPages(ctx, s, now) || a.hold(ctx, s, now)) {
 			return
 		}
 		// An off-baseline shell is a case from the first signal and stays
@@ -671,7 +677,7 @@ func (a *Agent) second(ctx context.Context, s Signal, now time.Time) {
 	a.seconds[s.Unit] = s.At
 	if shell, ok := a.holds[s.Unit]; ok {
 		delete(a.holds, s.Unit)
-		if near(shell.At, s.At) && a.armed(shell) == cases.HoldService {
+		if near(shell.At, s.At) && a.armed(shell) == cases.HoldService && !a.holdPages(ctx, shell, now) {
 			a.hold(ctx, shell, now)
 		}
 	}

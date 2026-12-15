@@ -249,7 +249,10 @@ type Agent struct {
 	// holds are, per unit, the shells that wait for a second signal before
 	// the unit is held (the "hold-second-signal" threshold).
 	holds map[string]Signal
-	feed  feedReader
+	// suspects are, per site, the pages that were sent a command pattern
+	// (pagehold.go).
+	suspects map[string][]suspectPage
+	feed     feedReader
 	// audit is the Linux exec feed reader, built on its first pass.
 	audit *execfeed.Audit
 	// sysmon is the Windows exec feed reader, built on its first pass.
@@ -720,6 +723,7 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 	if !ruleRE.MatchString(rec.Rule) {
 		return
 	}
+	a.noteSuspect(site, rec)
 	// A source is dropped at the firewall only when the pack arms block_ip
 	// for this rule and the trust table lets this source of signal trigger
 	// it (SPEC.md section 5). The hit is filed as its own case either way.

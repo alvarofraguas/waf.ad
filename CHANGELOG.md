@@ -12,6 +12,14 @@
   does not pass: letters, digits, `.`, `_`, `:` and `-` only, anchored at
   both ends. It removes nothing. The same checks, rollback window and Undo
   apply as for the other kinds, and a pack may arm it as a template.
+- **A shell closes the page before the unit.** With `hold_service` armed, a
+  shell from a site unit now first has the front door refuse the pages of
+  that unit that were sent a `cmdi` pattern in the last hour, and each of
+  them is looked at for the `guard-command` fix. The unit keeps running and
+  every other page is served. The pages come back when their fix is applied
+  or on the operator's release. The unit is stopped as before when no such
+  page is known, when the front door does not take the rule, or when
+  another shell follows.
 
 ## 1.0.0-beta.7 (2026-12-15)
 

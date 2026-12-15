@@ -1121,7 +1121,8 @@ func (a *Agent) siteHeld(site Site) bool {
 			continue
 		}
 		x := a.extras[c.ID]
-		if x == nil || x.Contain == nil || x.Contain.HoldUnit == "" || x.Contain.Released != "" {
+		// A page hold stops no unit: the site answers its probes.
+		if x == nil || x.Contain == nil || x.Contain.HoldUnit == "" || x.Contain.Released != "" || x.Contain.HoldKind == holdKindPath {
 			continue
 		}
 		if slices.Contains(units, x.Contain.HoldUnit) {

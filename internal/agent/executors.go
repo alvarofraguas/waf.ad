@@ -954,7 +954,7 @@ func (a *Agent) hold(ctx context.Context, s Signal, now time.Time) (covered bool
 		return true
 	}
 	for _, c := range a.book.List() {
-		if x := a.extras[c.ID]; (c.State == cases.Held || c.State == cases.Containing) && x != nil && x.Contain != nil && x.Contain.HoldUnit == s.Unit {
+		if x := a.extras[c.ID]; (c.State == cases.Held || c.State == cases.Containing) && x != nil && x.Contain != nil && x.Contain.HoldUnit == s.Unit && x.Contain.HoldKind != holdKindPath {
 			return true // already held
 		}
 	}
@@ -1033,6 +1033,15 @@ func (a *Agent) checkRelease(ctx context.Context, c cases.Case, now time.Time) {
 		return
 	}
 	k := x.Contain
+	if k.HoldKind == holdKindPath {
+		// The pages are served again when each has its code fix.
+		if a.pagesFixed(k) {
+			if err := a.release(ctx, c, string(cases.CodeFixed), now); err != nil {
+				a.logf("case %d: the pages are fixed, the front door still refuses them: %v", c.ID, err)
+			}
+		}
+		return
+	}
 	if k.Waiting == nil {
 		k.Waiting = map[cases.Release]bool{}
 	}
@@ -1059,6 +1068,9 @@ func (a *Agent) release(ctx context.Context, c cases.Case, by string, now time.T
 	k, p := x.Contain, a.store.Current()
 	if k == nil || k.HoldUnit == "" || p == nil {
 		return errors.New("the case names no held unit")
+	}
+	if k.HoldKind == holdKindPath {
+		return a.releasePages(ctx, c, k, by, now)
 	}
 	kind, name, ok := a.holdTarget(p, k.HoldUnit)
 	if !ok || kind != k.HoldKind {
