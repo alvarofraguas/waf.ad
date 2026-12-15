@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -329,6 +331,28 @@ func updateTargets(manager string, versions map[string]string) ([]string, error)
 	return targets, nil
 }
 
+// A package manager's install runs the scripts of the packages, and a script
+// may write where the agent's own service may not: a kernel package makes a
+// directory for its modules, another sets a kernel parameter. So the install
+// and the rollback run in a transient unit of their own, which has none of
+// the limits of the agent's unit. systemd-run waits for it, hands its output
+// through and returns its exit status. The simulations change nothing and
+// stay in the agent's unit.
+var underSystemd = func() bool {
+	if runtime.GOOS != "linux" || os.Getenv("INVOCATION_ID") == "" {
+		return false
+	}
+	_, err := exec.LookPath("systemd-run")
+	return err == nil
+}
+
+func ownUnit(argv []string) []string {
+	if !underSystemd() {
+		return argv
+	}
+	return append([]string{"systemd-run", "--quiet", "--wait", "--collect", "--pipe", "--service-type=exec", "--"}, argv...)
+}
+
 // updateArgv is the install of the listed packages at the listed versions,
 // or its simulation. A rollback is the same for the previous versions.
 func updateArgv(manager string, targets []string, rollback, simulate, fresh bool) []string {
@@ -631,7 +655,7 @@ func changePackages(ctx context.Context, e *Env, job updateJob) updateDone {
 	}
 
 	d.ran = true
-	if err := e.Runner.Run(ctx, attach.Command{Argv: updateArgv(job.manager, targets, job.rollback, false, len(job.fresh) > 0)}); err != nil {
+	if err := e.Runner.Run(ctx, attach.Command{Argv: ownUnit(updateArgv(job.manager, targets, job.rollback, false, len(job.fresh) > 0))}); err != nil {
 		d.err = err
 		return d
 	}
@@ -660,7 +684,7 @@ func changePackages(ctx context.Context, e *Env, job updateJob) updateDone {
 	if len(marked) > 0 {
 		// A package that came in for another stays one the package manager
 		// may clean up with it. A failure here changes nothing installed.
-		_ = e.Runner.Run(ctx, attach.Command{Argv: append([]string{"apt-mark", "auto"}, marked...), MayFail: true})
+		_ = e.Runner.Run(ctx, attach.Command{Argv: ownUnit(append([]string{"apt-mark", "auto"}, marked...)), MayFail: true})
 	}
 
 	// What still runs the old code is restarted, never a protected unit

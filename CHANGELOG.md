@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Security updates: the install runs in a unit of its own (Linux).** The
+  package manager's install and rollback, for the security updates and for
+  a single package of the snapshot, now run in a transient systemd unit
+  instead of inside the agent's service. The limits of that service stopped
+  a package whose scripts write to a protected place: a kernel package could
+  not make its directory under `/lib/modules`, the install ended with an
+  error, and the packages of the set were left unpacked and not configured
+  until `apt-get -f install` was run on the host.
+
 ## 1.0.0-beta.8 (2026-12-15)
 
 ### Added
