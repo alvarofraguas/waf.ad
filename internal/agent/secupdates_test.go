@@ -1161,6 +1161,10 @@ func TestNewerKernelNeedsARestart(t *testing.T) {
 	}
 }
 
+// The tests give the command lines as they are, wherever the tests run. The
+// test below sets the answer itself.
+func init() { underSystemd = func() bool { return false } }
+
 // The install runs in a unit of its own when the agent is a systemd service,
 // and as it is otherwise.
 func TestInstallRunsInItsOwnUnit(t *testing.T) {
