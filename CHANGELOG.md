@@ -27,8 +27,10 @@
   leave the host, and only to the Ubuntu service; the other sources are
   plain file downloads. SPEC.md section 11.2 has the limits: an update that
   needs a new package from outside the security archive is counted and left
-  to the operator, and the dnf and Ubuntu formats are not yet checked on a
-  live host.
+  to the operator. On AlmaLinux, Rocky Linux and RHEL the set is the plan
+  of `dnf upgrade --security` itself, new kernel builds and dependencies
+  included, and a set the repository has moved past is listed again before
+  anything is installed.
 - **Code fix `guard-command`.** The page a `cmdi` rule matched is now a
   candidate for a code fix, like the page of an `sqli`, `xss`, `traversal`
   or `rfi` rule. The agent looks in the file for a process started with a

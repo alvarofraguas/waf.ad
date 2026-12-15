@@ -521,7 +521,7 @@ func TestSecurityUpdatesNamesAreChecked(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(targets, []string{"fixture-httpd-2.4.57-11.el9_4.1.x86_64", "fixture-tls-1:3.0.7-28.el9_4.x86_64"}) {
 		t.Fatalf("dnf targets %v: %v", targets, err)
 	}
-	if got := strings.Join(updateArgv(updates.Dnf, targets, false, false, false), " "); got != "dnf upgrade --security -y fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64" {
+	if got := strings.Join(updateArgv(updates.Dnf, targets, false, false, false), " "); got != "env LC_ALL=C dnf upgrade --security --setopt=install_weak_deps=False -y" {
 		t.Fatalf("dnf install: %s", got)
 	}
 	if got := strings.Join(updateArgv(updates.Dnf, targets, true, true, false), " "); got != "dnf downgrade --assumeno fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64" {
@@ -921,9 +921,9 @@ func TestSecurityUpdatesRebootAlreadyNeeded(t *testing.T) {
 	}
 }
 
-// A dnf host: the pending set and its CVE ids come from the repository's
-// own metadata, and a package installed in two versions is left out. The
-// fixtures are written by hand in the format dnf 4 documents.
+// On dnf the set is what dnf's own simulation of "upgrade --security" would
+// do: the builds the repositories hold now, with a kernel as a new build
+// beside the installed ones. The advisory list gives the CVE ids.
 func TestSecurityUpdatesDnf(t *testing.T) {
 	read := func(name string) string {
 		data, err := os.ReadFile(filepath.Join("..", "updates", "testdata", name))
@@ -932,19 +932,42 @@ func TestSecurityUpdatesDnf(t *testing.T) {
 		}
 		return string(data)
 	}
-	u := newUpdates(t, thresholds(map[string]uint64{ThresholdSecurityUpdates: 2}))
-	u.hostFile("etc/os-release", osAlma)
-	u.host.outputs["dnf -q updateinfo list --updates --security"] = read("dnf-updateinfo-security.txt")
-	u.host.outputs["dnf -q updateinfo list --updates --security --with-cve"] = read("dnf-updateinfo-cves.txt")
-	names := "fixture-httpd.x86_64 fixture-tls-libs.x86_64 fixture-tls.x86_64"
+	const simulate = "env LC_ALL=C dnf upgrade --security --setopt=install_weak_deps=False --assumeno"
+	const install = "env LC_ALL=C dnf upgrade --security --setopt=install_weak_deps=False -y"
+	const kernel = "kernel-core-5.14.0-427.42.1.el9_4.x86_64"
+	plan := strings.Replace(read("dnf-upgrade-assumeno.txt"), "Upgrading:\n",
+		"Installing:\n kernel-core  x86_64  5.14.0-427.42.1.el9_4  baseos  17 M\nUpgrading:\n", 1)
 	rpmAsk := "rpm -q --qf %{NAME}.%{ARCH} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n "
 	before := "fixture-httpd.x86_64 0:2.4.57-8.el9\nfixture-tls-libs.x86_64 1:3.0.7-25.el9_3\nfixture-tls.x86_64 1:3.0.7-25.el9_3\n"
-	u.host.outputs[rpmAsk+names+" kernel-core.x86_64"] = before + "kernel-core.x86_64 0:5.14.0-427.40.1.el9_4\nkernel-core.x86_64 0:5.14.0-427.35.1.el9_4\n"
-	u.host.outputs["needs-restarting -r"] = "Reboot should not be necessary.\n"
+	after := "fixture-httpd.x86_64 0:2.4.57-11.el9_4.1\nfixture-tls-libs.x86_64 1:3.0.7-28.el9_4\nfixture-tls.x86_64 1:3.0.7-28.el9_4\n"
+	// The names as the plan lists them, and as the set orders them.
+	planned := "fixture-httpd.x86_64 fixture-tls.x86_64 fixture-tls-libs.x86_64"
+	listed := "fixture-httpd.x86_64 fixture-tls-libs.x86_64 fixture-tls.x86_64 kernel-core.x86_64"
+	start := func() *updHost {
+		u := newUpdates(t, thresholds(map[string]uint64{ThresholdSecurityUpdates: 2}))
+		u.hostFile("etc/os-release", osAlma)
+		u.host.outputs[simulate] = plan
+		u.host.outputs["dnf -q updateinfo list --updates --security --with-cve"] = read("dnf-updateinfo-cves.txt")
+		u.host.outputs[rpmAsk+planned] = before
+		u.host.outputs[rpmAsk+listed] = before
+		u.host.outputs["rpm -q "+kernel] = kernel + "\n"
+		u.host.outputs["needs-restarting -r"] = "Reboot should not be necessary.\n"
+		u.wired.containFixture.host.fail = map[string]bool{}
+		return u
+	}
+	answer := func(u *updHost, q wire.Advise) {
+		reply := wire.Advised{ID: q.ID, KEV: true, KEVAt: t0.Unix(), Packages: []wire.AdvisedPackage{
+			{Looked: true, CVEs: []string{"CVE-2026-10140"}}, {},
+			{Looked: true, CVEs: []string{"CVE-2026-10001", "CVE-2026-10002"}, Exploited: []string{"CVE-2026-10001"}}, {Looked: true},
+		}}
+		u.line(t, t0.Add(time.Second))(wire.EncodeAdvised(reply))
+	}
+
+	u := start()
 	u.scan(t0)
 	c, rec := u.theCase(t)
 	if rec.Manager != updates.Dnf || len(rec.Packages) != 4 || rec.KeptBack != 0 || !rec.OwnCVEs || rec.Distro != "" ||
-		rec.Packages[3].Name != "kernel-core.x86_64" || rec.Packages[3].Installed != "" {
+		rec.Packages[3].Name != "kernel-core.x86_64" || rec.Packages[3].Installed != "" || rec.Packages[3].Candidate != "5.14.0-427.42.1.el9_4" {
 		t.Fatalf("record %+v", rec)
 	}
 	q := u.asked(t)
@@ -953,36 +976,19 @@ func TestSecurityUpdatesDnf(t *testing.T) {
 		!reflect.DeepEqual(q.Packages[2].CVEs, []string{"CVE-2026-10001", "CVE-2026-10002"}) || q.Packages[2].Installed != "1:3.0.7-25.el9_3" {
 		t.Fatalf("question: %+v", q)
 	}
-	// The notifier matched the ids the host sent; the package it has no
-	// ids for was still looked up, by dnf.
-	// The kernel comes as a new build beside the ones installed: it is in
-	// the set, and the plan may install exactly that build.
-	const kernel = "kernel-core-5.14.0-427.42.1.el9_4.x86_64"
-	names += " kernel-core.x86_64"
-	targets := " fixture-httpd-2.4.57-11.el9_4.1.x86_64 fixture-tls-libs-1:3.0.7-28.el9_4.x86_64 fixture-tls-1:3.0.7-28.el9_4.x86_64 " + kernel
-	u.host.outputs["dnf upgrade --security --assumeno"+targets] = strings.Replace(read("dnf-upgrade-assumeno.txt"), "Upgrading:\n",
-		"Installing:\n kernel-core  x86_64  5.14.0-427.42.1.el9_4  baseos  17 M\nUpgrading:\n", 1)
-	u.host.outputs["rpm -q "+kernel] = kernel + "\n"
-	after := "fixture-httpd.x86_64 0:2.4.57-11.el9_4.1\nfixture-tls-libs.x86_64 1:3.0.7-28.el9_4\nfixture-tls.x86_64 1:3.0.7-28.el9_4\n"
-	u.host.outputs[rpmAsk+names] = before
-	u.wired.containFixture.host.fail = map[string]bool{}
 	run := u.a.env.Runner
 	u.a.env.Runner = runnerFunc(func(ctx context.Context, cmd attach.Command) error {
-		if cmd.Argv[0] == "dnf" {
-			u.host.outputs[rpmAsk+names] = after
+		if strings.Join(cmd.Argv, " ") == install {
+			u.host.outputs[rpmAsk+listed] = after
 		}
 		return run.Run(ctx, cmd)
 	})
-	reply := wire.Advised{ID: q.ID, KEV: true, KEVAt: t0.Unix(), Packages: []wire.AdvisedPackage{
-		{Looked: true, CVEs: []string{"CVE-2026-10140"}}, {},
-		{Looked: true, CVEs: []string{"CVE-2026-10001", "CVE-2026-10002"}, Exploited: []string{"CVE-2026-10001"}}, {Looked: true},
-	}}
-	u.line(t, t0.Add(time.Second))(wire.EncodeAdvised(reply))
+	answer(u, q)
 	u.pass(t0.Add(time.Second))
 	if !rec.Checked || !reflect.DeepEqual(rec.Exploited, []string{"CVE-2026-10001"}) {
 		t.Fatalf("after the answer: %+v", rec)
 	}
-	want := []string{"dnf upgrade --security -y" + targets, restartDB, restartSite}
+	want := []string{install, restartDB, restartSite}
 	if got := u.ran(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ran %v, help %+v, log %s", got, u.help(), u.host.log.String())
 	}
@@ -992,6 +998,21 @@ func TestSecurityUpdatesDnf(t *testing.T) {
 	u.answerProbe(t, t0.Add(time.Minute), 200)
 	if got, _ := u.a.Book().Get(c.ID); got.State != cases.Resolved {
 		t.Fatalf("case %s", got.State)
+	}
+
+	// The repositories moved between the listing and the install: dnf would
+	// now take another build. Nothing is installed, no help is asked, and
+	// the set is listed again at once.
+	v := start()
+	v.scan(t0)
+	_, rec = v.theCase(t)
+	q = v.asked(t)
+	v.host.outputs[simulate] = strings.Replace(plan, "2.4.57-11.el9_4.1", "2.4.57-12.el9_4.1", 1)
+	answer(v, q)
+	v.pass(t0.Add(time.Second))
+	v.pass(t0.Add(2 * time.Second))
+	if got := v.ran(); len(got) != 0 || len(v.help()) != 0 || (rec.Stage != updPending && rec.Stage != "") || v.a.updNext.After(t0.Add(updatesEvery)) || v.a.updRelisted.IsZero() {
+		t.Fatalf("a set that moved: ran %v, help %+v, stage %s, next %v", got, v.help(), rec.Stage, v.a.updNext)
 	}
 }
 

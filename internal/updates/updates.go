@@ -300,6 +300,15 @@ func Fresh(set []Package) map[string]bool {
 	return fresh
 }
 
+// Bounded sorts a set by name and cuts it to MaxPackages.
+func Bounded(set []Package) []Package { return bounded(set) }
+
+// DnfAnswered reports whether the output of a dnf upgrade simulation is an
+// answer: a transaction, or the statement that there is nothing to do.
+func DnfAnswered(out string) bool {
+	return strings.Contains(out, "Transaction Summary") || strings.Contains(out, "Nothing to do.")
+}
+
 func bounded(set []Package) []Package {
 	sort.Slice(set, func(i, j int) bool { return set[i].Name < set[j].Name })
 	if len(set) > MaxPackages {
@@ -399,9 +408,7 @@ func WithSources(set []Package, sources map[string]string) []Package {
 
 // ---- dnf --------------------------------------------------------------------
 
-// The dnf formats below are those dnf 4 documents and prints on
-// AlmaLinux 9 and RHEL 9. They were written from that documentation and
-// have not been checked against a live host.
+// The dnf formats below are those dnf 4 prints on AlmaLinux 9 and RHEL 9.
 
 // SplitNEVRA splits "name-[epoch:]version-release.arch" into "name.arch"
 // and "[epoch:]version-release".

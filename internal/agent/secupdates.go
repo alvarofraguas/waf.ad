@@ -70,6 +70,9 @@ const (
 	updatesRetry = time.Hour
 	// refreshTime bounds the refresh of the package lists.
 	refreshTime = 5 * time.Minute
+	// updatesRelist is the least time between two listings that a moved
+	// set asked for.
+	updatesRelist = time.Hour
 	// adviseWait is how long the answer to an advise request is waited
 	// for. After it the set is taken as not checked.
 	adviseWait = 6 * time.Minute
@@ -124,6 +127,9 @@ type updateRecord struct {
 	// (Debian or Ubuntu and the release codename). Empty for dnf.
 	Distro  string `json:"distro,omitempty"`
 	Release string `json:"release,omitempty"`
+	// Relist is set while a set that had moved waits to be listed again;
+	// nothing is installed from it meanwhile.
+	Relist bool `json:"relist,omitempty"`
 	// Packages is the pending set as the package manager listed it.
 	Packages []updates.Package `json:"packages,omitempty"`
 	// KeptBack counts the packages the package manager would not upgrade
@@ -245,6 +251,7 @@ var (
 	errRefusedPlan = errors.New("the simulation of the security updates was not accepted")
 	errBadPackage  = errors.New("a package name or version holds a character its package manager does not use")
 	errNotUpgraded = errors.New("a listed version is not installed after the install")
+	errStaleSet    = errors.New("the pending security updates changed since they were listed")
 )
 
 // ---- command lines ----------------------------------------------------------
@@ -261,13 +268,23 @@ var (
 	// kernel). apt-get never removes a package for it.
 	aptUpgradeNewArgv = []string{"env", "LC_ALL=C", "apt-get", "-s", "upgrade", "--with-new-pkgs"}
 	dpkgSourcesArgv   = []string{"dpkg-query", "-W", "-f=${Package} ${source:Package} ${Version}\n"}
-	dnfListArgv       = []string{"dnf", "-q", "updateinfo", "list", "--updates", "--security"}
 	dnfCVEArgv        = []string{"dnf", "-q", "updateinfo", "list", "--updates", "--security", "--with-cve"}
 	needrestartArgv   = []string{"needrestart", "-b"}
 	dnfRebootArgv     = []string{"needs-restarting", "-r"}
 	dnfServicesArgv   = []string{"needs-restarting", "-s"}
 	rebootArgv        = []string{"systemctl", "reboot"}
 )
+
+// dnfPlanArgv is "dnf upgrade --security" for every pending security
+// update, as a simulation or for real. Weak dependencies are left out: they
+// are packages no update needs.
+func dnfPlanArgv(simulate bool) []string {
+	argv := []string{"env", "LC_ALL=C", "dnf", "upgrade", "--security", "--setopt=install_weak_deps=False"}
+	if simulate {
+		return append(argv, "--assumeno")
+	}
+	return append(argv, "-y")
+}
 
 func dpkgVersionsArgv(names []string) []string {
 	return append([]string{"dpkg-query", "-W", "-f=${binary:Package} ${Version}\n"}, names...)
@@ -315,11 +332,12 @@ func updateTargets(manager string, versions map[string]string) ([]string, error)
 func updateArgv(manager string, targets []string, rollback, simulate, fresh bool) []string {
 	var argv []string
 	switch {
+	case manager == updates.Dnf && !rollback:
+		// dnf chooses the builds: the simulation is held to the set of
+		// the case, package by package, before the same command runs.
+		return dnfPlanArgv(simulate)
 	case manager == updates.Dnf:
-		argv = []string{"dnf", "upgrade", "--security"}
-		if rollback {
-			argv = []string{"dnf", "downgrade"}
-		}
+		argv = []string{"dnf", "downgrade"}
 		if simulate {
 			argv = append(argv, "--assumeno")
 		} else {
@@ -439,40 +457,56 @@ func scanHost(ctx context.Context, e *Env) updateScan {
 			}
 		}
 	case updates.Dnf:
-		out, err := e.Output(ctx, dnfListArgv)
-		if err != nil {
-			s.err = fmt.Errorf("dnf: %w", err)
+		// The set is what dnf itself would do for "upgrade --security":
+		// the builds its repositories hold now. An advisory can name a
+		// build the repository has since replaced, so the advisory list
+		// gives the CVE ids and not the versions. dnf ends a simulation
+		// with a non-zero status; what it printed is what is read.
+		out, _ := e.Output(ctx, dnfPlanArgv(true))
+		if !updates.DnfAnswered(out) {
+			s.err = errors.New("dnf: the simulation of the security updates gave no answer")
 			return s
 		}
-		listed := updates.DnfSecurity(out)
+		plan := updates.DnfPlan(out)
+		if len(plan.Unknown) > 0 {
+			s.err = fmt.Errorf("dnf: %w", updates.ErrUnknown)
+			return s
+		}
+		cves := map[string][]string{}
 		if out, err := e.Output(ctx, dnfCVEArgv); err == nil {
 			s.ownCVEs = true
-			cves := map[string][]string{}
 			for _, p := range updates.DnfSecurity(out) {
 				cves[p.Name] = p.CVEs
 			}
-			for i := range listed {
-				listed[i].CVEs = updates.AddCVEs(nil, cves[listed[i].Name]...)
-			}
 		}
-		if len(listed) > 0 {
-			names := make([]string, len(listed))
-			for i, p := range listed {
-				names[i] = p.Name
-			}
+		var names []string
+		for _, c := range plan.Changed {
+			names = append(names, c.Name)
+		}
+		installed := map[string]string{}
+		if len(names) > 0 {
 			// rpm exits non-zero when one name is not installed; what it
 			// printed for the others is still read.
 			out, _ := e.Output(ctx, rpmVersionsArgv(names))
-			installed := updates.DnfInstalled(out)
-			for _, p := range listed {
-				// A package installed in more than one version (a kernel)
-				// gets its update as a new build beside the others.
-				if v := installed[p.Name]; v != p.Candidate {
-					p.Installed = v
-					s.set = append(s.set, p)
-				}
-			}
+			installed = updates.DnfInstalled(out)
 		}
+		for _, c := range plan.Changed {
+			if !updates.ValidName(updates.Dnf, c.Name) || !updates.ValidVersion(updates.Dnf, c.To) || installed[c.Name] == "" {
+				s.kept = append(s.kept, c.Name)
+				continue
+			}
+			s.set = append(s.set, updates.Package{Name: c.Name, Installed: installed[c.Name], Candidate: c.To, CVEs: updates.AddCVEs(nil, cves[c.Name]...)})
+		}
+		// A build that comes beside the installed ones (a kernel) and a
+		// package an update needs are in the set as new.
+		for _, c := range plan.Installed {
+			if !updates.ValidName(updates.Dnf, c.Name) || !updates.ValidVersion(updates.Dnf, c.To) {
+				s.kept = append(s.kept, c.Name)
+				continue
+			}
+			s.set = append(s.set, updates.Package{Name: c.Name, Candidate: c.To, CVEs: updates.AddCVEs(nil, cves[c.Name]...)})
+		}
+		s.set = updates.Bounded(s.set)
 	default:
 		s.err = errNoManager
 		return s
@@ -551,8 +585,21 @@ func changePackages(ctx context.Context, e *Env, job updateJob) updateDone {
 	if job.manager == updates.Dnf {
 		plan = updates.DnfPlan(out)
 	}
+	// dnf chooses the builds itself, so its plan can differ from the set
+	// of the case when the repositories moved since the scan: a package
+	// more, a package less, another build. Nothing is installed then and
+	// the set is listed again.
+	moved := job.manager == updates.Dnf && !job.rollback
 	if err := plan.Within(job.versions, job.fresh); err != nil {
+		if moved && (errors.Is(err, updates.ErrOutside) || errors.Is(err, updates.ErrInstalls) || errors.Is(err, updates.ErrNothing)) {
+			d.err = fmt.Errorf("%w: %v", errStaleSet, err)
+			return d
+		}
 		d.err = fmt.Errorf("%w: %v", errRefusedPlan, err)
+		return d
+	}
+	if moved && len(plan.Changed)+len(plan.Installed) != len(job.versions) {
+		d.err = errStaleSet
 		return d
 	}
 	d.prev = map[string]string{}
@@ -938,7 +985,7 @@ func (a *Agent) updatesScanned(s updateScan, now time.Time) {
 		rec.Prev, rec.Restarted, rec.Skipped, rec.Note = nil, nil, 0, ""
 		a.settleUpdates(now, keyUpdRolledBack, keyUpdReboot)
 	}
-	rec.Stage, rec.Manager, rec.Distro, rec.Release = updPending, s.manager, s.distro, s.release
+	rec.Stage, rec.Relist, rec.Manager, rec.Distro, rec.Release = updPending, false, s.manager, s.distro, s.release
 	rec.Packages, rec.KeptBack, rec.OwnCVEs, rec.NeedsReboot = s.set, len(s.kept), s.ownCVEs, s.reboot
 	// Each scan asks again: the list of exploited vulnerabilities grows.
 	rec.Advised, rec.AdviseID, a.dirty = false, 0, true
@@ -1123,7 +1170,7 @@ func (a *Agent) startUpdateInstall(ctx context.Context, c cases.Case, x *extra, 
 		return errInstallRunning
 	case p == nil || a.updatesMode() == 0:
 		return errors.New("the pack in force turns security updates off")
-	case rec.Stage != updPending || len(rec.Packages) == 0:
+	case rec.Stage != updPending || len(rec.Packages) == 0 || rec.Relist:
 		return ErrNotPending
 	}
 	job := updateJob{caseID: c.ID, manager: rec.Manager, versions: map[string]string{}, siteUnits: siteUnitList(p), held: a.heldUnits()}
@@ -1215,7 +1262,14 @@ func (a *Agent) updateFinished(ctx context.Context, d updateDone, now time.Time)
 		return
 	}
 	switch {
-	case errors.Is(d.err, errRefusedPlan):
+	case errors.Is(d.err, errStaleSet) && now.Sub(a.updRelisted) >= updatesRelist:
+		// Listed again at once, and at most once in a while: a set that
+		// still differs after that is a plan that is not accepted.
+		a.logf("case %d: %v; they are listed again", c.ID, d.err)
+		rec.Stage, rec.Relist, a.updNext, a.updRelisted, a.dirty = updPending, true, now, now, true
+		a.describe(x)
+		return
+	case errors.Is(d.err, errRefusedPlan), errors.Is(d.err, errStaleSet):
 		a.logf("case %d: %v", c.ID, d.err)
 		rec.Stage, rec.Failed = updPending, true
 		a.updateHelp(keyUpdSimulation, "The package manager's simulation of the security updates would remove a package, install one that is not installed, or change a package outside the listed set. Nothing was installed.", now)
