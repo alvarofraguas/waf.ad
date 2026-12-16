@@ -838,6 +838,34 @@ func TestPageOf(t *testing.T) {
 	}
 }
 
+// A page is named the way its directory stores it, whatever spelling the
+// request used, so the baseline and an approved deploy know it by one name.
+func TestPageOfUsesTheStoredSpelling(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "Staff"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Staff", "Download.aspx"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	site := Site{Root: root}
+	want := filepath.Join(root, "Staff", "Download.aspx")
+	if got, ok := pageOf(site, "/Staff/Download.aspx"); !ok || got != want {
+		t.Fatalf("exact spelling: got %q %v, want %q", got, ok, want)
+	}
+	if got, ok := pageOf(site, "/Staff/Missing.aspx"); !ok || got != filepath.Join(root, "Staff", "Missing.aspx") {
+		t.Fatalf("a missing page keeps the request's spelling: got %q %v", got, ok)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "staff", "download.aspx")); err != nil {
+		t.Skip("this file system tells upper case from lower")
+	}
+	for _, path := range []string{"/staff/download.aspx", "/STAFF/DOWNLOAD.ASPX", "/Staff/./download.aspx"} {
+		if got, ok := pageOf(site, path); !ok || got != want {
+			t.Errorf("%q: got %q %v, want %q", path, got, ok, want)
+		}
+	}
+}
+
 // The host's writer writes as the file's owner. In a test the agent is not
 // root, so the owner is the test's own account and the write is made in
 // place; a file of another account is refused, never written with the

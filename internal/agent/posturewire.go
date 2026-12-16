@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -608,9 +609,47 @@ func pageOf(site Site, urlPath string) (string, bool) {
 		return "", false
 	}
 	docRoot := filepath.Join(site.Root, filepath.FromSlash(site.DocRoot))
-	page := filepath.Join(docRoot, rel)
+	page := filepath.Join(docRoot, spelled(docRoot, rel))
 	if !within(docRoot, page) {
 		return "", false
 	}
 	return page, true
+}
+
+// spelled returns rel, a path below dir, with each name written as its
+// directory writes it. A file system that does not tell upper case from
+// lower serves a page under any spelling a visitor types, while the
+// first-start baseline, an approved deploy and a fix in force name the page
+// once, the way it is stored. Where a name is not found, or the file system
+// does tell the two apart, rel comes back as it was.
+func spelled(dir, rel string) string {
+	segs := strings.Split(rel, string(filepath.Separator))
+	for i, seg := range segs {
+		want, err := os.Lstat(filepath.Join(dir, seg))
+		if err != nil {
+			return rel
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return rel
+		}
+		name := ""
+		for _, e := range entries {
+			if e.Name() == seg {
+				name = seg
+				break
+			}
+			if name == "" && strings.EqualFold(e.Name(), seg) {
+				if got, err := e.Info(); err == nil && os.SameFile(want, got) {
+					name = e.Name()
+				}
+			}
+		}
+		if name == "" {
+			return rel
+		}
+		segs[i] = name
+		dir = filepath.Join(dir, name)
+	}
+	return strings.Join(segs, string(filepath.Separator))
 }
