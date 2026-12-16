@@ -567,6 +567,44 @@ func TestSignInWithEmptyPassword(t *testing.T) {
 	}
 }
 
+// A sign-in whose account is a search pattern and not a name is refused.
+func TestSignInWithAPatternForAnAccount(t *testing.T) {
+	form := func(path, body string) []byte {
+		return post(path, "application/x-www-form-urlencoded", []byte(body))
+	}
+	s := newSite(t, nil)
+	for _, body := range []string{
+		"username=*&password=fixture-pass",
+		"username=%2A&password=fixture-pass",
+		"username=al*&password=fixture-pass",
+		"username=alice)(uid=x&password=fixture-pass",
+	} {
+		want(t, s.do(srcA, form("/login", body)), 403)
+	}
+	want(t, s.do(srcA, post("/login", "application/json", []byte(`{"username":"*","password":"fixture-pass"}`))), 403)
+	want(t, s.do(srcA, get("/login?username=*&password=fixture-pass")), 403)
+	if len(s.web.got()) != 0 {
+		t.Fatal("a sign-in with a pattern for an account reached the web server")
+	}
+	if ev, ok := s.event(RuleLoginPattern); !ok || ev.Action != cases.Reject {
+		t.Fatalf("login.pattern-account = %+v, %v", ev, ok)
+	}
+	n := s.count(RuleLoginPattern)
+	for _, body := range []string{
+		"username=alice&password=fixture-pass",
+		"username=alice%40example.com&password=fixture-pass",
+		`username=EXAMPLE%5Calice&password=fixture-pass`,
+		"username=alice&password=a*b(c)",
+	} {
+		want(t, s.do(srcB, form("/login", body)), 200)
+	}
+	// Not on a path the pack marks as a login.
+	want(t, s.do(srcB, form("/search", "username=*")), 200)
+	if s.count(RuleLoginPattern) != n {
+		t.Fatal("a sign-in with a name for an account was reported")
+	}
+}
+
 // A sign-in that names an account and has no password field is reported, and
 // refused when the pack arms it.
 func TestSignInWithNoPasswordField(t *testing.T) {

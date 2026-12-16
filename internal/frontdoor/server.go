@@ -1006,6 +1006,9 @@ type txn struct {
 	// or judged this request; the reject log uses them.
 	lastRule   string
 	lastAction cases.Action
+	// reflect holds the markup this request carries, for the response to
+	// be searched for (reflect.go). Nil when it carries none.
+	reflect *reflection
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1135,6 +1138,13 @@ func emptyPassword(fields []Field, accounts []string) bool {
 	return empty
 }
 
+// patternAccount reports a sign-in whose account is a search pattern and
+// not a name: it holds a wildcard or a parenthesis, which a directory or a
+// database reads as "any account". No account name is written with one.
+func patternAccount(fields []Field, accounts []string) bool {
+	return strings.ContainsAny(fieldValue(fields, accounts), "*()")
+}
+
 // noPassword reports a sign-in that names an account and carries no
 // password field at all, in the body or in the query.
 func noPassword(fields, query []Field, accounts []string) bool {
@@ -1209,6 +1219,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	attemptCounted := marks[MarkReset] || marks[MarkCreate]
 	authPath := failureCounted || attemptCounted
 	queryFields := formFields([]byte(req.RawQuery))
+	tx.reflect = tx.reflect.remember(queryFields, false)
 	// An attempt is what the login counters count and reject_auth refuses:
 	// a state-changing request, and also any other that carries
 	// credentials, in an Authorization header or an account field in the
@@ -1364,6 +1375,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			refused = true
 		}
 	}
+	if marks[MarkLogin] && patternAccount(queryFields, cfg.AccountFields) &&
+		tx.judge(RuleLoginPattern, cases.Reject, cases.SourceFrontDoor, "") {
+		refused = true
+	}
 
 	if changing {
 		if host := foreignOrigin(cfg, req); host != "" {
@@ -1492,7 +1507,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	siteKey := s.siteKey.Load()
 	keyRejects := siteKey != nil && cfg.action(RuleSiteKey, cases.Reject, cases.SourceFrontDoor) == cases.Reject ||
 		cfg.action(RulePrivateKey, cases.AlertOnly, cases.SourceFrontDoor) == cases.Reject
-	opt := RewriteOptions{Identity: authPath && rt.failure != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
+	opt := RewriteOptions{Identity: authPath && rt.failure != nil || tx.reflect != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
 	if cfg.ForwardHeader {
 		opt.ForwardFor = tx.src.String()
 		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
@@ -1789,11 +1804,18 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 			forbidden(fields)
+			if tx.reflect = tx.reflect.remember(fields, true); tx.reflect != nil {
+				opt.Identity = true
+			}
 			if marks[MarkLogin] && emptyPassword(fields, cfg.AccountFields) {
 				tx.account = fieldValue(fields, cfg.AccountFields)
 				if tx.judge(RuleLoginEmpty, cases.AlertOnly, cases.SourceFrontDoor, "") {
 					refused = true
 				}
+			}
+			if marks[MarkLogin] && patternAccount(fields, cfg.AccountFields) &&
+				tx.judge(RuleLoginPattern, cases.Reject, cases.SourceFrontDoor, "") {
+				refused = true
 			}
 			if marks[MarkLogin] && changing && noPassword(fields, queryFields, cfg.AccountFields) {
 				tx.account = fieldValue(fields, cfg.AccountFields)
@@ -1989,12 +2011,31 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if scanText && isHTML(resp.Get("Content-Type")) {
 		scripts = &scriptScanner{}
 	}
+	echo := tx.reflect
+	if !scanText || !isHTML(resp.Get("Content-Type")) {
+		echo = nil
+	}
 	var out []byte
 	for {
 		cs.backend.SetReadDeadline(time.Now().Add(s.opt.BackendTimeout))
 		n, err := body.Read(cs.buf)
 		if n > 0 {
 			window := cs.buf[:n]
+			if echo != nil {
+				if i := echo.scan(window); i >= 0 {
+					// Markup from the query is refused each time it
+					// is written back. Markup from a body is reported
+					// once for a path, and refused when the pack arms
+					// it: a page that shows an editor what they just
+					// saved does the same.
+					if !echo.body[i] {
+						cut = tx.judge(RuleReflected, cases.Reject, cases.SourceFrontDoor, "query") || cut
+					} else if tx.respRule(RuleReflectedBody, RuleReflectedBody+"\x00"+volumePath, "found", "body") {
+						cut = true
+					}
+					echo = nil
+				}
+			}
 			if scanFailure {
 				failState = rt.failure.scan(failState, window, func(int32) { failed = true })
 			}

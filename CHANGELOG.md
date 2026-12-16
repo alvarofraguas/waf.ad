@@ -13,6 +13,29 @@
   search for the same words, a relative link and a posted stack trace do
   not match. The notes in `packs/README.md` say what each one leaves alone.
 
+- **47 more front-door patterns** (1265 in all). A quote followed by a
+  condition that is always true or always false (`' or true`, `" and false`);
+  a template statement block (`{%`) in the query and its print statement in
+  the body; a script tag written as character references (`&lt;script`,
+  `&#60;script`, `&#x3c;script`); and markup in the query string: a closing
+  tag and the plain formatting and layout tags. The notes in
+  `packs/README.md` say what each one leaves alone.
+- **Markup written back by a page.** When a request value holds an element
+  with text in it and the HTML that answers holds the same element byte for
+  byte, the page wrote it out without encoding it. From the query this is
+  `xss.reflected-markup` and the response is not sent; from a body it is
+  `xss.reflected-markup-body`, reported once for a path and refused when
+  armed. A value written as character references is read both ways. A page
+  that encodes what it writes is not affected. Both rules make the page a
+  candidate for the `escape-output` fix.
+- **`login.pattern-account`.** A sign-in on a marked login path whose
+  account field holds a `*` or a parenthesis is refused: that is a search
+  pattern, not a name.
+- **Shell rule: host survey tools.** A web worker of a site unit that
+  starts `id`, `whoami`, `uname`, `ps`, `ss`, `netstat` and the like (on
+  Windows `systeminfo`, `ipconfig`, `tasklist`, `net` and others) off its
+  baseline is now the shell rule, as a transfer tool is.
+
 - **Code fix: a new kind, `guard-expression`.** A page that evaluates a
   request value as an expression or as code (an expression language, a
   script engine, the language's own `eval`, a template built from a value)

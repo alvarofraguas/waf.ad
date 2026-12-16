@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1218 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1265 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -108,6 +108,14 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.quoted-equals` | query | `'='` |
 | `sqli.quote-and-subselect` | query, body | `' and (select` |
 | `sqli.quote-or-subselect` | query, body | `' or (select` |
+| `sqli.quote-or-true` | query, body | `' or true` |
+| `sqli.quote-or-false` | query, body | `' or false` |
+| `sqli.quote-and-true` | query, body | `' and true` |
+| `sqli.quote-and-false` | query, body | `' and false` |
+| `sqli.dquote-or-true` | query, body | `" or true` |
+| `sqli.dquote-or-false` | query, body | `" or false` |
+| `sqli.dquote-and-true` | query, body | `" and true` |
+| `sqli.dquote-and-false` | query, body | `" and false` |
 
 ### `traversal`
 
@@ -311,6 +319,9 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.spel-type-java` | query, body | `T(java.` |
 | `ssti.java-new-processbuilder` | query, body | `new ProcessBuilder(` |
 | `ssti.java-scriptengine` | query, body | `ScriptEngineManager(` |
+| `ssti.block-open` | query | `{%` |
+| `ssti.block-print` | body | `{%print` |
+| `ssti.block-print-sp` | body | `{% print` |
 
 ### `cmdi`
 
@@ -569,6 +580,31 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xss.textarea-tag` | query | `<textarea` |
 | `xss.attr-break-dquote` | query | `"><` |
 | `xss.attr-break-quote` | query | `'><` |
+| `xss.entity-script` | query, body | `&lt;script` |
+| `xss.entity-dec-script` | query, body | `&#60;script` |
+| `xss.entity-hex-script` | query, body | `&#x3c;script` |
+| `xss.close-tag` | query | `</` |
+| `xss.bold-tag` | query | `<b>` |
+| `xss.italic-tag` | query | `<i>` |
+| `xss.underline-tag` | query | `<u>` |
+| `xss.strike-tag` | query | `<s>` |
+| `xss.paragraph-tag` | query | `<p>` |
+| `xss.h1-tag` | query | `<h1` |
+| `xss.h2-tag` | query | `<h2` |
+| `xss.h3-tag` | query | `<h3` |
+| `xss.div-tag` | query | `<div` |
+| `xss.span-tag` | query | `<span` |
+| `xss.break-tag` | query | `<br` |
+| `xss.rule-tag` | query | `<hr` |
+| `xss.em-tag` | query | `<em>` |
+| `xss.strong-tag` | query | `<strong` |
+| `xss.table-tag` | query | `<table` |
+| `xss.font-tag` | query | `<font` |
+| `xss.center-tag` | query | `<center` |
+| `xss.pre-tag` | query | `<pre>` |
+| `xss.plaintext-tag` | query | `<plaintext` |
+| `xss.xmp-tag` | query | `<xmp` |
+| `xss.blink-tag` | query | `<blink` |
 
 ### `scanner`
 
@@ -828,6 +864,7 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 
 **`sqli` — SQL injection.** Query and body. Covers the statement shapes common to all six engines in SPEC section 9 (`union select`, quoted tautologies, stacked `; drop table`), and names that belong to one engine: `information_schema` and `load_file(` (MySQL, MariaDB, PostgreSQL), `pg_sleep(` (PostgreSQL), `waitfor delay` and `xp_cmdshell` (SQL Server), `sqlite_master` (SQLite), `dbms_pipe.receive_message` and `utl_inaddr.` (Oracle).
 - A site where people post SQL text (a database forum, a support desk for a database product, a query console) will hit most of this category in the body.
+- A quote followed by `or true`, `or false`, `and true` or `and false` is a condition that no longer depends on the value. The quote must come first: `true or false` in prose does not hit, and neither does `'yes' or 'no'`.
 - `union select` is also English: "trade union select committee", in any capitalization and across a line break. A search box on a news or politics site can hit it.
 - `sqli.inline-comment` (`/**/`) is query only, because an empty comment is normal in posted CSS and JavaScript.
 - A quote right before a line comment (`'--`, `')--`, `';--`) is how an injected value ends the statement. A body that quotes a command-line flag (`'--force'`) hits `sqli.quote-comment-body`. `'#` and `'/*` are query only, because `href='#'` and JavaScript comments are normal in posted markup.
@@ -855,12 +892,15 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 **`ssrf` — server-side request forgery indicators.** Query and body. Cloud metadata addresses and paths, loopback written as a URL host in the usual spellings, and the schemes `gopher://`, `dict://`, `file://`. This is the request-side half only. The refusal that counts is the egress rule the agent installs in advance (SPEC section 9), which does not depend on a pattern.
 - A development or staging site whose sign-in flow redirects to `http://localhost:3000` hits `ssrf.loopback-name-query`.
 - A site that documents cloud metadata, and takes comments, hits the metadata patterns in the body.
+- `{%` opens a statement block in Jinja, Twig, Liquid and Django templates. Query only: a template editor posts it in its body. The print statement (`{%print`, `{% print`) is matched in the body as well.
 - The Java names are matched as a call, not as a word: `forName('`, `getMethod("`, `loadClass('`, `.getClass()`, `getRuntime()`, `new ProcessBuilder(`, `ScriptEngineManager(`, and the type reference `T(java.`. A search for `ClassLoader` or `forName`, and a posted stack trace (`Class.forName(Class.java:375)`), do not hit. A site where people post Java source will hit them in the body.
 
 **`xss` — cross-site scripting on the way in.** Query and body. `<script`, event attributes written with the leading space they have inside a tag (`␣onerror=`), and common probe shapes. `javascript:` and `<iframe` are query only.
 - `<script` is matched in any case (`<SCRIPT`, `<Script`). A content system where signed-in editors save HTML will hit `xss.script-tag-body` and the event attributes whenever a page embeds a script. This is the most likely false positive in the pack. Set the `xss.*-body` patterns to `alert_only` on such a site, or sign a rule part without them.
 - `␣onload=` needs the space, so `?onload=initMap` on a script URL does not hit.
 - `"><` and `'><` are a quote that ends an attribute followed by a new tag, whatever the tag is. Query only: posted markup has them between any two tags.
+- Markup in the query string: a closing tag (`</`) and the plain formatting and layout tags (`<b>`, `<i>`, `<h1`, `<div`, `<span`, `<table` and the like). Query only: a form that takes formatted text posts them in its body, and a link has no reason to carry them. A comparison typed into a search box (`a < b and b > c`) does not hit.
+- `&lt;script`, `&#60;script` and `&#x3c;script` are a script tag written as character references, which a parser on the server turns back into the tag. Query and body. A site where people post escaped HTML source will hit them in the body.
 
 **`scanner` — known scanner user agents.** `User-Agent` only. The default product token of common scanning tools.
 - These are trivially changed by whoever runs the tool. A hit says an unmodified tool was pointed at the site; no hit says nothing.

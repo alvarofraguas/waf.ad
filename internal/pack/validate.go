@@ -80,7 +80,7 @@ var frontDoorRules = map[string]bool{
 	"framing.reject": true, "cap.connections": true, "cap.new-connections": true, "cap.websockets": true, "cap.request-rate": true, "cap.refused": true,
 	"cap.total-connections": true, "frontdoor.panic": true, "frontdoor.accept-retry": true,
 	"login.abuse": true, "login.account": true, "login.success-after-failures": true, "login.spray": true,
-	"login.new-source": true, "login.second-step": true, "login.empty-password": true, "login.no-password": true,
+	"login.new-source": true, "login.second-step": true, "login.empty-password": true, "login.no-password": true, "login.pattern-account": true,
 	"session.second-source": true, "session.fixation": true, "session.required": true,
 	"session.binding": true, "session.admin": true,
 	"body.unheld": true, "edge.deny-path": true, "source.concentration": true,
@@ -90,6 +90,7 @@ var frontDoorRules = map[string]bool{
 	"origin.foreign":    true,
 	"response.location": true, "response.cors": true, "response.frame": true, "response.hsts": true,
 	"response.script-host": true, "response.disclosure": true, "response.error-detail": true,
+	"xss.reflected-markup": true, "xss.reflected-markup-body": true,
 	"response.private-key": true, "response.site-key": true,
 	"tls.old": true, "volume.source": true, "observe.daily": true,
 }
@@ -108,7 +109,7 @@ var osRules = map[string]bool{
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
 	"db_audit_missing": true, "db_forbidden_statement": true, "db_audit_entry_unusable": true,
 	"egress.deny": true, "egress.new-destination": true,
-	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "version.security-updates": true, "version.attacked-cve": true,
+	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "rules.update": true, "version.security-updates": true, "version.attacked-cve": true,
 	"pack.expired": true, "pack.new-signing-key": true, "pack.problems": true, "pack.signatures": true,
 	// The agent's own state and the ring measurement.
 	"agent_integrity": true, "ring_too_small": true, "case_limit_reached": true,
@@ -277,6 +278,9 @@ var thresholdRanges = map[string][2]uint64{
 	// The question about the known vulnerabilities of the kinds of attack
 	// the front door refuses (SPEC section 11.3): off or on.
 	"cve-lookup": {0, 1},
+	// Whether the host takes the project's signed rules updates by itself
+	// (SPEC section 16.1): off or on.
+	"rule-updates": {0, 1},
 }
 
 func (v *validator) thresholds() {
