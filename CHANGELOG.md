@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **37 more front-door patterns** (1218 in all). Java reflection and type
+  references written as a call (`forName('`, `getMethod('`, `loadClass('`,
+  `.getClass()`, `getRuntime()`, `T(java.` and others) in the query and the
+  body; one `..` segment between two separators in a query value; one quoted
+  value compared with another, and a quote followed by a subquery; a quote
+  that ends an attribute followed by a new tag. Each is written so that a
+  search for the same words, a relative link and a posted stack trace do
+  not match. The notes in `packs/README.md` say what each one leaves alone.
+
+### Fixed
+
+- **Code fix: a page is known by the name it is stored under.** On a file
+  system that does not tell upper case from lower, a request that spelled a
+  page's path in another case led the agent to look the page up under that
+  spelling, find no baseline entry, and open a "file not approved" case for
+  a page that had not changed. The page is now named the way its directory
+  stores it, so the baseline, an approved deploy and a fix in force all
+  know it by one name.
+
 ## 1.0.0-beta.10 (2026-12-16)
 
 ### Added

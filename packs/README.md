@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1181 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1218 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -105,6 +105,9 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.tautology-and-dquote` | query, body | `" and 1=` |
 | `sqli.quote-concat-quote` | query, body | `'\|\|'` |
 | `sqli.subselect-count` | query, body | `(select count(` |
+| `sqli.quoted-equals` | query | `'='` |
+| `sqli.quote-and-subselect` | query, body | `' and (select` |
+| `sqli.quote-or-subselect` | query, body | `' or (select` |
 
 ### `traversal`
 
@@ -253,6 +256,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.system32-config-backslash` | query, body | `system32\config\` |
 | `traversal.inetsrv-config-slash` | query, body | `inetsrv/config/` |
 | `traversal.inetsrv-config-backslash` | query, body | `inetsrv\config\` |
+| `traversal.dotdot-segment-slash` | query | `/../` |
+| `traversal.dotdot-segment-backslash` | query | `\..\` |
+| `traversal.dotdot-segment-slash-backslash` | query | `/..\` |
+| `traversal.dotdot-segment-backslash-slash` | query | `\../` |
 
 ### `ssi`
 
@@ -291,6 +298,19 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.probe-dollar-open` | query, body | `${7*` |
 | `ssti.probe-hash-open` | query, body | `#{7*` |
 | `ssti.probe-erb-tight` | query, body | `<%=7*` |
+| `ssti.java-getclass-call` | query, body | `.getClass()` |
+| `ssti.java-forname-quote` | query, body | `forName('` |
+| `ssti.java-forname-dquote` | query, body | `forName("` |
+| `ssti.java-getmethod-quote` | query, body | `getMethod('` |
+| `ssti.java-getmethod-dquote` | query, body | `getMethod("` |
+| `ssti.java-getdeclaredmethod-quote` | query, body | `getDeclaredMethod('` |
+| `ssti.java-getdeclaredmethod-dquote` | query, body | `getDeclaredMethod("` |
+| `ssti.java-loadclass-quote` | query, body | `loadClass('` |
+| `ssti.java-loadclass-dquote` | query, body | `loadClass("` |
+| `ssti.java-getruntime-call` | query, body | `getRuntime()` |
+| `ssti.spel-type-java` | query, body | `T(java.` |
+| `ssti.java-new-processbuilder` | query, body | `new ProcessBuilder(` |
+| `ssti.java-scriptengine` | query, body | `ScriptEngineManager(` |
 
 ### `cmdi`
 
@@ -547,6 +567,8 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xss.marquee-tag` | query | `<marquee` |
 | `xss.math-tag` | query | `<math` |
 | `xss.textarea-tag` | query | `<textarea` |
+| `xss.attr-break-dquote` | query | `"><` |
+| `xss.attr-break-quote` | query | `'><` |
 
 ### `scanner`
 
@@ -809,10 +831,12 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 - `union select` is also English: "trade union select committee", in any capitalization and across a line break. A search box on a news or politics site can hit it.
 - `sqli.inline-comment` (`/**/`) is query only, because an empty comment is normal in posted CSS and JavaScript.
 - A quote right before a line comment (`'--`, `')--`, `';--`) is how an injected value ends the statement. A body that quotes a command-line flag (`'--force'`) hits `sqli.quote-comment-body`. `'#` and `'/*` are query only, because `href='#'` and JavaScript comments are normal in posted markup.
+- `'='` is one quoted value compared with another (`'1'='1`, `'a'='a`), in the query only. A search for quoted words (`'cat' and 'dog'`) does not hit; `' and (select` and `' or (select` are the same test written with a subquery.
 
 **`traversal` — path traversal and local file inclusion.** Path, query and body. In the path, one `/../` is enough: a browser resolves dot segments before it sends, so a path that still has one was written by hand. In the query and body the pattern is two levels (`../../`), because one level is an ordinary relative link. Also the file names every traversal probe asks for (`/etc/passwd`, `win.ini`, `WEB-INF/`), the zero byte, and the stream wrappers used for file inclusion (`php://` and the like).
 - A rich-text body with relative links two levels deep (`../../images/a.png`) hits `traversal.dotdot-slash-twice-body`.
 - A body or query that discusses system files by name hits `etc-passwd` and the others.
+- In the query one `..` segment between two separators (`/../`, `\..\`, and the two mixed forms) is a pattern too: a relative link starts with `../` and has no separator before it, so `?next=../reports/q3.html` does not hit. These four are query only, because a posted error report can carry an unresolved source path.
 
 **`ssi` — Server Side Includes.** Query and body. The `exec`, `include` and `echo` directives. SPEC section 18 says an include that only returns a file is not a case by itself; the directive arriving *in a request* is still not something a visitor sends.
 - A site whose editors write SSI pages through a web form will hit this in the body.
@@ -831,10 +855,12 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 **`ssrf` — server-side request forgery indicators.** Query and body. Cloud metadata addresses and paths, loopback written as a URL host in the usual spellings, and the schemes `gopher://`, `dict://`, `file://`. This is the request-side half only. The refusal that counts is the egress rule the agent installs in advance (SPEC section 9), which does not depend on a pattern.
 - A development or staging site whose sign-in flow redirects to `http://localhost:3000` hits `ssrf.loopback-name-query`.
 - A site that documents cloud metadata, and takes comments, hits the metadata patterns in the body.
+- The Java names are matched as a call, not as a word: `forName('`, `getMethod("`, `loadClass('`, `.getClass()`, `getRuntime()`, `new ProcessBuilder(`, `ScriptEngineManager(`, and the type reference `T(java.`. A search for `ClassLoader` or `forName`, and a posted stack trace (`Class.forName(Class.java:375)`), do not hit. A site where people post Java source will hit them in the body.
 
 **`xss` — cross-site scripting on the way in.** Query and body. `<script`, event attributes written with the leading space they have inside a tag (`␣onerror=`), and common probe shapes. `javascript:` and `<iframe` are query only.
 - `<script` is matched in any case (`<SCRIPT`, `<Script`). A content system where signed-in editors save HTML will hit `xss.script-tag-body` and the event attributes whenever a page embeds a script. This is the most likely false positive in the pack. Set the `xss.*-body` patterns to `alert_only` on such a site, or sign a rule part without them.
 - `␣onload=` needs the space, so `?onload=initMap` on a script URL does not hit.
+- `"><` and `'><` are a quote that ends an attribute followed by a new tag, whatever the tag is. Query only: posted markup has them between any two tags.
 
 **`scanner` — known scanner user agents.** `User-Agent` only. The default product token of common scanning tools.
 - These are trivially changed by whoever runs the tool. A hit says an unmodified tool was pointed at the site; no hit says nothing.
