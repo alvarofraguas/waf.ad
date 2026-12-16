@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Exec feed: a log that has just been rotated is not taken for a second
+  rotation (Linux).** The reader knows the audit log by its inode and by a
+  hash of its first bytes. A pass that met the new log while it was still
+  shorter than those bytes recorded the hash of what was there, and the next
+  pass compared it with the hash of a longer head, saw another file, and
+  read the rotated log again from the wrong place. The result was a
+  `exec_feed_missing` case that said bytes of the old file were skipped.
+  The hash is now compared over the bytes it was recorded with.
+
 ## 1.0.0-beta.9 (2026-12-16)
 
 ### Fixed

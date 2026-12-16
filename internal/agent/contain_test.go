@@ -1379,6 +1379,82 @@ func TestFeedRotationLargerNewFile(t *testing.T) {
 	}
 }
 
+// A log that is still short when its identity is recorded is the same file
+// once it has grown: the comparison covers the bytes that were recorded.
+// Another file of the same inode, or one cut shorter, is a rotation.
+func TestFeedIdentityOfAShortFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	write := func(text string, flag int) {
+		t.Helper()
+		f, err := os.OpenFile(path, flag|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rotated := func(st *feedState) bool {
+		t.Helper()
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return feedRotated(st, info, f)
+	}
+	record := func() feedState {
+		t.Helper()
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st feedState
+		feedIdentity(&st, info, f)
+		return st
+	}
+	first := "type=DAEMON_ROTATE msg=audit(1796552000.100:1): op=rotate-logs res=success\n"
+	write(first, os.O_TRUNC)
+	st := record()
+	if st.HeadLen != len(first) {
+		t.Fatalf("head length %d, want %d", st.HeadLen, len(first))
+	}
+	write(strings.Repeat(rotationEvent(900, "1796552001.100"), 3), os.O_APPEND)
+	if rotated(&st) {
+		t.Fatal("the same file, grown past its first bytes, was taken for another file")
+	}
+	if full := record(); full.HeadLen != feedHeadSize {
+		t.Fatalf("head length of the grown file %d, want %d", full.HeadLen, feedHeadSize)
+	}
+	// Same inode, other first bytes of the same length.
+	write(strings.Repeat("x", len(first)), os.O_TRUNC)
+	st.Inode = 0
+	if !rotated(&st) {
+		t.Fatal("a file with other first bytes was taken for the same file")
+	}
+	// Shorter than the bytes recorded.
+	write("x", os.O_TRUNC)
+	if !rotated(&st) {
+		t.Fatal("a file shorter than the recorded bytes was taken for the same file")
+	}
+	// A state saved without the count is not compared by hash.
+	write(first, os.O_TRUNC)
+	old := feedState{HeadHash: "00"}
+	if rotated(&old) {
+		t.Fatal("a state without a head length was compared by hash")
+	}
+}
+
 // TestFeedRotationWhileDown: same rotation but the agent is restarted in
 // between. After restart it must still read all events from the new file.
 func TestFeedRotationWhileDown(t *testing.T) {
