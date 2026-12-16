@@ -133,6 +133,8 @@ type savedState struct {
 	BlockTimes []time.Time `json:"block_times,omitempty"`
 	// Feed is where the exec feed reader stopped.
 	Feed feedState `json:"feed,omitzero"`
+	// Settings are the host settings last taken from settings.json.
+	Settings map[string]uint64 `json:"settings,omitempty"`
 	// Cleared counts, per condition, how often its needs_help case ended
 	// because the condition cleared. The count is part of the key of the
 	// next case of that condition.

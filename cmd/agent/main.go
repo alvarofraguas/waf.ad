@@ -98,6 +98,13 @@
 // back when a probe or a unit of the site fails inside the window
 // ("codefix-rollback-seconds", 10 minutes when unset).
 //
+// "agent settings" prints the host settings (SPEC.md section 11.5): a short
+// list of thresholds about the host's own upkeep, such as whether it may
+// restart by itself to finish security updates. With NAME VALUE it sets one
+// on the host, over the pack's value; -unset NAME gives it back to the pack.
+// "agent run" takes the change on its next pass and tells the operator. A
+// pack that sets "host-settings" to 0 pins every one of them to the pack.
+//
 // There is no enrollment, no certificate authority and no HTTP API. The
 // binary holds no signing key: packs are signed on the operator workstation
 // with packsign and verified here against the operator public key in
@@ -133,6 +140,7 @@ const usage = `usage:
   agent notify  -socket PATH [-env-file FILE]
   agent addpack -dir DIR [-host NAME] [-config FILE] FILE
   agent status  -dir DIR
+  agent settings -dir DIR [NAME VALUE | -unset NAME]
   agent egress  -dir DIR [-remove] [-print]
   agent blocks  -dir DIR -remove [-print]
   agent profiles -dir DIR -remove
@@ -472,6 +480,29 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			return err
 		}
 		return agent.Status(*dir, stdout, env.Now())
+	case "settings":
+		unset := fs.String("unset", "", "remove the host's value of NAME, so the pack's is in force again")
+		if err := needDir(2); err != nil {
+			return err
+		}
+		switch {
+		case *unset != "" && fs.NArg() == 0:
+			if err := agent.UnsetHostSetting(*dir, *unset); err != nil {
+				return err
+			}
+		case *unset == "" && fs.NArg() == 2:
+			value, err := strconv.ParseUint(fs.Arg(1), 10, 32)
+			if err != nil {
+				return fmt.Errorf("settings: %q is not a number", fs.Arg(1))
+			}
+			if err := agent.SetHostSetting(*dir, fs.Arg(0), value); err != nil {
+				return err
+			}
+		case *unset == "" && fs.NArg() == 0:
+		default:
+			return errors.New("settings takes nothing, NAME VALUE, or -unset NAME")
+		}
+		return agent.PrintHostSettings(*dir, stdout)
 	case "egress":
 		remove := fs.Bool("remove", false, "remove the agent's egress table instead of loading it")
 		print := fs.Bool("print", false, "print the commands and run nothing")

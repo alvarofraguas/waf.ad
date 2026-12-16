@@ -196,6 +196,9 @@ type Agent struct {
 	dir string
 	cfg *Config
 	env *Env
+	// settingsBad is true while settings.json cannot be read or holds an
+	// entry that is ignored, so the log says so once.
+	settingsBad bool
 
 	book   *cases.Book
 	extras map[uint64]*extra
@@ -1089,6 +1092,8 @@ func (a *Agent) HandleTap(ctx context.Context, tap wire.Tap, now time.Time) erro
 		err = a.undoInstall(ctx, c, now)
 	case telegram.RebootHost:
 		err = a.rebootTapped(c, now)
+	case telegram.PreapproveReboot:
+		err = a.preapproveTapped(c, now)
 	default:
 		err = ErrNotPending
 	}

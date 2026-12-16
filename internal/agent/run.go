@@ -67,6 +67,7 @@ func (a *Agent) runStatus(now time.Time) runStatus {
 // or start a program.
 func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 	a.SyncPack(ctx, now, false)
+	a.pollSettings(now)
 	a.watchCgroups(ctx, now)
 	a.retain(now)
 	a.PollHits(now)

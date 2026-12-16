@@ -484,6 +484,8 @@ Before the restart the case says "The host is restarting to finish security upda
 | `reboot-window-start-hour` | 0 to 23, default 3 |
 | `reboot-window-hours` | 1 to 24, default 2 |
 
+These four can also be set on the host (section 11.5).
+
 A second exploited signal, the attacks this host itself sees, is section 11.3. Windows hosts are section 11.4. Not done: updates that are not from a security archive.
 
 ### 11.3 Known vulnerabilities of the attacks this host sees
@@ -567,6 +569,26 @@ No service is restarted after the install. An update that replaces code in use m
 **Restart of the host.** The host needs one when Windows says so (`Microsoft.Update.SystemInfo`, after the install and at every scan). The permission, the window, the limit of one restart in 20 hours and the notice before the restart are those of section 11.2. The command is `shutdown.exe /r /t 30 /d p:2:18 /c "Restart to finish security updates"`. The agent tells one boot from the next by the time the first process of the boot was made, which Windows is asked once each time the agent starts. An update that is installed and waits for the restart is not listed as pending again.
 
 Checked on Windows Server 2025: the scan, the state, the restart and the boot scripts, run as the local system account, and the reading of their output and of the monthly documents. Not checked on a live host yet: the install and the uninstall scripts, which were written from the documentation of the Windows Update Agent interface. A host whose Windows Update service is disabled answers no scan; the agent's log says so and no case is opened.
+
+### 11.5 Host settings
+
+A short, closed list of thresholds says how the agent runs the host's own upkeep. Those can be set on the host, over the pack: the pack's value is the default, and the host's value is the one in force.
+
+| Setting | Values |
+|---|---|
+| `security-updates` | 0, 1 or 2, as in section 11.2 |
+| `reboot-preapproved` | 0 or 1 |
+| `reboot-window-start-hour` | 0 to 23 |
+| `reboot-window-hours` | 1 to 24 |
+| `cve-lookup` | 0 or 1, as in section 11.3 |
+
+Nothing else is on the list. What the front door refuses, what the agent contains and every limit of the site stay in the signed pack only, so an account on the host cannot loosen them through this file.
+
+- **On the host:** `agent settings -dir DIR` prints each setting, the value in force and where it comes from (`host`, `pack` or `default`). `agent settings -dir DIR NAME VALUE` sets one; `agent settings -dir DIR -unset NAME` gives it back to the pack. A name off the list and a value outside the range are refused and nothing is written.
+- **From the chat:** a case that waits for a restart of the host offers **Restart by itself from now on** (`preapprove_reboot`) next to **Restart host** while `reboot-preapproved` is 0. The tap sets `reboot-preapproved` to 1 on the host. The restart of that case then follows the rule of a pre-approved one (section 11.2).
+- **The file:** both write `DIR/settings.json`, owner-only like the other state files. The agent reads it on every pass. An entry that is not on the list or is outside its range is ignored and the log says so.
+- **No silent change:** a value that differs from the one the agent last took opens one `alert_only` case of rule `host.setting-changed` that names the setting, the old value and the new one. The operator's own button opens no such case: the case the button is on records it.
+- **Pinned by the pack:** a pack that sets the threshold `host-settings` to 0 pins every setting to the pack. The file is still read and a change is still told, the case says the pack's values stay in force, and the button is not offered.
 
 ## 12. Scheduled checks
 

@@ -61,9 +61,13 @@ type feedState struct {
 	// Inode is the file's inode (Linux) or file index (Windows). Zero when
 	// the platform does not expose one.
 	Inode uint64 `json:"inode,omitempty"`
-	// HeadHash is the SHA-256 of the first feedHeadSize bytes (or all bytes
-	// when the file is shorter). It detects a rotation that reuses the inode.
+	// HeadHash is the SHA-256 of the first HeadLen bytes: feedHeadSize of
+	// them, or all the bytes the file had when it was shorter. It detects a
+	// rotation that reuses the inode. The same file is compared over the
+	// same bytes, so a file that grew past its first bytes is not taken for
+	// another one.
 	HeadHash string `json:"head_hash,omitempty"`
+	HeadLen  int    `json:"head_len,omitempty"`
 }
 
 // feedReader caches, for one pass, what several events ask for.
@@ -308,35 +312,39 @@ func (a *Agent) pollFeed(ctx context.Context, now time.Time) {
 	}
 }
 
-// feedHeadHash returns the SHA-256 hex of the first feedHeadSize bytes of f.
-func feedHeadHash(f *os.File) string {
-	buf := make([]byte, feedHeadSize)
+// feedHeadHash returns the SHA-256 hex of the first size bytes of f, and how
+// many bytes that was when the file is shorter.
+func feedHeadHash(f *os.File, size int) (string, int) {
+	buf := make([]byte, size)
 	n, _ := f.ReadAt(buf, 0)
 	if n == 0 {
-		return ""
+		return "", 0
 	}
 	h := sha256.Sum256(buf[:n])
-	return hex.EncodeToString(h[:])
+	return hex.EncodeToString(h[:]), n
 }
 
 // feedRotated reports whether the file identity changed since the offset was
 // saved: a different inode, or a different first-bytes hash when the inode
 // is unavailable or the same (the inode may be reused after unlink+create).
-func feedRotated(st *feedState, info os.FileInfo, hh string) bool {
+// The hash is taken over the bytes the saved one covered. A state saved
+// without that count is not compared by hash.
+func feedRotated(st *feedState, info os.FileInfo, f *os.File) bool {
 	ino := fileInode(info)
 	if ino != 0 && st.Inode != 0 && ino != st.Inode {
 		return true
 	}
-	if st.HeadHash != "" && hh != "" && hh != st.HeadHash {
-		return true
+	if st.HeadHash == "" || st.HeadLen <= 0 {
+		return false
 	}
-	return false
+	hh, n := feedHeadHash(f, st.HeadLen)
+	return n < st.HeadLen || hh != st.HeadHash
 }
 
 // feedIdentity records the current file's identity in the state.
-func feedIdentity(st *feedState, info os.FileInfo, hh string) {
+func feedIdentity(st *feedState, info os.FileInfo, f *os.File) {
 	st.Inode = fileInode(info)
-	st.HeadHash = hh
+	st.HeadHash, st.HeadLen = feedHeadHash(f, feedHeadSize)
 }
 
 // pollAuditLog is the Linux path. The first pass starts at the end of the
@@ -357,15 +365,13 @@ func (a *Agent) pollAuditLog(ctx context.Context, now time.Time) {
 	}
 	st := &a.st.Feed
 	if !st.Started || st.Path != a.cfg.ExecFeed {
-		hh := feedHeadHash(f)
 		*st = feedState{Path: a.cfg.ExecFeed, Offset: info.Size(), Started: true}
-		feedIdentity(st, info, hh)
+		feedIdentity(st, info, f)
 		a.dirty = true
 		return
 	}
 
-	hh := feedHeadHash(f)
-	rotated := feedRotated(st, info, hh)
+	rotated := feedRotated(st, info, f)
 	if !rotated && info.Size() < st.Offset {
 		rotated = true
 	}
@@ -377,7 +383,7 @@ func (a *Agent) pollAuditLog(ctx context.Context, now time.Time) {
 			a.feedHealthCase(ctx, now, fmt.Sprintf("rotation: %d bytes skipped in the old file", skipped))
 		}
 		st.Offset = 0
-		feedIdentity(st, info, hh)
+		feedIdentity(st, info, f)
 		a.dirty = true
 	}
 
@@ -396,7 +402,7 @@ func (a *Agent) pollAuditLog(ctx context.Context, now time.Time) {
 		used = n // one line longer than a chunk is not an audit record
 	}
 	st.Offset += int64(used)
-	feedIdentity(st, info, hh)
+	feedIdentity(st, info, f)
 	a.dirty = true
 	a.feed = feedReader{now: now}
 	units := siteUnits(p)

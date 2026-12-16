@@ -57,6 +57,7 @@ var ruleWords = map[string]string{
 	"unit.secret-read":             "a process of the web service opened a key file or a system secret that its work does not need",
 	"site.new-script":              "a process of the web service created a script file inside the site",
 	"script_hash_changed":          "a script the site already served changed outside an approved deploy",
+	"host.setting-changed":         "a setting of the agent was changed on the host",
 	"exec_feed_missing":            "the operating system feed of process and connection events is not running or lacks its rules",
 	"ring_too_small":               "the front door's request record fills faster than events can be matched against it",
 	"response.site-key":            "a response carried part of the site's own TLS private key",

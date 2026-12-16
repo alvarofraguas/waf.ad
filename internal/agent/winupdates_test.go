@@ -330,7 +330,7 @@ func TestWindowsUpdatesExploitedAndReboot(t *testing.T) {
 	if !strings.HasSuffix(x.Detail, "Fixes known exploited CVE-2026-1111. The host needs a restart to finish.") {
 		t.Fatalf("detail: %q", x.Detail)
 	}
-	if got := w.a.pending(c); !reflect.DeepEqual(got, []telegram.Kind{telegram.RebootHost}) {
+	if got := w.a.pending(c); !reflect.DeepEqual(got, []telegram.Kind{telegram.RebootHost, telegram.PreapproveReboot}) {
 		t.Fatalf("pending %v", got)
 	}
 	// A scan while the restart waits does not take the update that waits
