@@ -223,3 +223,29 @@ func TestWriteFixTakesOneAbsolutePath(t *testing.T) {
 		}
 	}
 }
+
+// "agent settings" prints the host settings, sets one inside its range and
+// gives it back to the pack; a name off the list writes nothing.
+func TestSettingsCommand(t *testing.T) {
+	dir := t.TempDir()
+	env := &agent.Env{GOOS: "linux", Now: func() time.Time { return t0 }, Runner: &recorder{}}
+	do := func(args ...string) (string, error) {
+		var out, errOut bytes.Buffer
+		err := run(context.Background(), args, &out, &errOut, func(string) string { return "" }, env)
+		return out.String() + errOut.String(), err
+	}
+	if out, err := do("settings", "-dir", dir); err != nil || !strings.Contains(out, "reboot-preapproved = 0  [default]") {
+		t.Fatalf("print: %v\n%s", err, out)
+	}
+	if out, err := do("settings", "-dir", dir, "reboot-preapproved", "1"); err != nil || !strings.Contains(out, "reboot-preapproved = 1  [host] (default: 0)") {
+		t.Fatalf("set: %v\n%s", err, out)
+	}
+	for _, bad := range [][]string{{"max-body-bytes", "1"}, {"reboot-preapproved", "2"}, {"reboot-preapproved", "yes"}, {"reboot-preapproved"}} {
+		if out, err := do(append([]string{"settings", "-dir", dir}, bad...)...); err == nil {
+			t.Fatalf("%v was taken:\n%s", bad, out)
+		}
+	}
+	if out, err := do("settings", "-dir", dir, "-unset", "reboot-preapproved"); err != nil || !strings.Contains(out, "reboot-preapproved = 0  [default]") {
+		t.Fatalf("unset: %v\n%s", err, out)
+	}
+}

@@ -2,6 +2,23 @@
 
 ## 1.0.0-beta.10 (2026-12-16)
 
+### Added
+
+- **Host settings.** A short, closed list of thresholds about the host's own
+  upkeep can now be set on the host, over the pack: `security-updates`,
+  `reboot-preapproved`, `reboot-window-start-hour`, `reboot-window-hours`
+  and `cve-lookup`. `agent settings -dir DIR` prints them with the value in
+  force and where it comes from, `agent settings -dir DIR NAME VALUE` sets
+  one, and `-unset NAME` gives it back to the pack. A change opens one
+  `alert_only` case (`host.setting-changed`) that names the old and the new
+  value. Everything that decides what is refused or contained stays in the
+  signed pack only, and a pack with `host-settings` = 0 pins these too.
+  SPEC.md section 11.5.
+- **Button "Restart by itself from now on".** A case that waits for a
+  restart of the host offers it next to **Restart host**. The tap sets
+  `reboot-preapproved` to 1 on the host, and the restart follows the rule of
+  a pre-approved one.
+
 ### Fixed
 
 - **Exec feed: a log that has just been rotated is not taken for a second

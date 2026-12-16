@@ -108,7 +108,7 @@ var osRules = map[string]bool{
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
 	"db_audit_missing": true, "db_forbidden_statement": true, "db_audit_entry_unusable": true,
 	"egress.deny": true, "egress.new-destination": true,
-	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "version.security-updates": true, "version.attacked-cve": true,
+	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "version.security-updates": true, "version.attacked-cve": true,
 	"pack.expired": true, "pack.new-signing-key": true, "pack.problems": true, "pack.signatures": true,
 	// The agent's own state and the ring measurement.
 	"agent_integrity": true, "ring_too_small": true, "case_limit_reached": true,
@@ -271,6 +271,9 @@ var thresholdRanges = map[string][2]uint64{
 	"reboot-preapproved":       {0, 1},
 	"reboot-window-start-hour": {0, 23},
 	"reboot-window-hours":      {1, 24},
+	// Whether the values set on the host stand over the pack's for the
+	// short list of host settings.
+	"host-settings": {0, 1},
 	// The question about the known vulnerabilities of the kinds of attack
 	// the front door refuses (SPEC section 11.3): off or on.
 	"cve-lookup": {0, 1},

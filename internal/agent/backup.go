@@ -23,6 +23,7 @@ var BackupFiles = []string{
 	FileBaseline,  // baseline.json
 	FileIntegrity, // integrity.json
 	FileOutbox,    // outbox.json
+	FileSettings,  // settings.json (host settings)
 }
 
 // Backup copies the agent's state files from dir to dst. Files that do not

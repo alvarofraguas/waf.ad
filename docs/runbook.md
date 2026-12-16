@@ -120,10 +120,12 @@ packages and, when any, the CVE ids that are known to be exploited.
    the security archive is installed with the set.
 5. When the detail says the host needs a restart: tap **Restart host** to
    restart at once, or restart the host yourself at a time you choose. With
-   `reboot-preapproved` = 1 in the pack the host restarts by itself, at once
+   `reboot-preapproved` = 1 the host restarts by itself, at once
    for a set with an exploited CVE and otherwise inside
    `reboot-window-start-hour` / `reboot-window-hours` (host local time). The
-   chat is told before the host goes down. After the boot the agent checks
+   chat is told before the host goes down. Set it in the pack, on the host
+   (`agent settings -dir DIR reboot-preapproved 1`), or with the button
+   **Restart by itself from now on** on the case (SPEC.md section 11.5). After the boot the agent checks
    that no restart is needed any more, asks the health probes and resolves
    the case; when the host still asks for a restart or a probe fails, a
    `needs_help` case says so.

@@ -711,7 +711,7 @@ func TestSecurityUpdatesRebootByTap(t *testing.T) {
 	u := newUpdates(t, nil)
 	c, rec := u.installed(t)
 	x := u.a.extras[c.ID]
-	if offer := u.offer(t, c.ID, t0.Add(2*time.Minute)); !reflect.DeepEqual(offer, []string{"reboot_host"}) {
+	if offer := u.offer(t, c.ID, t0.Add(2*time.Minute)); !reflect.DeepEqual(offer, []string{"reboot_host", "preapprove_reboot"}) {
 		t.Fatalf("offer: %v", offer)
 	}
 	if u.a.isAutoApplied(x) {
@@ -906,7 +906,7 @@ func TestSecurityUpdatesRebootAlreadyNeeded(t *testing.T) {
 	u.hostFile("run/reboot-required", "")
 	u.scan(t0)
 	c, rec := u.theCase(t)
-	if rec.Stage != updReboot || len(rec.Packages) != 0 || !reflect.DeepEqual(u.a.pending(c), []telegram.Kind{telegram.RebootHost}) {
+	if rec.Stage != updReboot || len(rec.Packages) != 0 || !reflect.DeepEqual(u.a.pending(c), []telegram.Kind{telegram.RebootHost, telegram.PreapproveReboot}) {
 		t.Fatalf("record %+v, pending %v", rec, u.a.pending(c))
 	}
 	if d := u.a.extras[c.ID].Detail; d != "The host needs a restart to finish. Updates installed earlier wait for a restart of the host." {

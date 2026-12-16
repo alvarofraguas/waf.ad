@@ -129,7 +129,7 @@ type cveMemory struct {
 
 func (a *Agent) cveLookupOn() bool {
 	p := a.store.Current()
-	return p != nil && threshold(p, ThresholdCVELookup, 1) == 1
+	return p != nil && a.setting(p, ThresholdCVELookup, 1) == 1
 }
 
 // ---- what was refused -------------------------------------------------------

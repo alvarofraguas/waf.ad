@@ -746,12 +746,12 @@ func (a *Agent) updatesMode() int {
 	if p == nil || !updatesHost(a.env.GOOS) {
 		return 0
 	}
-	return min(threshold(p, ThresholdSecurityUpdates, 1), 2)
+	return min(a.setting(p, ThresholdSecurityUpdates, 1), 2)
 }
 
 func (a *Agent) rebootPreapproved() bool {
 	p := a.store.Current()
-	return p != nil && threshold(p, ThresholdRebootPreapproved, 0) == 1
+	return p != nil && a.setting(p, ThresholdRebootPreapproved, 0) == 1
 }
 
 // inRebootWindow reports whether now, in the host's local time, is inside
@@ -765,7 +765,7 @@ func (a *Agent) inRebootWindow(now time.Time) bool {
 	if loc == nil {
 		loc = time.Local
 	}
-	return updates.InWindow(now.In(loc).Hour(), threshold(p, ThresholdRebootWindowStart, 3), max(threshold(p, ThresholdRebootWindowHours, 2), 1))
+	return updates.InWindow(now.In(loc).Hour(), a.setting(p, ThresholdRebootWindowStart, 3), max(a.setting(p, ThresholdRebootWindowHours, 2), 1))
 }
 
 // ---- the case ---------------------------------------------------------------
@@ -913,6 +913,9 @@ func (a *Agent) pendingUpdates(x *extra) []telegram.Kind {
 		}
 		return []telegram.Kind{telegram.ApproveInstall}
 	case updReboot:
+		if !a.rebootPreapproved() && hostSettingsAllowed(a.store.Current()) {
+			return []telegram.Kind{telegram.RebootHost, telegram.PreapproveReboot}
+		}
 		return []telegram.Kind{telegram.RebootHost}
 	case updAttention:
 		return []telegram.Kind{telegram.Acknowledge}
@@ -1420,6 +1423,22 @@ func (a *Agent) rebootTapped(c cases.Case, now time.Time) error {
 		return ErrNotPending
 	}
 	a.announceReboot(x, now)
+	return nil
+}
+
+// preapproveTapped is the operator's "restart by itself from now on": the
+// host setting reboot-preapproved becomes 1. The restart of this case then
+// follows the rule of a pre-approved one, at once for a set that fixed a
+// known exploited id and inside the window otherwise.
+func (a *Agent) preapproveTapped(c cases.Case, now time.Time) error {
+	x := a.extra(c.ID)
+	if x.Updates == nil || x.Updates.Stage != updReboot {
+		return ErrNotPending
+	}
+	if err := a.setByOperator(ThresholdRebootPreapproved, 1); err != nil {
+		return err
+	}
+	a.describe(x)
 	return nil
 }
 
