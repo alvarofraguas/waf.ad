@@ -249,6 +249,9 @@ type Agent struct {
 	runs     map[string]*statementRun
 	auditAt  time.Time
 	baseline *baseline
+	// routes remembers, per site and request path, the file that declares
+	// the route, or "" for none. Memory only.
+	routes map[string]string
 	// baselineStamp is the size and time of baseline.json when it was
 	// last read or written; another stamp means "agent baseline -accept".
 	baselineStamp string
@@ -794,8 +797,8 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 			x.Sent, a.dirty = "", true
 			if action == cases.Reject {
 				if want, fixable := codefix.FixFor(rec.Rule); fixable {
-					if path, ok := pageOf(site, rec.Path); ok {
-						a.fixCandidate(site, path, rec.Rule, site.Name, "", want, rec.Time)
+					if at, path, ok := a.pageFor(site, rec.Path); ok {
+						a.fixCandidate(at, path, rec.Rule, at.Name, "", want, rec.Time)
 					}
 				}
 			}
@@ -836,8 +839,8 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 	// sent only when its hash is the baseline's or an approved deploy's,
 	// and only for a rule whose family names a mistake a fix answers.
 	if want, fixable := codefix.FixFor(rec.Rule); fixable && action == cases.Reject {
-		if path, ok := pageOf(site, rec.Path); ok {
-			a.fixCandidate(site, path, rec.Rule, site.Name, "", want, rec.Time)
+		if at, path, ok := a.pageFor(site, rec.Path); ok {
+			a.fixCandidate(at, path, rec.Rule, at.Name, "", want, rec.Time)
 		}
 	}
 }

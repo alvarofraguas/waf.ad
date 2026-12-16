@@ -34,6 +34,7 @@ var familyFix = map[string]Template{
 	"traversal": TemplatePath,
 	"rfi":       TemplatePath,
 	"cmdi":      TemplateCommand,
+	"ssti":      TemplateExpression,
 }
 
 // forbiddenDirs are directories of code the site did not write. A fix there
@@ -135,6 +136,8 @@ var value = regexp.MustCompile(`\$[A-Za-z_]|\b(?:request|req|params|args|form|qu
 //	guard-command      a process started with a value joined into its
 //	                   command line, with no test of the value in the
 //	                   lines before it and no shell quoting on the line
+//	guard-expression   a value evaluated as an expression or as code, with
+//	                   no test of the value in the lines before it
 //	debug-off          a debug flag that is on
 //
 // It reads the file as text, line by line, and errs toward finding nothing:
@@ -193,6 +196,23 @@ func Weak(lang Lang, t Template, src []byte) []int {
 				}
 				seen++
 				if strictTest(lang, prev) || shellQuoted.MatchString(prev) {
+					found = false
+					break
+				}
+			}
+		case TemplateExpression:
+			if !evaluatesValue(line) {
+				break
+			}
+			found = true
+			// A test in the lines just before guards it.
+			for j, seen := i-1, 0; j >= 0 && seen < 8; j-- {
+				prev := codeOf(lines[j])
+				if strings.TrimSpace(prev) == "" {
+					continue
+				}
+				seen++
+				if strictTest(lang, prev) {
 					found = false
 					break
 				}

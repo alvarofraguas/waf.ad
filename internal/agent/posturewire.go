@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -614,6 +615,110 @@ func pageOf(site Site, urlPath string) (string, bool) {
 		return "", false
 	}
 	return page, true
+}
+
+// maxRouteFiles bounds how many of a site's files are read to find the one
+// that declares a route.
+const maxRouteFiles = 400
+
+// pageFor finds the file that answers a request path, and the site it
+// belongs to. It looks in three places, in this order:
+//
+//  1. the file the path names below the site that took the request;
+//  2. the same below another site of this host, for an application the
+//     first one hands the request on to;
+//  3. for a path that names no file (a route of an application), the one
+//     file of the site's first-start baseline that holds the path as a
+//     quoted string: where a framework declares the route.
+//
+// The request path only selects a file. Whether that file is sent for a fix
+// is decided on its content and its hash, as for any other candidate.
+func (a *Agent) pageFor(site Site, urlPath string) (Site, string, bool) {
+	isFile := func(p string) bool {
+		info, err := os.Lstat(p)
+		return err == nil && info.Mode().IsRegular()
+	}
+	first, named := pageOf(site, urlPath)
+	if named && isFile(first) {
+		return site, first, true
+	}
+	for _, other := range a.cfg.Sites {
+		if other.Name == site.Name || other.Root == "" || other.Root == site.Root && other.DocRoot == site.DocRoot && other.URLBase == site.URLBase {
+			continue
+		}
+		if p, ok := pageOf(other, urlPath); ok && isFile(p) {
+			return other, p, true
+		}
+	}
+	if named {
+		// The path names a file that is not there. It is still the
+		// candidate, as before: reading it finds nothing.
+		return site, first, true
+	}
+	if p, ok := a.routeFile(site, urlPath); ok {
+		return site, p, true
+	}
+	return site, "", false
+}
+
+// routeFile returns the one file of the site's baseline that holds the
+// request path as a quoted string. The path is text a visitor chose: it is
+// looked for only when it is made of plain segments, and it selects a file
+// only when exactly one holds it.
+func (a *Agent) routeFile(site Site, urlPath string) (string, bool) {
+	if a.baseline == nil || site.Root == "" {
+		return "", false
+	}
+	if i := strings.IndexAny(urlPath, "?#"); i >= 0 {
+		urlPath = urlPath[:i]
+	}
+	if strings.ContainsAny(urlPath, `\:`) {
+		return "", false
+	}
+	route := path.Clean("/" + urlPath)
+	if len(route) < 4 || len(route) > 128 {
+		return "", false
+	}
+	for i := 0; i < len(route); i++ {
+		c := route[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '/' || c == '.' || c == '_' || c == '~' || c == '-') {
+			return "", false
+		}
+	}
+	key := site.Name + "\x00" + route
+	if p, ok := a.routes[key]; ok {
+		return p, p != ""
+	}
+	names := make([]string, 0, len(a.baseline.Scripts[site.Name].Files))
+	for name := range a.baseline.Scripts[site.Name].Files {
+		if _, ok := codefix.LangFor(name); ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	if len(names) > maxRouteFiles {
+		names = names[:maxRouteFiles]
+	}
+	found := ""
+	for _, name := range names {
+		file := filepath.Join(site.Root, filepath.FromSlash(name))
+		src, err := readSite(site.Root, file)
+		if err != nil {
+			continue
+		}
+		if bytes.Contains(src, []byte(`'`+route+`'`)) || bytes.Contains(src, []byte(`"`+route+`"`)) {
+			if found != "" {
+				found = ""
+				break
+			}
+			found = file
+		}
+	}
+	if a.routes == nil || len(a.routes) >= 512 {
+		a.routes = map[string]string{}
+	}
+	a.routes[key] = found
+	return found, found != ""
 }
 
 // spelled returns rel, a path below dir, with each name written as its

@@ -13,6 +13,7 @@ import (
 	"web-edge-agent/cmd/frontdoor/operator"
 	"web-edge-agent/internal/agent/wire"
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/checks"
 	"web-edge-agent/internal/codefix"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
@@ -862,6 +863,50 @@ func TestPageOfUsesTheStoredSpelling(t *testing.T) {
 	for _, path := range []string{"/staff/download.aspx", "/STAFF/DOWNLOAD.ASPX", "/Staff/./download.aspx"} {
 		if got, ok := pageOf(site, path); !ok || got != want {
 			t.Errorf("%q: got %q %v, want %q", path, got, ok, want)
+		}
+	}
+}
+
+// A request for a page another site of the host serves, and a request for a
+// route an application declares, each lead to the file that answers.
+func TestPageForFindsTheFileThatAnswers(t *testing.T) {
+	front, app := t.TempDir(), t.TempDir()
+	write := func(dir, name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	page := write(front, "shop/orders.php", "<?php\n")
+	routed := write(front, "expenses/app.py", "@app.route('/expenses/report')\ndef report():\n    pass\n")
+	write(front, "expenses/other.py", "@app.route('/expenses/list')\n@app.route(\"/twice\")\n")
+	write(front, "expenses/twice.py", "@app.route('/twice')\n")
+	proxied := write(app, "eval.jsp", "<% %>\n")
+	a := &Agent{cfg: &Config{}}
+	a.cfg.Sites = []Site{{Name: "front", Root: front}, {Name: "app", Root: app, URLBase: "/ci"}}
+	a.baseline = &baseline{Scripts: map[string]checks.Baseline{"front": {Files: map[string]string{
+		"shop/orders.php": "x", "expenses/app.py": "x", "expenses/other.py": "x", "expenses/twice.py": "x"}}}}
+	for _, c := range []struct{ path, site, file string }{
+		{"/shop/orders.php?id=1", "front", page},
+		{"/ci/eval.jsp?expr=1", "app", proxied},
+		{"/expenses/report?file=a", "front", routed},
+		{"/expenses/report/", "front", routed},
+		// A file the path names but that is not there stays the candidate.
+		{"/shop/gone.php", "front", filepath.Join(front, "shop", "gone.php")},
+		// No file declares it, two files declare it, or it is not plain text.
+		{"/expenses/none", "", ""},
+		{"/twice", "", ""},
+		{"/expenses/re'port", "", ""},
+		{"/x", "", ""},
+	} {
+		at, got, ok := a.pageFor(a.cfg.Sites[0], c.path)
+		if ok != (c.file != "") || ok && (got != c.file || at.Name != c.site) {
+			t.Errorf("%q: got %q in %q %v, want %q in %q", c.path, got, at.Name, ok, c.file, c.site)
 		}
 	}
 }

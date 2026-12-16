@@ -13,12 +13,13 @@ func TestFixFor(t *testing.T) {
 		"traversal.dot-dot":       TemplatePath,
 		"rfi.remote-include":      TemplatePath,
 		"cmdi.amp-whoami-body":    TemplateCommand,
+		"ssti.probe-dollar-query": TemplateExpression,
 	} {
 		if got, ok := FixFor(rule); !ok || got != want {
 			t.Errorf("%s: %q %v, want %q", rule, got, ok, want)
 		}
 	}
-	for _, rule := range []string{"scanner.tool-name", "ssti.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
+	for _, rule := range []string{"scanner.tool-name", "deser.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
 		if got, ok := FixFor(rule); ok && rule != "sqli" {
 			t.Errorf("%s: a fix of kind %q answers it", rule, got)
 		}
@@ -97,6 +98,7 @@ func TestWeak(t *testing.T) {
 		{"php value written out", PHP, TemplateEscape, "<?php\necho $_GET['name'];\necho htmlspecialchars($row['item']);\necho 'fixed text';\n", 1},
 		{"aspx value written out", CSharp, TemplateEscape, "<div><%= Request[\"q\"] %></div>\n<div><%: Request[\"q\"] %></div>\n", 1},
 		{"php open by a value", PHP, TemplatePath, "<?php\n$f = fopen($dir . $_GET['f'], 'r');\n", 1},
+		{"python open by a joined value", Python, TemplatePath, "target = os.path.join(base, name)\nwith open(target, 'rb') as handle:\n    pass\n", 1},
 		{"php open by fixed text", PHP, TemplatePath, "<?php\n$f = fopen('/var/data/list.txt', 'r');\ninclude 'header.php';\n", 0},
 		{"php open after a check", PHP, TemplatePath, "<?php\n$p = realpath($dir . '/' . $name);\nif (strpos($p, $dir) !== 0) { exit; }\n$f = fopen($p, 'r');\n", 0},
 		{"php command joined to a value", PHP, TemplateCommand, "<?php\n$out = shell_exec(\"ping -c 1 \" . $host);\n", 1},
@@ -111,6 +113,12 @@ func TestWeak(t *testing.T) {
 		{"python shell by a name", Python, TemplateCommand, "subprocess.run(cmd, shell=True)\n", 1},
 		{"go shell line", Go, TemplateCommand, "out, err := exec.Command(\"sh\", \"-c\", \"ping -c 1 \"+host).Output()\n", 1},
 		{"java runtime exec", Java, TemplateCommand, "Process p = Runtime.getRuntime().exec(\"ping -c 1 \" + host);\n", 1},
+		{"jsp expression from a value", Java, TemplateExpression, "<%\n    String expr = request.getParameter(\"expr\");\n    ELProcessor elp = new ELProcessor();\n    value = elp.eval(expr);\n%>\n", 1},
+		{"jsp fixed expression", Java, TemplateExpression, "<%\n    value = elp.eval(\"1 + 1\");\n%>\n", 0},
+		{"jsp expression after a test", Java, TemplateExpression, "<%\n    if (!expr.matches(\"^[A-Za-z0-9_.:-]*$\")) { response.sendError(400); return; }\n    value = elp.eval(expr);\n%>\n", 0},
+		{"php eval of a value", PHP, TemplateExpression, "<?php\n$r = eval('return ' . $_GET['e'] . ';');\n", 1},
+		{"python template from a value", Python, TemplateExpression, "return render_template_string(request.args.get('t'))\n", 1},
+		{"a method named evaluate is another call", Java, TemplateExpression, "double v = model.evaluate(input);\n", 0},
 		{"debug flag on", Python, TemplateDebug, "DEBUG = True\nALLOWED = ['x']\n", 1},
 		{"debug flag off", Python, TemplateDebug, "DEBUG = False\n", 0},
 	} {

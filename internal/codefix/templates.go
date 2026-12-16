@@ -23,13 +23,16 @@ const (
 	// TemplateCommand inserts a check of a value before the process it is
 	// handed to and removes nothing.
 	TemplateCommand Template = "guard-command"
+	// TemplateExpression inserts a check of a value before the call that
+	// evaluates it as an expression or as code, and removes nothing.
+	TemplateExpression Template = "guard-expression"
 	// TemplateDebug turns one debug flag off.
 	TemplateDebug Template = "debug-off"
 )
 
 // Templates returns the closed set, in spec order.
 func Templates() []Template {
-	return []Template{TemplateSQL, TemplateEscape, TemplatePath, TemplateCommand, TemplateDebug}
+	return []Template{TemplateSQL, TemplateEscape, TemplatePath, TemplateCommand, TemplateExpression, TemplateDebug}
 }
 
 // ValidTemplate reports whether name is one of the set.
@@ -63,8 +66,10 @@ func Recognize(lang Lang, p *Patch) (Template, bool) {
 		return TemplateSQL, true
 	case canonicalized(lang, added, removed, string(p.Result)):
 		return TemplatePath, true
-	case guarded(lang, added, removed, string(p.Result)):
+	case guarded(lang, added, removed, string(p.Result), runsProcess):
 		return TemplateCommand, true
+	case guarded(lang, added, removed, string(p.Result), evaluates):
+		return TemplateExpression, true
 	}
 	return "", false
 }
@@ -491,10 +496,40 @@ func strictTest(lang Lang, line string) bool {
 	return false
 }
 
+// evalCall is a call that reads a value as an expression or as code: the
+// expression languages of Java, the script engines, and each language's own
+// eval.
+var evalCall = regexp.MustCompile(`\beval\s*\(|\b(?:create_function|render_template_string|instance_eval|class_eval|module_eval)\s*\(|` +
+	`\bnew\s+Function\s*\(|\bvm\s*\.\s*run\w*\s*\(|` +
+	`\.\s*(?:parseExpression|createValueExpression|createMethodExpression|from_string)\s*\(|` +
+	`\b(?:Ognl|MVEL)\s*\.\s*\w+\s*\(|\bnew\s+GroovyShell\b|\bERB\s*\.\s*new\s*\(|\bCSharpScript\s*\.\s*\w+\s*\(`)
+
+// evaluates reports whether a line evaluates an expression or code.
+func evaluates(line string) bool { return evalCall.MatchString(line) }
+
+// evaluatesValue reports whether what a line evaluates is a value and not
+// fixed text. Only what follows the call is read.
+func evaluatesValue(line string) bool {
+	m := evalCall.FindStringIndex(line)
+	if m == nil {
+		return false
+	}
+	rest := strings.TrimSpace(line[m[1]:])
+	if rest == "" || rest[0] == ')' {
+		return false
+	}
+	return !fixedText.MatchString(rest)
+}
+
+// fixedText is a first argument that is one quoted string with no value
+// written into it or joined to it.
+var fixedText = regexp.MustCompile("^(?:'[^'$]*'|\"[^\"$#{]*\"|`[^`$]*`)\\s*[,)]")
+
 // guarded: nothing is removed; the added lines test a value against a
 // strict pattern and refuse the request when it does not pass; and the
-// process the value is handed to follows them in the patched file.
-func guarded(lang Lang, added, removed []string, result string) bool {
+// call the value is handed to (follows says which kind: a process, or an
+// evaluation) comes after them in the patched file.
+func guarded(lang Lang, added, removed []string, result string, follows func(string) bool) bool {
 	if _, ok := denyLists[lang]; !ok || len(removed) != 0 {
 		return false
 	}
@@ -528,7 +563,7 @@ func guarded(lang Lang, added, removed []string, result string) bool {
 		}
 		end := i + len(added)
 		for _, next := range lines[end:min(end+4, len(lines))] {
-			if runsProcess(next) {
+			if follows(next) {
 				return true
 			}
 		}

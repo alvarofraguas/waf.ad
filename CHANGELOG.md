@@ -13,6 +13,20 @@
   search for the same words, a relative link and a posted stack trace do
   not match. The notes in `packs/README.md` say what each one leaves alone.
 
+- **Code fix: a new kind, `guard-expression`.** A page that evaluates a
+  request value as an expression or as code (an expression language, a
+  script engine, the language's own `eval`, a template built from a value)
+  is now a candidate when a rule of the `ssti` family matches a request for
+  it. The fix adds a strict test of the value before the evaluation and
+  refuses the request that does not pass, removing nothing. It can be armed
+  in `codefix-templates` like the other kinds.
+- **Code fix: the file behind a routed or handed-on request.** A request
+  path that names no file (a route of an application) now leads to the one
+  baseline file that declares that route as a quoted string. A request one
+  site hands on to an application of another site of the host leads to the
+  page below that site, by its `url_base`. Until now only a path that named
+  a file below the site that took the request led to a candidate.
+
 ### Fixed
 
 - **Code fix: a page is known by the name it is stored under.** On a file

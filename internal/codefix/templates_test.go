@@ -71,6 +71,12 @@ func TestTemplatesRecognizedByStructure(t *testing.T) {
 			"out = subprocess.check_output('ping -c 1 ' + host, shell=True)"), TemplateCommand},
 		{"php class test guard", PHP, patchOf("<?php\n$n = $_GET['n'];", "",
 			"if (!ctype_digit($n)) {\n    exit;\n}", "system(\"tail -n \" . $n . \" /var/log/app.log\");"), TemplateCommand},
+		{"jsp expression guard", Java, patchOf("<%\n    String expr = request.getParameter(\"expr\");\n    ELProcessor elp = new ELProcessor();", "",
+			"    if (!expr.matches(\"^[A-Za-z0-9_.:-]*$\")) {\n        response.sendError(400);\n        return;\n    }",
+			"    value = elp.eval(expr);\n%>"), TemplateExpression},
+		{"php expression guard", PHP, patchOf("<?php\n$e = $_GET['e'];", "",
+			"if (!preg_match('/^[A-Za-z0-9.]+$/', $e)) {\n    http_response_code(400);\n    exit;\n}",
+			"$r = eval('return ' . $e . ';');"), TemplateExpression},
 		{"ruby command guard", Ruby, patchOf("host = params[:host]", "",
 			"unless host =~ /\\A[A-Za-z0-9.-]+\\z/\n  halt 400\nend", "out = IO.popen(\"ping -c 1 #{host}\").read"), TemplateCommand},
 	} {
@@ -147,8 +153,8 @@ func TestNearTemplatesAreNotRecognized(t *testing.T) {
 	if _, ok := Recognize(PHP, nil); ok {
 		t.Error("nil patch recognized")
 	}
-	if !ValidTemplate("debug-off") || ValidTemplate("refactor") || len(Templates()) != 5 {
-		t.Error("the set of templates is not the closed five")
+	if !ValidTemplate("debug-off") || ValidTemplate("refactor") || len(Templates()) != 6 {
+		t.Error("the set of templates is not the closed six")
 	}
 }
 
