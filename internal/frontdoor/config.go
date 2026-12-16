@@ -361,7 +361,7 @@ type Config struct {
 	CSP      string
 	Promoted map[string]bool
 	// RulesSequence is the sequence of the rules update laid over the
-	// pack's patterns, or 0 for none (SPEC.md section 16.1).
+	// pack's patterns, or 0 for none (SPEC.md section 11.6).
 	RulesSequence uint64
 	Arming        map[string]cases.Action
 	Patterns      []pack.Pattern

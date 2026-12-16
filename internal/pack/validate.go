@@ -279,7 +279,7 @@ var thresholdRanges = map[string][2]uint64{
 	// the front door refuses (SPEC section 11.3): off or on.
 	"cve-lookup": {0, 1},
 	// Whether the host takes the project's signed rules updates by itself
-	// (SPEC section 16.1): off or on.
+	// (SPEC section 11.6): off or on.
 	"rule-updates": {0, 1},
 }
 

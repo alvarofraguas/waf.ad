@@ -13,6 +13,19 @@
   search for the same words, a relative link and a posted stack trace do
   not match. The notes in `packs/README.md` say what each one leaves alone.
 
+- **Rules updates.** Between two packs a host now takes the project's
+  current pattern list by itself. Once a day the agent asks the notifier
+  for the published file (`packs/rules/core.rules` of this repository); the
+  agent verifies its signature with `rules.pub`, the release key the
+  installer places, and each front door verifies it again and lays its
+  patterns over those of the pack. An update carries patterns only: every
+  action, threshold and allowlist stays in the operator's signed pack. A
+  pattern an update brings acts at once. Each update that takes force, and
+  each file that is refused, is one `alert_only` case of rule
+  `rules.update`. `rule-updates` 0, in the pack or as a host setting, turns
+  it off; `agent rules -dir DIR [FILE]` shows the update in force or takes
+  a file by hand; `packsign sign-rules` and `verify-rules` write and check
+  one (SPEC section 11.6, `docs/release.md`).
 - **47 more front-door patterns** (1265 in all). A quote followed by a
   condition that is always true or always false (`' or true`, `" and false`);
   a template statement block (`{%`) in the query and its print statement in

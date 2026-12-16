@@ -430,6 +430,10 @@ getent passwd wea-notify >/dev/null || useradd --system --user-group --no-create
 install -d -m 0750 -o root -g wea-notify "$dir"
 install -d -m 0750 -o root -g wea-notify "$etc"
 [ -z "$pub" ] || install -m 0644 -o root -g root "$pub" "$dir/signing.pub"
+# The release key that was just verified against its pin is the key rules
+# updates are verified with (SPEC section 11.6). An unverified install
+# places none, and that host takes no rules update.
+[ -z "$manifest" ] || install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
 
 front_door_pack="" front_door_group=""
 if [ -d /etc/wea-frontdoor ]; then

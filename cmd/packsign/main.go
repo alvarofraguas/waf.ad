@@ -128,6 +128,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = verify(args[1:], stdout, stderr, time.Now())
 	case "sign-release":
 		err = signRelease(args[1:], stdout, stderr)
+	case "sign-rules":
+		err = signRules(args[1:], stdout, stderr, time.Now())
+	case "verify-rules":
+		err = verifyRules(args[1:], stdout, stderr)
 	case "verify-release":
 		err = verifyRelease(args[1:], stdout, stderr)
 	case "sign-manifest":

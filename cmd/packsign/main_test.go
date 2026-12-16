@@ -543,3 +543,28 @@ func reencode(t *testing.T, pemData []byte, change func(*encryptedKey)) []byte {
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: body})
 }
+
+// sign-rules writes a rules update a host with the public key accepts, and
+// verify-rules reads it the same way.
+func TestSignAndVerifyRules(t *testing.T) {
+	dir := t.TempDir()
+	key, pub := newKeyPair(t, dir, "rules")
+	_, otherPub := newKeyPair(t, dir, "other")
+	out := filepath.Join(dir, "core.rules")
+	if got := mustRun(t, "sign-rules", "-key", key, "-rule", fixtures+"/rule.json", "-sequence", "7", "-out", out); !strings.Contains(got, "signed rules update 7") {
+		t.Fatalf("sign-rules: %q", got)
+	}
+	if got := mustRun(t, "verify-rules", "-pub", pub, "-rules", out); !strings.HasPrefix(got, "rules update 7 of ") {
+		t.Fatalf("verify-rules: %q", got)
+	}
+	if code, _, stderr := packsign(t, "verify-rules", "-pub", otherPub, "-rules", out); code == 0 || !strings.Contains(stderr, "not signed by a rules key") {
+		t.Fatalf("another key: exit %d, %q", code, stderr)
+	}
+	// A rules update is not a pack, and a pack is not a rules update.
+	if code, _, _ := packsign(t, "verify", "-pub", pub, "-pack", out); code == 0 {
+		t.Fatal("a rules update verified as a pack")
+	}
+	if code, _, _ := packsign(t, "sign-rules", "-key", key, "-rule", fixtures+"/rule.json", "-out", out); code == 0 {
+		t.Fatal("sign-rules without a sequence")
+	}
+}

@@ -161,6 +161,8 @@ type savedState struct {
 	// CVE is what is kept of the refused attacks and of the known
 	// vulnerabilities asked about them (cvematch.go).
 	CVE cveState `json:"cve,omitzero"`
+	// Rules is the state of the rules updates (rules.go).
+	Rules rulesState `json:"rules,omitzero"`
 	// DroppedHits counts the hits that were not filed because the book held
 	// its limit of cases.
 	DroppedHits uint64 `json:"dropped_hits,omitempty"`

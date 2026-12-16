@@ -68,6 +68,7 @@ import (
 	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -80,6 +81,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -372,9 +374,86 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	// A rules update in the state directory is laid over the pack's
+	// patterns. One that does not verify, or that this build cannot load,
+	// is left out: the pack alone is then in force, as before.
+	if u := readRulesUpdate(o.stateDir); u != nil {
+		with, _ := pack.WithRules(p, u)
+		if over, oerr := frontdoor.FromPack(with); oerr == nil {
+			// A pattern the update brings acts at once: it does not
+			// start an observe period of its own.
+			for _, id := range rulesArrived(o.stateDir, p, u) {
+				over.Promoted[id] = true
+			}
+			over.RulesSequence = u.Sequence
+			cfg = over
+		}
+	}
 	cfg.HTTPS = o.servesTLS()
 	cfg.ForwardHeader = o.forwardHeader
 	return cfg, p.Sequence, raw, nil
+}
+
+// readRulesUpdate reads the rules update of the state directory, verified
+// with the key beside it. It returns nil when there is none, or when it
+// does not verify.
+func readRulesUpdate(stateDir string) *pack.RulesUpdate {
+	if stateDir == "" {
+		return nil
+	}
+	keys, err := readPublicKeysFromFile(filepath.Join(stateDir, frontdoor.FileRulesKey))
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open(filepath.Join(stateDir, frontdoor.FileRules))
+	if err != nil {
+		return nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, pack.MaxRulesSize+1))
+	f.Close()
+	if err != nil {
+		return nil
+	}
+	u, err := pack.OpenRules(raw, keys...)
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
+// rulesArrived returns the ids of the update that reached this front door
+// by an update before its pack carried them: the ones the pack does not
+// carry now, and the ones the record of the state directory holds from
+// before, as long as the update still carries them. The record is written
+// again when the list changes.
+func rulesArrived(stateDir string, p *pack.Pack, u *pack.RulesUpdate) []string {
+	path := filepath.Join(stateDir, frontdoor.FileRulesArrived)
+	var before []string
+	if data, err := os.ReadFile(path); err == nil && len(data) <= pack.MaxRulesSize {
+		json.Unmarshal(data, &before)
+	}
+	in := map[string]bool{}
+	for _, pt := range u.Patterns {
+		in[pt.ID] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, id := range append(pack.NewRules(p, u), before...) {
+		if in[id] && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	if strings.Join(out, "\n") != strings.Join(before, "\n") {
+		if data, err := json.Marshal(out); err == nil {
+			tmp := path + ".tmp"
+			if os.WriteFile(tmp, data, 0o600) == nil {
+				os.Rename(tmp, path)
+			}
+		}
+	}
+	return out
 }
 
 // loadAtStart finds the pack the front door starts with.
@@ -815,6 +894,12 @@ func run(args []string, stderr io.Writer) error {
 				next, seq, raw, err := openPackFile(o, o.packPath, sequence)
 				if err == nil && seq == sequence {
 					if frontdoor.PackHash(raw) == inForceHash {
+						// The same pack with another rules update
+						// over it is put in force.
+						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence {
+							srv.SetConfig(next)
+							inForce.Store(next)
+						}
 						recordInForce(o, seq, raw, stderr)
 						continue
 					}

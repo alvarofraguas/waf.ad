@@ -249,6 +249,9 @@ type Agent struct {
 	runs     map[string]*statementRun
 	auditAt  time.Time
 	baseline *baseline
+	// rulesPlaced is true once the rules update in force was handed to the
+	// front doors after this start.
+	rulesPlaced bool
 	// routes remembers, per site and request path, the file that declares
 	// the route, or "" for none. Memory only.
 	routes map[string]string
@@ -979,6 +982,9 @@ func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 		return
 	case wire.CVELooked:
 		a.handleCVELooked(ctx, m, now)
+		return
+	case wire.RulesGot:
+		a.handleRulesGot(ctx, m, now)
 		return
 	case wire.Probed:
 		if a.handleUpdateProbed(ctx, m, now) || a.handleInstallProbed(ctx, m, now) {

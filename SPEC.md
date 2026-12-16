@@ -587,6 +587,7 @@ A short, closed list of thresholds says how the agent runs the host's own upkeep
 | `reboot-window-start-hour` | 0 to 23 |
 | `reboot-window-hours` | 1 to 24 |
 | `cve-lookup` | 0 or 1, as in section 11.3 |
+| `rule-updates` | 0 or 1, as in section 11.6 |
 
 Nothing else is on the list. What the front door refuses, what the agent contains and every limit of the site stay in the signed pack only, so an account on the host cannot loosen them through this file.
 
@@ -595,6 +596,20 @@ Nothing else is on the list. What the front door refuses, what the agent contain
 - **The file:** both write `DIR/settings.json`, owner-only like the other state files. The agent reads it on every pass. An entry that is not on the list or is outside its range is ignored and the log says so.
 - **No silent change:** a value that differs from the one the agent last took opens one `alert_only` case of rule `host.setting-changed` that names the setting, the old value and the new one. The operator's own button opens no such case: the case the button is on records it.
 - **Pinned by the pack:** a pack that sets the threshold `host-settings` to 0 pins every setting to the pack. The file is still read and a change is still told, the case says the pack's values stay in force, and the button is not offered.
+
+### 11.6 Rules updates
+
+The pack's patterns are as new as the pack. Between two packs, the project publishes the pattern list of this repository as a rules update, and a host takes it by itself.
+
+- **What it is.** One file: the pattern list, a sequence number, a date, and one ed25519 signature. It carries patterns and nothing else: no action, no threshold, no allowlist, no profile, no snapshot line. What a host does about a pattern stays in the operator's signed pack.
+- **The key.** A rules update is signed with the release key, the one that signs the release manifest. The installer puts its public half in the agent's directory as `rules.pub`. It is not an operator key: no pack verifies with it, and an update is not a pack (another format, another signature domain). A host with no `rules.pub` takes no update.
+- **How it arrives.** The agent makes no outbound call. Once a day it asks the notifier for the published file (`rulesget`), and the notifier reads `packs/rules/core.rules` of this repository over HTTPS and hands the bytes back unjudged (`rulesgot`), within the 320 KiB the format allows. A question that gets no answer is asked again after an hour. A day with no new update changes nothing and says nothing.
+- **How it is checked.** The agent verifies the signature with `rules.pub`, checks the patterns as it checks those of a rule part, and takes the update only when its sequence number is higher than the one in force and the front door of this build can load it over the pack in force. A file that fails any of these is refused in one `alert_only` case of rule `rules.update`, and the rules in force stay in force.
+- **How it takes force.** The agent keeps the file, writes it and `rules.pub` into each front door's state directory and signals the front door. The front door verifies the file again by itself and lays its patterns over those of the pack: a pattern with the id of a pack pattern takes its place, the others are added. A pattern the update brings acts at once and starts no observe period of its own; the pack's arming and exceptions apply to it by id as to any other. A front door that cannot verify or load the file runs on the pack alone, as before. A new pack keeps the update laid over it.
+- **What the operator sees.** One `alert_only` case of rule `rules.update` per update that took force: its number, its date, how many patterns it holds, and which of them the host's pack did not carry.
+- **Without a network.** `agent rules -dir DIR FILE` verifies a file with `rules.pub` and leaves it for the running agent. `agent rules -dir DIR` prints the update in force.
+- **Off.** `rule-updates` 0, in the pack or as a host setting (section 11.5), turns the updates off: the agent asks for none and takes none. The update already in force stays in force.
+- **Publishing.** `packsign sign-rules -key KEY -rule packs/rules/core.json -sequence N -out packs/rules/core.rules` writes the file and reads it back the way a host does; `packsign verify-rules` does the same for any file.
 
 ## 12. Scheduled checks
 

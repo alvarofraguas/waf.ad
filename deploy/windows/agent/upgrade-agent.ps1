@@ -118,6 +118,10 @@ function Save-Integrity {
     try {
         & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only binary:agent | Out-Null
         if ($LASTEXITCODE -ne 0) { $failed = $true }
+        # The rules key this run placed is recorded too, and only then.
+        if (-not $failed -and $script:rulesPlaced) {
+            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules.pub | Out-Null
+        }
     } catch { $failed = $true }
     if ($failed) {
         Write-Output "upgrade-agent.ps1: warning: the integrity record was not updated; until it is, the agent reports binary:agent as drift: & '$agentExe' integrity -dir '$DataDir' -config '$(Join-Path $DataDir 'agent.json')' -accept -only binary:agent"
@@ -214,6 +218,7 @@ if ($Rollback) {
 
 # Set by the manifest when one is given, otherwise taken from -Sha256 below.
 $want = ''
+$script:rulesPlaced = $false
 if ($Manifest -ne '') {
     $newExe = Join-Path $BinDir 'agent.exe'
     if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Refuse "agent.exe was not found in $BinDir." }
@@ -223,6 +228,15 @@ if ($Manifest -ne '') {
     } catch { Refuse "$_" }
     Write-Output "upgrade-agent.ps1: $line"
     $want = Get-Sha256 $newExe
+    # The release key that was just verified against its pin is the key
+    # rules updates are verified with (SPEC section 11.6).
+    if (Test-Path -LiteralPath $DataDir -PathType Container) {
+        $rulesPub = Join-Path $DataDir 'rules.pub'
+        if (-not (Test-Path -LiteralPath $rulesPub -PathType Leaf) -or (Get-Sha256 $rulesPub) -ne (Get-Sha256 $ReleasePub)) {
+            Copy-Item -LiteralPath $ReleasePub -Destination $rulesPub -Force
+            $script:rulesPlaced = $true
+        }
+    }
 } elseif ($ReleasePub -ne '') {
     Refuse '-ReleasePub requires -Manifest.'
 }

@@ -396,6 +396,10 @@ Set-Dacl $logDir ("D:PAI$fullSddl(A;;0x1200a0;;;$sid)")
 # The notifier's own log directory, the one place it may write (0x1301bf: modify).
 Set-Dacl $notifyLogDir ("D:PAI$fullSddl(A;OICI;0x1301bf;;;$sid)")
 Copy-Item -LiteralPath $Pub -Destination (Join-Path $DataDir 'signing.pub') -Force
+# The release key that was just verified against its pin is the key rules
+# updates are verified with (SPEC section 11.6). An unverified install
+# places none, and that host takes no rules update.
+if ($Manifest -ne '') { Copy-Item -LiteralPath $ReleasePub -Destination (Join-Path $DataDir 'rules.pub') -Force }
 # Update packages for the "msu" installer kind: the operator puts the
 # downloaded package of a KB the snapshot names here as <KB>.msu. The agent
 # downloads nothing. The directory inherits the data directory's access list.
