@@ -225,6 +225,26 @@ An `alert_only` case of this rule says one of two things.
 
 `agent settings -dir DIR rule-updates 0` turns the daily question off on this host. A host with no network path for the notifier takes a file by hand: `agent rules -dir DIR core.rules`.
 
+### Shapes of requests that passed (`agent misses`)
+
+Nothing of this runs unless `telemetry` is set: `agent settings -dir DIR telemetry 1` keeps the shapes on the host, `2` will also send them once sending is part of the release. `0` (the default) stops it, and the front doors drop what they held.
+
+`agent misses -dir DIR` prints the records of the last 7 days, one day after another: a line with the day and the number of records, then the records as the JSON a batch would hold, so what you read is what would leave the host at `2`. A record is a tier (`near` or `proven`), a rule family, `query` or `body`, a shape and a count. It names no source, no path, no site and no field. `no records are kept` means none were made: a shape is kept only when a source that was just refused on a path gets a request through to the same path, or when a shell of the site is tied to a page.
+
+What to do with a record: a `near` record says the pack let through something from a source it had just refused there. Look at the `wafad.hit` lines (or the cases) of that rule family around the time the `wafad.miss` line was written. A `proven` record comes with a shell or file case of the unit: handle that case first.
+
+If the command prints records at `telemetry 0`, they are from before the setting changed and leave with their day.
+
+### A request was refused that should not have been (`agent report`)
+
+1. Find the case of the refusal (the Telegram message or `wafad.case` line names its number).
+2. `agent report -dir DIR CASE` prints the rule, the place (`query`, `body`, `path`, `header`), the product and pack versions, and the shape of the refused value, then a link. The shape is not the value: every word that is not in the public rules is `W` and every number `9`. Read it before you send it.
+3. Open the link in a browser. It is a new issue in the public repository with the form filled in; nothing is sent until you submit it. The agent itself opens no connection.
+4. `agent report -dir DIR -wrong CASE` does the same and also keeps the refusal as a `wrong` record with the day's shapes, for hosts that run at `telemetry 2`.
+5. Until a rules update answers the report, except the rule on that path or set it to `alert_only` in the next pack, by its id.
+
+`shape: - (none was kept ...)` means the host ran at `telemetry 0` when the request was refused, the request was a sign-in, or the pattern matched across several values. The report can still be filed with the rule and the place; `-wrong` has nothing to keep and says so.
+
 ### Silent host (fleet watcher shows no heartbeat)
 
 1. Check whether the agent is running:

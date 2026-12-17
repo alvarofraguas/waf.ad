@@ -19,6 +19,24 @@
   package `rulematch`; the front door matches as before. The setting stays
   0 unless somebody sets it (SPEC section 6.11).
 
+- **Telemetry: recording on the host.** With `telemetry` 1 or 2 a front
+  door keeps the shape of a value that passed after its source was refused
+  by a pattern on the same path in the 10 minutes before (tier `near`), and
+  the shapes that passed to a page in the 5 minutes before a shell or a new
+  file of the site was tied to it (tier `proven`). A path that takes
+  credentials and a field named as a secret are never read. The same shape
+  is one record with a count; at most 8 different shapes for one source and
+  path in an hour and 200 for the host in a day. The agent tells each front
+  door the level in force (`telemetry.json` in its state directory), takes
+  the records, keeps 7 days of them, and writes each to the event file as a
+  `wafad.miss` line (`docs/siem.md`). `agent misses -dir DIR` prints them
+  as the batches that would hold them. `agent report -dir DIR CASE` prints
+  a refusal as a report: the rule, the place, the versions and the shape of
+  the refused value, with a link to the new issue form "A request was
+  refused that should not have been"; `-wrong` keeps it with the day's
+  records. Nothing is sent by this release, and with the setting at 0,
+  which is the default, no shape is computed (SPEC section 6.11).
+
 - **37 more front-door patterns** (1218 in all). Java reflection and type
   references written as a call (`forName('`, `getMethod('`, `loadClass('`,
   `.getClass()`, `getRuntime()`, `T(java.` and others) in the query and the

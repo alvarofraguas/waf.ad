@@ -323,7 +323,9 @@ func TestMissFileIsChecked(t *testing.T) {
 	}
 }
 
-func shapeNo(i int) string { return "W<" + strings.Repeat(">", i%50) + "|" + strings.Repeat("^", i/50) + " OR TRUE" }
+func shapeNo(i int) string {
+	return "W<" + strings.Repeat(">", i%50) + "|" + strings.Repeat("^", i/50) + " OR TRUE"
+}
 
 // At most 200 different records for the host in a day, whatever the number
 // of front doors; a record of the day is still counted.

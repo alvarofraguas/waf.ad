@@ -85,6 +85,24 @@ A case when it opens and each time its state or its detail changes. It is writte
 | `event.start` | When the case was opened |
 | `wafad.needs_operator` | `true` while the case waits for a person |
 
+### `wafad.miss` (agent, `event-log` 1 and 2, `telemetry` 1 or 2)
+
+The shape of a value that passed the front door after its source was refused on the same path, or that passed to a page a shell of the site was then tied to (SPEC section 6.11). A line is written when a shape is first kept and each time its count grew. Nothing is written while `telemetry` is 0, which it is unless somebody sets it.
+
+| Field | Meaning |
+| --- | --- |
+| `wafad.miss.tier` | `near`: the source had just been refused on that path. `proven`: an operating-system event of the site was tied to the page |
+| `wafad.miss.family` | The family of the rule that had refused the source: `sqli`, `xss`, `cmdi`, ... |
+| `wafad.miss.where` | `query` or `body` |
+| `wafad.miss.shape` | The shape: punctuation, escapes and the words of the public rules; every other word is `W`, every number `9` |
+| `wafad.miss.count` | How often the shape was seen that day |
+
+```json
+{"@timestamp":"2026-12-13T18:05:00.000Z","event.kind":"event","event.dataset":"wafad.miss","observer.product":"WAF.ad","observer.type":"waf","wafad.miss.tier":"near","wafad.miss.family":"sqli","wafad.miss.where":"query","wafad.miss.shape":"W' OR TRUE OR W='W","wafad.miss.count":3}
+```
+
+The line has no source address, no path, no site and no field name, and the time is that of the agent's pass, not of a request. To see which requests a shape came from, look at the `wafad.hit` lines of that rule family before it.
+
 ### What a line never holds
 
 No request header, no request or response body, no cookie, and no query string: `url.path` is the path alone. A line holds what the front door's own request record holds: the request line, the client address, the status, and the rule.
