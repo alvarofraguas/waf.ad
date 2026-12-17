@@ -520,7 +520,8 @@ func typeOf(line []byte) string {
 
 // DecodeFromAgent reads one line the agent sent: a Notice, a Digest, a
 // Backlog, a Heartbeat, a Tapped, one of the messages of fix.go (a Fix, a
-// Draft, a Probe), an Advise, or a CVELookup. Anything else is dropped.
+// Draft, a Probe), an Advise, a CVELookup, a RulesGet or a Telemetry. Anything
+// else is dropped.
 func DecodeFromAgent(line []byte) (any, error) {
 	switch typeOf(line) {
 	case TypeNotice:
@@ -568,13 +569,15 @@ func DecodeFromAgent(line []byte) (any, error) {
 		return decodeBig[CVELookup](line, MaxBig)
 	case TypeRulesGet:
 		return decodeBig[RulesGet](line, MaxLine)
+	case TypeTelemetry:
+		return decodeBig[Telemetry](line, MaxBig)
 	}
 	return nil, drop("not a message from the agent")
 }
 
 // DecodeFromNotifier reads one line the notifier sent: a Tap, an Ack, a
-// Hello, a Drafted, a Probed, an Advised or a CVELooked. None of them can name a
-// command, a path or a package.
+// Hello, a Drafted, a Probed, an Advised, a CVELooked, a RulesGot or a
+// TelemetryResult. None of them can name a command, a path or a package.
 func DecodeFromNotifier(line []byte) (any, error) {
 	switch typeOf(line) {
 	case TypeTap:
@@ -607,6 +610,8 @@ func DecodeFromNotifier(line []byte) (any, error) {
 		return decodeBig[CVELooked](line, MaxBig)
 	case TypeRulesGot:
 		return decodeBig[RulesGot](line, MaxBig)
+	case TypeTelemetrySent:
+		return decodeBig[TelemetryResult](line, MaxLine)
 	}
 	return nil, drop("not a message from the notifier")
 }
