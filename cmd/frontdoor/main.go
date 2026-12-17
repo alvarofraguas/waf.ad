@@ -386,6 +386,23 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 				over.Promoted[id] = true
 			}
 			over.RulesSequence = u.Sequence
+			cfg, p = over, with
+		}
+	}
+	// The patterns of an automated rules update are added after those:
+	// only ids neither the pack nor the release-key update carries, so
+	// nothing of either is replaced. They start on probation (the front
+	// door's probation). An update that does not verify with the
+	// automation key, or that changes a pattern it did not bring, is left
+	// out as a whole.
+	if u := readAutoRules(o.stateDir); u != nil && pack.AutoAgainst(p, u) == nil {
+		with, added := pack.WithAutoRules(p, u)
+		if over, oerr := frontdoor.FromPack(with); oerr == nil {
+			over.RulesSequence = cfg.RulesSequence
+			for id := range cfg.Promoted {
+				over.Promoted[id] = true
+			}
+			over.SetAuto(u.Sequence, added)
 			cfg = over
 		}
 	}
@@ -415,6 +432,33 @@ func readRulesUpdate(stateDir string) *pack.RulesUpdate {
 		return nil
 	}
 	u, err := pack.OpenRules(raw, keys...)
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
+// readAutoRules reads the automated rules update of the state directory,
+// verified with the automation key beside it. It returns nil when there is
+// none, or when it does not verify.
+func readAutoRules(stateDir string) *pack.AutoRules {
+	if stateDir == "" {
+		return nil
+	}
+	keys, err := readPublicKeysFromFile(filepath.Join(stateDir, frontdoor.FileAutoRulesKey))
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open(filepath.Join(stateDir, frontdoor.FileAutoRules))
+	if err != nil {
+		return nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, pack.MaxRulesSize+1))
+	f.Close()
+	if err != nil {
+		return nil
+	}
+	u, err := pack.OpenAutoRules(raw, keys...)
 	if err != nil {
 		return nil
 	}
@@ -894,9 +938,9 @@ func run(args []string, stderr io.Writer) error {
 				next, seq, raw, err := openPackFile(o, o.packPath, sequence)
 				if err == nil && seq == sequence {
 					if frontdoor.PackHash(raw) == inForceHash {
-						// The same pack with another rules update
-						// over it is put in force.
-						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence {
+						// The same pack with another rules update of
+						// either kind over it is put in force.
+						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence || cur.AutoSequence != next.AutoSequence {
 							srv.SetConfig(next)
 							inForce.Store(next)
 						}

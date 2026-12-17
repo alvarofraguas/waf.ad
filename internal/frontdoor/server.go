@@ -121,12 +121,15 @@ type Server struct {
 	auth     *Auth
 	sessions *Sessions
 	observe  *Observe
-	volume   *volume
-	once     *onceSet
-	share    *concentration
-	fixes    atomic.Pointer[edgeSet]
-	fixMu    sync.Mutex
-	Stats    Stats
+	// probation holds the states of the patterns an automated rules
+	// update brought (probation.go).
+	probation *probation
+	volume    *volume
+	once      *onceSet
+	share     *concentration
+	fixes     atomic.Pointer[edgeSet]
+	fixMu     sync.Mutex
+	Stats     Stats
 
 	mu       sync.Mutex
 	dedupe   map[string]dedupeEntry
@@ -213,7 +216,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		opt.WriteTimeout = min(opt.BackendTimeout, 60*time.Second)
 	}
 	s := &Server{
-		opt: opt, caps: NewCaps(), observe: newObserve(), volume: newVolume(), once: newOnceSet(), share: newConcentration(),
+		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), volume: newVolume(), once: newOnceSet(), share: newConcentration(),
 		dedupe: map[string]dedupeEntry{}, inflight: map[string]bool{}, conns: map[net.Conn]bool{},
 		busy: make(chan struct{}, busySlots), rejectBuckets: map[string]*rejectBucket{},
 	}
@@ -261,6 +264,13 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		fixes = restoreFixes(st.Fixes)
 	}
 	s.fixes.Store(newEdgeSet(fixes))
+	if opt.StateDir != "" {
+		// A record that cannot be read is no record: every automated
+		// pattern then starts in observe again.
+		if rec, err := ReadProbation(opt.StateDir); err == nil {
+			s.probation.restore(rec)
+		}
+	}
 	s.SetConfig(cfg)
 	return s, nil
 }
@@ -279,6 +289,7 @@ func (s *Server) SetConfig(cfg *Config) {
 		rt.disclosure = newAutomaton(cfg.ResponsePatterns)
 	}
 	s.observe.Sync(cfg, s.opt.Now())
+	s.probation.Sync(cfg, s.opt.Now())
 	s.hold.SetShare(cfg.HoldShare)
 	s.rt.Store(rt)
 }
@@ -321,7 +332,11 @@ func (s *Server) SaveState() error {
 		}
 	}
 	s.observe.mu.Unlock()
-	return writeState(s.opt.StateDir, st)
+	perr := s.probation.save(s.opt.StateDir)
+	if err := writeState(s.opt.StateDir, st); err != nil {
+		return err
+	}
+	return perr
 }
 
 const statsEvery = 60 * time.Second
@@ -351,6 +366,7 @@ func (s *Server) Tick() {
 	for _, ev := range s.auth.Overdue(now) {
 		s.emit(Event{Time: now, Rule: ev.Rule, Action: cases.AlertOnly, Source: ev.Source, Account: ev.Account})
 	}
+	s.probation.Tick(now)
 }
 
 // emit copies a hit into the reserved queue. An identical hit inside the
@@ -1019,7 +1035,10 @@ func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail st
 	observed := false
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
-	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
+	// A pattern of an automated rules update refuses only once this front
+	// door moved it out of observe (probation.go).
+	auto, refuses := tx.s.probation.Match(rule, tx.src, tx.now)
+	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now) || auto && !refuses) {
 		observed = true
 		tx.s.observe.Count(rule, tx.canon)
 		tx.s.Stats.Observed.Add(1)
@@ -1031,7 +1050,13 @@ func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail st
 		Time: tx.now, Rule: rule, Action: act, Observed: observed, Source: tx.src,
 		Method: tx.req.Method, Path: tx.req.Path, Account: tx.account, Detail: detail,
 	})
-	return act == cases.Reject && !observed
+	if act != cases.Reject || observed {
+		return false
+	}
+	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) {
+		tx.s.probation.Refused(tx.src, tx.now)
+	}
+	return true
 }
 
 // respRule judges a response condition. It is reported once per change of

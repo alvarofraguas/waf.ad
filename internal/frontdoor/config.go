@@ -363,8 +363,13 @@ type Config struct {
 	// RulesSequence is the sequence of the rules update laid over the
 	// pack's patterns, or 0 for none (SPEC.md section 11.6).
 	RulesSequence uint64
-	Arming        map[string]cases.Action
-	Patterns      []pack.Pattern
+	// AutoSequence is the sequence of the automated rules update whose
+	// patterns were added, or 0 for none, and Auto those patterns: id and
+	// the sum of what each looks for. They are on probation (probation.go).
+	AutoSequence uint64
+	Auto         map[string]string
+	Arming       map[string]cases.Action
+	Patterns     []pack.Pattern
 
 	// HTTPS is true when the public listener serves TLS. ForwardHeader is
 	// true where the web server cannot be given the client address as the
@@ -1033,6 +1038,11 @@ const (
 	// front door by a rules update before its pack carried them. They
 	// keep acting at once when a later pack carries them too.
 	FileRulesArrived = "rules-arrived.json"
+	// FileAutoRules is the automated rules update the agent placed in the
+	// state directory, and FileAutoRulesKey the automation key it is
+	// signed with.
+	FileAutoRules    = "rules-auto.update"
+	FileAutoRulesKey = "rules-auto.pub"
 	// FileInForce is the record the front door writes after each pack it
 	// put in force: the sequence number and the hash of the pack file. The
 	// agent reads it to learn what the front door enforces, and the front

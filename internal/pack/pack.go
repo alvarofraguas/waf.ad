@@ -229,6 +229,21 @@ func header(seq uint64, expires time.Time) error {
 	return nil
 }
 
+// check says whether a pattern with a well-formed id names a place the
+// front door reads and something to look for there.
+func (p Pattern) check() error {
+	if !patternWhere[p.Where] {
+		return invalid("pattern %s: unknown location %q", p.ID, p.Where)
+	}
+	if (p.Where == "header") != (p.Header != "") || (p.Header != "" && p.Header != AnyHeader && !headerRE.MatchString(p.Header)) {
+		return invalid("pattern %s: header name is required for a header pattern and only there", p.ID)
+	}
+	if len(p.Match) == 0 || len(p.Match) > MaxPattern {
+		return invalid("pattern %s: match must be 1 to %d bytes", p.ID, MaxPattern)
+	}
+	return nil
+}
+
 // Validate checks a rule part.
 func (r *RulePart) Validate() error {
 	if err := header(r.Sequence, r.Expires); err != nil {
@@ -243,14 +258,8 @@ func (r *RulePart) Validate() error {
 			return invalid("pattern id %q is malformed or repeated", p.ID)
 		}
 		seen["p:"+p.ID] = true
-		if !patternWhere[p.Where] {
-			return invalid("pattern %s: unknown location %q", p.ID, p.Where)
-		}
-		if (p.Where == "header") != (p.Header != "") || (p.Header != "" && p.Header != AnyHeader && !headerRE.MatchString(p.Header)) {
-			return invalid("pattern %s: header name is required for a header pattern and only there", p.ID)
-		}
-		if len(p.Match) == 0 || len(p.Match) > MaxPattern {
-			return invalid("pattern %s: match must be 1 to %d bytes", p.ID, MaxPattern)
+		if err := p.check(); err != nil {
+			return err
 		}
 	}
 	for _, p := range r.Profiles {
