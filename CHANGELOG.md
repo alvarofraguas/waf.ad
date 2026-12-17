@@ -4,6 +4,21 @@
 
 ### Added
 
+- **Telemetry: the shared parts.** The format of what a host records and
+  sends when `telemetry` is 1 or 2, as public packages that import nothing
+  else of the repository, so that whoever reads a message uses the code
+  that wrote it. `telemetry/shape` reduces a value to its shape and checks
+  that a shape holds only its alphabet and public words; a shape is now at
+  most 256 bytes. `telemetry/batch` writes and reads the records (`miss`,
+  `wrong`, `hits`) and the daily usage record, refuses every field and
+  value the format does not name, and pads a message to 1, 4 or 16 KiB.
+  `telemetry/seal` seals a padded message with HPKE to the public key in
+  `telemetry.pub`, a hybrid of ML-KEM-768 and X25519, and opens one.
+  `telemetry/check` loads a rule part and says which patterns a value
+  matches, with the front door's own matcher, which is now the public
+  package `rulematch`; the front door matches as before. The setting stays
+  0 unless somebody sets it (SPEC section 6.11).
+
 - **37 more front-door patterns** (1218 in all). Java reflection and type
   references written as a call (`forName('`, `getMethod('`, `loadClass('`,
   `.getClass()`, `getRuntime()`, `T(java.` and others) in the query and the
