@@ -30,7 +30,13 @@ const redactMark = '*'
 //     upper-case letter, and between a letter and the digit after it: "card_pin",
 //     "pinCode" and "pin2" each have the part "pin", and "shipping",
 //     "opinion" and "spinner" do not. The short words are here, so none
-//     is found inside another word.
+//     is found inside another word;
+//   - as a part with another: a part that says nothing by itself and names
+//     a secret beside another part (secretNamePairs). "key" does beside
+//     any other part ("ssh_key", "x-vault-key", not "keyword" or
+//     "monkey", which are one part), "code" beside the word of a message,
+//     a reset or a check ("sms_code", "reset_code"), "answer" beside
+//     "security".
 //
 // The words are those of English and of the languages most forms are
 // written in: for a password, a key, a code that signs somebody in, the
@@ -49,6 +55,13 @@ var secretNameParts = []string{
 	// Spanish, Portuguese, German, French, Polish, Turkish, Dutch.
 	"contrasena", "contrase\u00f1a", "senha", "kennwort", "passwort", "motdepasse", "haslo", "has\u0142o",
 	"sifre", "\u015fifre", "wachtwoord", "geheim", "tarjeta",
+	// Czech, Hungarian, Finnish, Swedish, Danish, Indonesian, and a card
+	// or an account in German and Portuguese.
+	"heslo", "jelszo", "jelsz\u00f3", "salasana", "losenord", "l\u00f6senord", "adgangskode", "katasandi",
+	"kreditkarte", "kartennummer", "kontonummer", "cartao", "cart\u00e3o", "bankaccount", "sessid",
+	// Russian, Chinese, Japanese, Korean, Arabic, Hebrew.
+	"\u043f\u0430\u0440\u043e\u043b\u044c", "\u5bc6\u7801", "\u5bc6\u78bc", "\u30d1\u30b9\u30ef\u30fc\u30c9",
+	"\ube44\ubc00\ubc88\ud638", "\u0643\u0644\u0645\u0629", "\u05e1\u05d9\u05e1\u05de\u05d4",
 }
 
 // secretNameWords mark a field as secret when one part of its name is
@@ -56,12 +69,24 @@ var secretNameParts = []string{
 var secretNameWords = map[string]bool{
 	"pin": true, "cvv": true, "cvc": true, "ssn": true, "pw": true, "seed": true, "phrase": true,
 	"clave": true, "parola": true, "mdp": true, "dni": true, "nif": true, "nie": true, "cpf": true,
-	"2fa": true,
+	"2fa":   true,
+	"sandi": true, "carte": true, "ccn": true, "pan": true, "konto": true, "cuenta": true, "routing": true,
+	"sid": true,
+}
+
+// secretNamePairs mark a field as secret when one part of its name is the
+// word and another part is one of its companions; with no companions
+// listed, any other part.
+var secretNamePairs = map[string][]string{
+	"key":    nil,
+	"code":   {"sms", "reset", "otp", "verification", "verify", "security", "auth", "confirmation", "access"},
+	"codigo": {"sms", "reset", "otp", "verificacion", "seguridad", "acceso", "confirmacion"},
+	"answer": {"security"},
 }
 
 var secretNames = map[string]bool{
 	"key": true, "pin": true, "code": true, "sig": true, "pw": true, "sid": true, "auth": true,
-	"authorization": true, "assertion": true,
+	"authorization": true, "assertion": true, "codigo": true, "c\u00f3digo": true,
 }
 
 // nameParts calls yield with each part of name, in lower case: what stands
@@ -128,6 +153,34 @@ func secretName(name []byte) bool {
 	}
 	if nameParts(raw, func(part string) bool { return secretNameWords[part] }) {
 		return true
+	}
+	// A word that names a secret beside another part.
+	var parts [8]string
+	count := 0
+	nameParts(raw, func(part string) bool {
+		if count < len(parts) {
+			parts[count] = part
+		}
+		count++
+		return false
+	})
+	if count > 1 {
+		for _, word := range parts[:min(count, len(parts))] {
+			with, ok := secretNamePairs[word]
+			if !ok {
+				continue
+			}
+			if with == nil {
+				return true
+			}
+			for _, other := range parts[:min(count, len(parts))] {
+				for _, w := range with {
+					if other == w {
+						return true
+					}
+				}
+			}
+		}
 	}
 	// "auth" inside a longer name ("oauth_verifier", "x-auth"), but not the
 	// author of a comment.

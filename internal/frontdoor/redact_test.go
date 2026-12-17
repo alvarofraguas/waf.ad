@@ -77,6 +77,19 @@ func TestSecretNames(t *testing.T) {
 		"cvv", "cvv2", "card-cvc", "cvc", "ssn", "user_ssn", "SSN", "2fa", "2fa_code", "two_factor", "security_code", "securityCode",
 		"verification-code", "backup_code", "account_number", "routingNumber", "tax_id", "national_id",
 		"key", "code", "token", "api_key", "x-api-key", "x-auth-token", "authorization", "session_id", "csrf", "otp", "secret",
+		// More languages.
+		"пароль", "Пароль", "новый_пароль", "密码", "新密码", "密碼", "パスワード", "비밀번호", "كلمة", "كلمة_المرور", "סיסמה",
+		"heslo", "nove_heslo", "jelszo", "jelszó", "salasana", "lösenord", "losenord", "adgangskode", "passord", "kata_sandi", "kataSandi", "sandi",
+		// A card and an account.
+		"carte", "numero_carte", "kreditkarte", "kartennummer", "cartao", "cartão", "numero_cartao", "ccn", "card_ccn", "pan", "card_pan", "PAN",
+		"konto", "kontonummer", "konto_nr", "cuenta", "numero_cuenta", "account_number", "bank_account", "bankAccount", "routing", "routing_no",
+		// A key beside another part.
+		"encryption_key", "ssh_key", "master_key", "signing_key", "x-vault-key", "x-upload-key", "sshKey", "key_id", "public-key",
+		// A code or an answer beside what it is for.
+		"sms_code", "smsCode", "reset_code", "otp_code", "verification_code", "security_code", "auth_code", "code_sms", "codigo",
+		"código", "codigo_sms", "codigo_verificacion", "security_answer", "securityAnswer", "answer_security",
+		// What names a session.
+		"sessid", "PHPSESSID", "phpsessid", "JSESSIONID", "jsessionid", "sid", "connect.sid", "user_sid",
 	} {
 		if !secretName([]byte(name)) {
 			t.Errorf("%q is not read as the name of a secret", name)
@@ -88,6 +101,12 @@ func TestSecretNames(t *testing.T) {
 		"dnis", "mdpi", "niece", "curse", "name", "email", "q", "page", "title", "comment", "author", "author_name", "city",
 		"country", "quantity", "product", "description", "keyword", "keywords", "monkey", "sort", "order", "codes_list", "color",
 		"postcode", "zip", "language", "search", "message", "subject", "first_name", "last_name", "phone", "address", "",
+		// One part, or a word inside another, is no key, no code and no
+		// short word.
+		"keyboard", "hotkey", "turkey", "keys", "keynote", "company", "panel", "japan", "span", "expand", "pandas", "side", "sidebar",
+		"inside", "consider", "cartel", "carter", "descuento", "account", "accounts", "kontor", "routine", "sandia", "sandiego",
+		"postal_code", "zip_code", "country_code", "codigo_postal", "area_code", "color_code", "answer", "answers", "answer_text",
+		"encode", "decode", "barcode", "unicode", "slovo",
 	} {
 		if secretName([]byte(name)) {
 			t.Errorf("%q is read as the name of a secret", name)
