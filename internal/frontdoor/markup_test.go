@@ -42,13 +42,19 @@ func TestMarkupViewReadsATagAsAParserDoes(t *testing.T) {
 		"<a id=1 href=2>":                   "<a id=1 <a href=2>",
 		"<a href=2>":                        "<a href=2>",
 		"<metal a=1 b=2>":                   "<metal a=1 b=2>",
+		// A tag a pattern names with no attribute, where it ends.
+		`<b class="x">`: `<b class="x"> <b>`,
+		"<B a b=1 c>d":  "<b a b=1 c> <b>d",
+		"<b a c>d":      "<b a c>d",
+		"x<<b | y>>c":   "x<<b | y>>c",
+		"<bb a=1>":      "<bb a=1>",
 	} {
-		if got := string(markupBytes(nil, []byte(in), again)); got != want {
+		if got := string(markupBytes(nil, []byte(in), again, map[string]bool{"b": true})); got != want {
 			t.Errorf("%q: view %q, want %q", in, got, want)
 		}
 		// The view does not depend on where the windows are cut.
 		for cut := 1; cut < len(in); cut++ {
-			r := tagReader{again: again}
+			r := tagReader{again: again, bare: map[string]bool{"b": true}}
 			out, _ := r.read(nil, []byte(in[:cut]), false)
 			out, _ = r.read(out, []byte(in[cut:]), true)
 			if string(out) != want {
@@ -99,7 +105,9 @@ func TestTagPatternsHoldForEverySpelling(t *testing.T) {
 		`<fixb/z="1"/DATA-X = 2>`: "xss.fixture-attr", "<FIXB\nz='a > b'\ndata-x>": "xss.fixture-attr",
 		"/*<FIXB DATA-X=1>*/": "xss.fixture-attr",
 		"<fixc/>":             "xss.fixture-bare", "<FIXC >": "xss.fixture-bare", "<fixc\t/>": "xss.fixture-bare",
-		"<q/onfixture=1>": "xss.fixture-handler", `<q a="1"/ONFIXTURE = 1>`: "xss.fixture-handler", "<q a=1 onfixture\t=1>": "xss.fixture-handler",
+		"<fixc x=1>": "xss.fixture-bare", `<FIXC class="a b" id=c>`: "xss.fixture-bare", "<fixc/x=1/>": "xss.fixture-bare", "<fixc x='a > b'>": "xss.fixture-bare",
+		"<fixc y x = 1 z>": "xss.fixture-bare",
+		"<q/onfixture=1>":  "xss.fixture-handler", `<q a="1"/ONFIXTURE = 1>`: "xss.fixture-handler", "<q a=1 onfixture\t=1>": "xss.fixture-handler",
 		"<fixd/z=1 data-y=2>": "other.fixture-tag",
 	} {
 		if found := hit(value); !found[id+"-query"] || !found[id+"-body"] {
@@ -108,7 +116,7 @@ func TestTagPatternsHoldForEverySpelling(t *testing.T) {
 	}
 	for _, value := range []string{
 		"a </b", "x<y/z", "1 < 2 / 3", "<3", "fixa /x=1", "<fix a data-x>", "<fixbb z=1 data-x=2>", "<fixb z=1>data-x", "<fixb z='data-x'>",
-		"<fixc x>", "a/onfixture=1", "<q a=1/onfixture=1>", "if a<fixa&&b", "path/onfixture",
+		"<fixcc x=1>", "<fixc x=1", "<fixc x='a > b'", "<fixc x>", "a<<fixc | b>>c", "<fixc WITH WORDS>", "<fixc extends d> = e", "a/onfixture=1", "<q a=1/onfixture=1>", "if a<fixa&&b", "path/onfixture",
 	} {
 		if found := hit(value); len(found) != 0 {
 			t.Errorf("%q: hit %v", value, found)

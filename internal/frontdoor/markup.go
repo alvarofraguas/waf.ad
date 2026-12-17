@@ -22,7 +22,11 @@ import (
 //     after a quoted value;
 //   - the white space around the "=" of an attribute is dropped;
 //   - a tag with no attribute that is closed after a space or a "/",
-//     "<b/>", is also written "<b>";
+//     "<b/>", is also written "<b>", and so is a tag where it ends when
+//     one of its attributes has a value, "<b class=…>", and a pattern
+//     names that tag with none. A name followed by words and no "=" is
+//     left as it is: "x<<s | y>>t" and "<I WITH GRAVE>" are text people
+//     write, and no tag;
 //   - for a tag a pattern names together with an attribute, the tag name
 //     is written again before every attribute after the first, so that
 //     "<meta content=… http-equiv=…>" reads "<meta content=… <meta
@@ -66,8 +70,27 @@ type tagReader struct {
 	n     int
 	long  bool // the tag name is longer than tagNameMax
 	attrs int  // attributes begun in this tag
+	value bool // an attribute of this tag has a value
 	// again holds the tag names written again before each later attribute.
 	again map[string]bool
+	// bare holds the tag names a pattern names with no attribute, "<b>":
+	// such a tag is written that way again where it ends, when one of
+	// its attributes has a value.
+	bare map[string]bool
+}
+
+// end writes the ">" that ends a tag.
+func (r *tagReader) end(dst []byte) []byte {
+	r.state = mText
+	dst = r.put(dst, '>')
+	if r.value && !r.long && r.bare[string(r.name[:r.n])] {
+		// After a space: the tag written again is not a new tag that
+		// follows the end of a quoted value.
+		dst = append(dst, ' ', '<')
+		dst = append(dst, r.name[:r.n]...)
+		dst = append(dst, '>')
+	}
+	return dst
 }
 
 func (r *tagReader) put(dst []byte, c byte) []byte {
@@ -112,7 +135,7 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 		case mOpen:
 			switch {
 			case c|0x20 >= 'a' && c|0x20 <= 'z':
-				r.state, r.n, r.long, r.attrs = mName, 0, false, 0
+				r.state, r.n, r.long, r.attrs, r.value = mName, 0, false, 0, false
 				r.name[0] = c | 0x20
 				r.n = 1
 			case c != '<':
@@ -125,8 +148,7 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 				r.state = mBefore
 				dst = r.put(dst, ' ')
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 			default:
 				if r.n < tagNameMax {
 					l := c
@@ -144,8 +166,7 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 			switch {
 			case foldSpace(c) || c == '/':
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 				if r.attrs == 0 && !r.long {
 					// "<b/>" and "<b >" are the tag "<b>": it is
 					// written that way as well.
@@ -164,11 +185,10 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 				r.state = mBefore
 				dst = r.put(dst, ' ')
 			case c == '=':
-				r.state = mBeforeValue
+				r.state, r.value = mBeforeValue, true
 				dst = r.put(dst, c)
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 			default:
 				dst = r.put(dst, c)
 			}
@@ -179,11 +199,10 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 				r.state = mBefore
 				dst = r.put(dst, ' ')
 			case c == '=':
-				r.state = mBeforeValue
+				r.state, r.value = mBeforeValue, true
 				dst = r.put(dst, c)
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 			default:
 				dst = r.put(dst, ' ')
 				dst = r.attribute(dst, c)
@@ -195,8 +214,7 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 				r.state, r.quote = mQuoted, c
 				dst = r.put(dst, c)
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 			default:
 				r.state = mUnquoted
 				dst = r.put(dst, c)
@@ -212,8 +230,7 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 				r.state = mBefore
 				dst = r.put(dst, ' ')
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 			default:
 				dst = r.put(dst, ' ')
 				dst = r.attribute(dst, c)
@@ -224,8 +241,7 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 				r.state = mBefore
 				dst = r.put(dst, ' ')
 			case c == '>':
-				r.state = mText
-				dst = r.put(dst, c)
+				dst = r.end(dst)
 			default:
 				dst = r.put(dst, c)
 			}
@@ -235,8 +251,8 @@ func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 }
 
 // markupBytes is the markup view of a complete value.
-func markupBytes(dst, src []byte, again map[string]bool) []byte {
-	r := tagReader{again: again}
+func markupBytes(dst, src []byte, again, bare map[string]bool) []byte {
+	r := tagReader{again: again, bare: bare}
 	dst, _ = r.read(dst, src, true)
 	return dst
 }
@@ -260,6 +276,24 @@ func tagNamed(v []byte) string {
 	return ""
 }
 
+// tagBare returns the name of the tag v names with no attribute, "<b>", or
+// "".
+func tagBare(v []byte) string {
+	for i := 0; i+2 < len(v); i++ {
+		if v[i] != '<' || v[i+1] < 'a' || v[i+1] > 'z' {
+			continue
+		}
+		j := i + 1
+		for j < len(v) && v[j] != ' ' && v[j] != '>' && v[j] != '<' {
+			j++
+		}
+		if j < len(v) && v[j] == '>' && j-i-1 <= tagNameMax {
+			return string(v[i+1 : j])
+		}
+	}
+	return ""
+}
+
 // markupPattern is pattern p written for the markup view, or nil when the
 // pattern is not matched there: it is not of the markup category and holds
 // no tag, or nothing but white space is left of it.
@@ -276,7 +310,7 @@ func markupPattern(p pack.Pattern) []byte {
 			return nil
 		}
 	}
-	out := markupBytes(make([]byte, 0, len(p.Match)), p.Match, nil)
+	out := markupBytes(make([]byte, 0, len(p.Match)), p.Match, nil, nil)
 	for _, c := range out {
 		if c != ' ' {
 			return out

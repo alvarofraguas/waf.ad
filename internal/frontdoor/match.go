@@ -168,6 +168,7 @@ type patternSet struct {
 	same      bool
 	markup    *automaton
 	again     map[string]bool
+	bare      map[string]bool
 	ids       []string
 }
 
@@ -218,6 +219,12 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 				set.again = map[string]bool{}
 			}
 			set.again[name] = true
+		}
+		if name := tagBare(mk); name != "" {
+			if set.bare == nil {
+				set.bare = map[string]bool{}
+			}
+			set.bare[name] = true
 		}
 	}
 	set.auto = newAutomaton(lits)
@@ -396,7 +403,7 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 	}
 	if s.markup != nil {
 		// The folded copy is done with; its buffer holds the markup view.
-		s.markup.scan(0, markupBytes(folded[:0], data, s.again), func(i int32) { l.add(s.ids[i], where, true) })
+		s.markup.scan(0, markupBytes(folded[:0], data, s.again, s.bare), func(i int32) { l.add(s.ids[i], where, true) })
 	}
 }
 
@@ -522,6 +529,7 @@ func newBodyScan(set *patternSet, ends []endPattern) *BodyScan {
 	s.foldQuoted.fn = s.foldQuotedSt.fold
 	if set != nil && set.markup != nil {
 		s.markDecodedSt.again, s.markQuotedSt.again = set.again, set.again
+		s.markDecodedSt.bare, s.markQuotedSt.bare = set.bare, set.bare
 		s.markDecoded.fn = s.markDecodedSt.read
 		s.markQuoted.fn = s.markQuotedSt.read
 	}

@@ -567,6 +567,8 @@ func TestTagPatternsHoldForEverySpellingOfTheTag(t *testing.T) {
 			for _, sep := range []string{"/", " ", "\t", "\f", " / "} {
 				spellings = append(spellings, "<"+name+sep+">", "<"+strings.ToUpper(name)+sep+">")
 			}
+			// With attributes, one of them with a value.
+			spellings = append(spellings, "<"+name+` class="a">`, "<"+strings.ToUpper(name)+"/ID=a data-b>", "<"+name+" data-b\tstyle = 'c > d'>")
 		default:
 			if rest == "" {
 				rest = "z=1"
@@ -620,6 +622,10 @@ func TestTagPatternsHoldForEverySpellingOfTheTag(t *testing.T) {
 		"<3 and a/onerror=1":   "",
 		"if a<b and c>d then":  "",
 		"see /docs/onload=yes": "",
+		"z = x<<s | y>>t":      "",
+		"<I WITH GRAVE> 8A.53": "",
+		"T<S extends string>":  "",
+		"if a<b and c>d or e":  "",
 	} {
 		for _, place := range []string{"query", "body"} {
 			raw := "GET /a?v=" + escapeAll([]byte(value)) + " HTTP/1.1\r\nHost: " + fixtureHost + "\r\n\r\n"
