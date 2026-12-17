@@ -294,6 +294,13 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 		lines[0]["wafad.miss.shape"] != fixtureShape || lines[0]["wafad.miss.count"] != float64(3) || lines[0]["event.kind"] != "event" {
 		t.Fatalf("event lines = %+v", lines)
 	}
+	// The time of a line is the day of the record and nothing finer; the
+	// host name is the one every line of the operator's file carries.
+	for _, l := range lines {
+		if l["@timestamp"] != "2026-12-06" || l["host.name"] != fixtureHost {
+			t.Fatalf("the event line has the time %v and the host %v", l["@timestamp"], l["host.name"])
+		}
+	}
 	for _, l := range lines {
 		for name := range l {
 			if strings.HasPrefix(name, "source.") || strings.HasPrefix(name, "url.") || strings.HasPrefix(name, "http.") || name == "wafad.site" {
@@ -413,9 +420,11 @@ func TestMissStoreCapPerDay(t *testing.T) {
 	}
 	st.merge("one", file(0, 150), t0)
 	st.merge("two", file(100, 300), t0)
+	// Near records leave a part of the day to the others, and a new one
+	// takes the place of one that was counted once.
 	recs := st.records(dayOf(t0))
-	if len(recs) != MissPerDay {
-		t.Fatalf("%d records in a day, want %d", len(recs), MissPerDay)
+	if len(recs) != frontdoor.MissNearPerDay || st.Replaced != 150 {
+		t.Fatalf("%d records in a day and %d replaced, want %d and 150", len(recs), st.Replaced, frontdoor.MissNearPerDay)
 	}
 	// The shapes both front doors saw are counted from both.
 	twice := 0
@@ -427,8 +436,25 @@ func TestMissStoreCapPerDay(t *testing.T) {
 	if twice != 50 {
 		t.Fatalf("%d records counted from two front doors, want 50", twice)
 	}
-	if added, _ := st.addWrong(batch.Wrong("sqli.fixture-marker", "query", fixtureShape), t0); added {
-		t.Fatal("a record was added to a full day")
+	// A refusal marked as wrong always finds room while a near record is
+	// left to make it, and is never lost without a word when none is.
+	wrong := func(i int) batch.Record { return batch.Wrong("sqli.fixture-"+strconv.Itoa(i), "query", fixtureShape) }
+	for i := 0; i < MissPerDay; i++ {
+		if got := st.addWrong(wrong(i), t0); got != wrongAdded {
+			t.Fatalf("wrong record %d: %d, want added", i, got)
+		}
+	}
+	if n := len(st.Days[dayOf(t0)]); n != MissPerDay {
+		t.Fatalf("%d records in a day, want %d", n, MissPerDay)
+	}
+	if got := st.addWrong(wrong(0), t0); got != wrongHad {
+		t.Fatalf("a record kept before: %d", got)
+	}
+	if got := st.addWrong(wrong(5000), t0); got != wrongFull {
+		t.Fatalf("a record for a day full of such records: %d", got)
+	}
+	if st.merge("one", file(900, 901), t0) {
+		t.Fatal("a near record took the place of another kind of record")
 	}
 	// The next day has its own 200.
 	next := t0.Add(24 * time.Hour)
@@ -458,17 +484,22 @@ func TestMissStoreKeepsSevenDays(t *testing.T) {
 	if err := PrintMisses(f.dir, &out); err != nil || strings.Count(out.String(), ": 1 records\n") != MissDays {
 		t.Fatalf("printed %q, %v", out.String(), err)
 	}
-	// The setting goes to 0: nothing more is taken, and what is kept
-	// leaves with its day.
+	// The setting goes to 0: nothing more is taken, and what was kept goes
+	// at once, not with its day.
 	if err := SetHostSetting(f.dir, ThresholdTelemetry, 0); err != nil {
 		t.Fatal(err)
 	}
 	a.pollSettings(t0)
-	late := t0.AddDate(0, 0, 9+MissDays)
-	f.doorWrites(&frontdoor.MissFile{Day: dayOf(late), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 1)}})
-	a.pollMisses(ctxb, late, false)
-	if len(a.misses.Days) != 0 {
+	last := t0.AddDate(0, 0, 9)
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(last), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 1)}})
+	a.pollMisses(ctxb, last, false)
+	if a.misses != nil {
 		t.Fatalf("%d days kept after the setting went to 0", len(a.misses.Days))
+	}
+	for _, name := range []string{filepath.Join(f.dir, FileMisses), filepath.Join(f.stateDir(), frontdoor.FileMisses)} {
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			t.Fatalf("%s is still there after the setting went to 0: %v", filepath.Base(name), err)
+		}
 	}
 }
 
@@ -479,7 +510,11 @@ func TestMissesPrintedAsSeveralBatches(t *testing.T) {
 	st, _ := loadMisses(dir)
 	f := &frontdoor.MissFile{Schema: 1, Day: dayOf(t0)}
 	for i := 0; i < MissPerDay; i++ {
-		f.Records = append(f.Records, nearMiss(strings.Repeat("<|", 60)+shapeNo(i), 1+i%3))
+		r := nearMiss(strings.Repeat("<|", 60)+shapeNo(i), 1+i%3)
+		if i%4 == 0 {
+			r.Tier, r.Family = frontdoor.TierProven, "cmdi"
+		}
+		f.Records = append(f.Records, r)
 	}
 	st.merge("one", f, t0)
 	if err := st.save(dir); err != nil {
@@ -812,8 +847,8 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 		t.Fatalf("after a second read: %d dropped, %+v", st.Dropped, st.Days[dayOf(t0)][0])
 	}
 	// A refusal marked as wrong is checked the same way.
-	if added, dropped := st.addWrong(batch.Wrong("sqli.fixture-marker", "query", private), t0); added || !dropped || st.Dropped != 3 {
-		t.Fatalf("a wrong record with a private word: added %v, dropped %v", added, dropped)
+	if got := st.addWrong(batch.Wrong("sqli.fixture-marker", "query", private), t0); got != wrongDropped || st.Dropped != 3 {
+		t.Fatalf("a wrong record with a private word: %d", got)
 	}
 	// A record an earlier version kept is in nothing that is printed, is
 	// handed to no sender, and leaves the store counted.

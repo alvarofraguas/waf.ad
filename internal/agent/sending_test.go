@@ -441,7 +441,7 @@ func (s *sender) fill(now time.Time, batches int) map[string]int {
 			s.t.Fatal("more records than the store keeps")
 		}
 		f := &frontdoor.MissFile{Day: dayOf(now.AddDate(0, 0, -d))}
-		for len(f.Records) < MissPerDay && i < batches*perBatch {
+		for len(f.Records) < frontdoor.MissNearPerDay && i < batches*perBatch {
 			r := nearRecord(i, 240, 1+i%997)
 			f.Records = append(f.Records, r)
 			want[r.Shape] += r.N
@@ -537,7 +537,7 @@ func TestWrongRecordsLeaveByThemselves(t *testing.T) {
 	s.door(day, nearRecord(1, 40, 3), nearRecord(2, 40, 1))
 	st := s.a.missStore()
 	for i, rule := range []string{"sqli.fixture-marker", "xss.fixture-marker"} {
-		if added, _ := st.addWrong(batch.Wrong(rule, "query", markShape(40+i, 30)), day); !added {
+		if got := st.addWrong(batch.Wrong(rule, "query", markShape(40+i, 30)), day); got != wrongAdded {
 			t.Fatal("the wrong record was not kept")
 		}
 	}
@@ -584,7 +584,7 @@ func TestKindsAreNotHandedTogether(t *testing.T) {
 	s.pass(t0)
 	day := midnight(t0).Add(72 * time.Hour)
 	s.door(day, nearRecord(1, 40, 3))
-	if added, _ := s.a.missStore().addWrong(batch.Wrong("sqli.fixture-marker", "query", markShape(9, 30)), day); !added {
+	if got := s.a.missStore().addWrong(batch.Wrong("sqli.fixture-marker", "query", markShape(9, 30)), day); got != wrongAdded {
 		t.Fatal("the wrong record was not kept")
 	}
 	s.a.saveMisses()

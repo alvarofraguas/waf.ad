@@ -40,6 +40,21 @@
   value the shape now covers what the rule matched and 16 bytes on each
   side; the rest is one `W` (SPEC section 6.11).
 
+- **Telemetry: bounds and files.** A proven record is made only of what
+  the source that sent a page a command pattern had forwarded to it, and a
+  front door computes a shape only for a request that can give a record.
+  One source gives at most 32 new records a day; 50 of the day's 200 are
+  left to the proven tier and to refusals marked as wrong; a full table
+  lets its oldest entry go instead of refusing a new one. `misses.json`
+  holds the day before for one day more, is written without HTML escapes
+  and fits its bound with every table full. With `telemetry` 0 the agent
+  removes its store, `wrong.offered` and the front doors' `misses.json`,
+  also when it starts at 0. A refusal marked as wrong is no longer lost
+  when the day is full or while the agent takes the file. The agent
+  writes into a front door's directory without following a link or
+  waiting on a FIFO. A `wafad.miss` line carries the day and no time of
+  day (SPEC sections 6.11 and 13.2).
+
 ### Added
 
 - **Telemetry: sending.** With `telemetry` 2 and `telemetry.pub` in the

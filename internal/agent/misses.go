@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -174,6 +173,8 @@ type missStore struct {
 	// they are not ones this version makes: a shape that is not valid with
 	// the vocabulary of the product, or a field outside its set.
 	Dropped uint64 `json:"dropped,omitempty"`
+	// Replaced counts the near records that made room for another.
+	Replaced uint64 `json:"replaced,omitempty"`
 
 	// counted holds the records of the front doors' files that were
 	// already counted as dropped, so a file read again counts none twice.
@@ -261,49 +262,87 @@ func (st *missStore) prune(now time.Time) bool {
 	return changed
 }
 
-// find returns the entry of a day with the key of e, or adds e when the day
-// holds fewer than MissPerDay. It returns nil when the day is full.
+// find returns the entry of a day with the key of e, or adds e. A day holds
+// MissPerDay entries, of which near records take frontdoor.MissNearPerDay
+// at most: the rest is for proven records and for refusals marked as wrong.
+// When there is no room a near record makes it: for a near record the
+// oldest of those counted once that no take has had, for any other record
+// the least counted. It returns nil when no entry can go.
 func (st *missStore) find(day string, e *missEntry) *missEntry {
 	key := e.key()
+	near := 0
 	for _, have := range st.Days[day] {
 		if have.key() == key {
 			return have
 		}
+		if have.near() {
+			near++
+		}
 	}
-	if len(st.Days[day]) >= MissPerDay {
-		return nil
+	if len(st.Days[day]) >= MissPerDay || e.near() && near >= frontdoor.MissNearPerDay {
+		at, least := -1, 0
+		for i, have := range st.Days[day] {
+			if have.near() && (at < 0 || have.N < least) {
+				at, least = i, have.N
+			}
+		}
+		if at < 0 || e.near() && (least > 1 || st.Days[day][at].Taken > 0) {
+			return nil
+		}
+		st.Days[day] = append(st.Days[day][:at], st.Days[day][at+1:]...)
+		st.Replaced++
 	}
 	st.Days[day] = append(st.Days[day], e)
 	return e
 }
 
-// merge takes what one front door wrote: its records of its day, and the
-// shapes of the values it refused. The front door's counts only grow in a
-// day, so the higher of the kept and the reported count stands; reading the
-// same file twice changes nothing. It reports whether the store changed.
+// near reports a record of the near tier.
+func (e *missEntry) near() bool { return e.Kind == batch.KindMiss && e.Tier == frontdoor.TierNear }
+
+// merge takes what one front door wrote: its records of its day and of the
+// day before, and the shapes of the values it refused. A front door's count
+// of a record only grows, so the part of it that is new is added; reading
+// the same file twice changes nothing. A count lower than the one kept
+// means the front door began to count that record again (it was told to
+// stop and to start, or it let the record go for another), so all of it is
+// new. It reports whether the store changed.
 func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) bool {
 	changed := false
-	// A file of a day the store no longer keeps, or of a day to come, is
-	// not taken.
-	if f.Day >= missDate(now.AddDate(0, 0, -(MissDays-1))) && f.Day <= missDate(now.Add(24*time.Hour)) {
-		for _, r := range f.Records {
+	days := []struct {
+		day  string
+		recs []frontdoor.MissRecord
+	}{{f.Before, f.BeforeRecords}, {f.Day, f.Records}}
+	for _, d := range days {
+		// A file of a day the store no longer keeps, or of a day to come,
+		// is not taken.
+		if d.day < missDate(now.AddDate(0, 0, -(MissDays-1))) || d.day > missDate(now.Add(24*time.Hour)) {
+			continue
+		}
+		for _, r := range d.recs {
 			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
 			if rec.Check(shape.Product()) != nil {
 				// Not a record this version makes: dropped and counted.
 				before := st.Dropped
-				if st.drop(origin + "\x00" + f.Day + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Where + "\x00" + r.Shape); st.Dropped != before {
+				if st.drop(origin + "\x00" + d.day + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Where + "\x00" + r.Shape); st.Dropped != before {
 					changed = true
 				}
 				continue
 			}
-			e := st.find(f.Day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, Shape: r.Shape})
-			if e == nil || e.From[origin] >= r.N {
+			replaced := st.Replaced
+			e := st.find(d.day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, Shape: r.Shape})
+			changed = changed || st.Replaced != replaced
+			if e == nil || e.From[origin] == r.N {
 				continue
 			}
 			if e.From == nil {
 				e.From = map[string]int{}
 			}
-			e.N += r.N - e.From[origin]
+			if had := e.From[origin]; r.N > had {
+				e.N += r.N - had
+			} else {
+				e.N += r.N
+			}
+			e.N = min(e.N, batch.MaxCount)
 			e.From[origin] = r.N
 			changed = true
 		}
@@ -325,18 +364,32 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 	return changed
 }
 
+// What addWrong did with a record.
+const (
+	wrongAdded   = iota // kept now
+	wrongHad            // kept before, today
+	wrongFull           // the day has no room: it must be offered again
+	wrongDropped        // not a record this version makes: dropped and counted
+)
+
 // addWrong keeps the record of a refusal the operator marked as wrong, once
 // for the day. A record that is not one this version makes is not kept:
-// it is dropped and counted, and dropped says so.
-func (st *missStore) addWrong(rec batch.Record, now time.Time) (added, dropped bool) {
+// it is dropped and counted. A day that is full of other records makes
+// room (find); one full of such records does not, and the caller keeps the
+// record for a later pass.
+func (st *missStore) addWrong(rec batch.Record, now time.Time) int {
 	if rec.Kind != batch.KindWrong || rec.Check(shape.Product()) != nil {
 		st.drop("")
-		return false, true
+		return wrongDropped
 	}
-	day := missDate(now)
 	e := &missEntry{Kind: batch.KindWrong, Rule: rec.Rule, Where: rec.Where, Shape: rec.Shape}
-	before := len(st.Days[day])
-	return st.find(day, e) == e && len(st.Days[day]) > before, false
+	switch st.find(missDate(now), e) {
+	case e:
+		return wrongAdded
+	case nil:
+		return wrongFull
+	}
+	return wrongHad
 }
 
 // records returns the records of one day as a batch holds them, the most
@@ -525,10 +578,8 @@ func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
 	level := a.telemetry()
 	a.placeTelemetry(ctx, level, slow)
 	if level == frontdoor.TelemetryOff {
-		// Nothing is recorded. What was kept before leaves with its day.
-		if a.misses != nil && a.misses.prune(now) {
-			a.saveMisses()
-		}
+		// Nothing is recorded and nothing stays of what was: see forget.
+		a.forgetMisses()
 		return
 	}
 	st := a.missStore()
@@ -567,6 +618,29 @@ func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
 	}
 }
 
+// forgetMisses removes what section 6.11 keeps on the host, with the level
+// at 0: the agent's store of records and of refused shapes with the takes
+// in it, the refusals marked as wrong that wait, and each front door's file
+// of records, also when the front door does not run to remove it itself.
+// It runs at every pass at level 0, so an agent that starts at 0 does it
+// too. What stays is what is not this section's to take back: the lines
+// the operator's own event file already holds, and telemetry.json, which
+// says 0.
+func (a *Agent) forgetMisses() {
+	a.misses, a.missSeen = nil, nil
+	names := []string{filepath.Join(a.dir, FileMisses), filepath.Join(a.dir, FileWrongOffered), filepath.Join(a.dir, fileWrongTaking)}
+	dirs, _ := a.doorDirs()
+	for _, dir := range dirs {
+		names = append(names, filepath.Join(dir, frontdoor.FileMisses))
+	}
+	for _, name := range names {
+		// Remove takes the name away and follows no link.
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			a.logf("telemetry: %s was not removed: %v", filepath.Base(name), err)
+		}
+	}
+}
+
 func (a *Agent) missStore() *missStore {
 	if a.misses == nil {
 		st, err := loadMisses(a.dir)
@@ -593,9 +667,12 @@ func (a *Agent) placeTelemetry(ctx context.Context, level int, slow bool) {
 	dirs, sites := a.doorDirs()
 	for _, dir := range dirs {
 		path := filepath.Join(dir, frontdoor.FileTelemetry)
-		have, err := os.ReadFile(path)
-		same := err == nil && bytes.Equal(have, want)
-		if errors.Is(err, os.ErrNotExist) && level == frontdoor.TelemetryOff {
+		// The front door's account can write this directory: the file is
+		// read and written without following or waiting on what stands in
+		// its place (frontdoor.ReadState, frontdoor.PlaceState).
+		have, ok, err := frontdoor.ReadState(path, int64(len(want)))
+		same := err == nil && ok && bytes.Equal(have, want)
+		if err == nil && !ok && level == frontdoor.TelemetryOff {
 			continue
 		}
 		if told, ok := a.telemetryTold[dir]; same && ok && told == level {
@@ -630,7 +707,11 @@ func (a *Agent) placeTelemetry(ctx context.Context, level int, slow bool) {
 }
 
 // missLine is one line of the event file for a record of a miss (SPEC.md
-// section 13.2). It names no source and no path.
+// section 13.2). It names no source and no path, and its time is the day
+// of the record and nothing finer: the line is written some time after the
+// request, and the time of the writing would still narrow down which
+// request it was. The host name is the one every line of the operator's
+// own file carries; it is in no record and in no message.
 type missLine struct {
 	Time    string `json:"@timestamp"`
 	Kind    string `json:"event.kind"`
@@ -645,27 +726,30 @@ type missLine struct {
 	Count   int    `json:"wafad.miss.count"`
 }
 
-// logMisses writes a line for each miss of today whose count the event file
-// has not said. It reports whether the store changed.
+// logMisses writes a line for each miss whose count the event file has not
+// said, of today and of the day before, whose last counts come in after
+// midnight. It reports whether the store changed.
 func (a *Agent) logMisses(st *missStore, now time.Time) bool {
 	p := a.store.Current()
 	if p == nil || p.Site.Thresholds[ThresholdEventLog] == 0 {
 		return false
 	}
 	changed := false
-	for _, e := range st.Days[missDate(now)] {
-		if e.Kind != batch.KindMiss || e.Logged == e.N {
-			continue
+	for _, day := range []string{missDate(now.AddDate(0, 0, -1)), missDate(now)} {
+		for _, e := range st.Days[day] {
+			if e.Kind != batch.KindMiss || e.Logged == e.N {
+				continue
+			}
+			if a.events == nil {
+				a.events = eventlog.Open(filepath.Join(a.dir, FileEvents))
+			}
+			if mb := p.Site.Thresholds[ThresholdEventLogMB]; mb > 0 {
+				a.events.SetMax(int64(mb) << 20)
+			}
+			a.events.Write(missLine{Time: day, Kind: "event", Dataset: datasetMiss,
+				Product: "WAF.ad", Type: "waf", Host: a.cfg.Host, Tier: e.Tier, Family: e.Family, Where: e.Where, Shape: e.Shape, Count: e.N})
+			e.Logged, changed = e.N, true
 		}
-		if a.events == nil {
-			a.events = eventlog.Open(filepath.Join(a.dir, FileEvents))
-		}
-		if mb := p.Site.Thresholds[ThresholdEventLogMB]; mb > 0 {
-			a.events.SetMax(int64(mb) << 20)
-		}
-		a.events.Write(missLine{Time: now.UTC().Format("2006-01-02T15:04:05.000Z"), Kind: "event", Dataset: datasetMiss,
-			Product: "WAF.ad", Type: "waf", Host: a.cfg.Host, Tier: e.Tier, Family: e.Family, Where: e.Where, Shape: e.Shape, Count: e.N})
-		e.Logged, changed = e.N, true
 	}
 	return changed
 }
@@ -765,19 +849,30 @@ func (a *Agent) ConfirmTake(id uint64) {
 // take. Nothing counts them yet.
 func (a *Agent) hitRecords(time.Time) []batch.Record { return nil }
 
-// takeWrongOffered takes the records "agent report -wrong" left.
-func (a *Agent) takeWrongOffered(st *missStore, now time.Time) bool {
-	path := filepath.Join(a.dir, FileWrongOffered)
-	data, err := os.ReadFile(path)
-	if err != nil {
+// fileWrongTaking is FileWrongOffered while the agent takes it.
+const fileWrongTaking = FileWrongOffered + ".taking"
+
+// takeWrongOffered takes the records "agent report -wrong" left, and loses
+// none. The file is first renamed, so what is read is no longer written to
+// by a later "agent report" (one that wrote while the file was renamed
+// offers its record again, see MarkWrong). The renamed file is removed
+// only after the store that holds its records is on disk: an agent that
+// stops in between reads it again, and a record kept twice is one record.
+// A record the day has no room for stays in the file for a later pass.
+func (a *Agent) takeWrongOffered(st *missStore, now time.Time) (changed bool) {
+	taking := filepath.Join(a.dir, fileWrongTaking)
+	if _, err := os.Lstat(taking); err != nil {
+		if err := os.Rename(filepath.Join(a.dir, FileWrongOffered), taking); err != nil {
+			return false
+		}
+	}
+	data, ok, err := frontdoor.ReadState(taking, maxWrongOffered)
+	if err != nil || !ok {
+		a.logf("telemetry: %s was not read and was dropped: %v", FileWrongOffered, err)
+		os.Remove(taking)
 		return false
 	}
-	os.Remove(path)
-	changed := false
-	if len(data) > maxWrongOffered {
-		a.logf("telemetry: %s is too large and was dropped", FileWrongOffered)
-		return false
-	}
+	var wait [][]byte
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
@@ -790,15 +885,38 @@ func (a *Agent) takeWrongOffered(st *missStore, now time.Time) bool {
 			changed = true
 			continue
 		}
-		added, dropped := st.addWrong(batch.Wrong(w.Rule, w.Where, w.Shape), now)
-		changed = changed || added || dropped
-		if dropped {
-			a.logf("telemetry: a refusal marked as wrong was not kept: it is not a record this version makes")
-		}
-		if added {
+		switch st.addWrong(batch.Wrong(w.Rule, w.Where, w.Shape), now) {
+		case wrongAdded:
+			changed = true
 			a.logf("telemetry: a refusal of rule %s was marked as wrong", cleanText(w.Rule))
+		case wrongDropped:
+			changed = true
+			a.logf("telemetry: a refusal marked as wrong was not kept: it is not a record this version makes")
+		case wrongFull:
+			wait = append(wait, line)
 		}
 	}
+	if changed {
+		if err := st.save(a.dir); err != nil {
+			// Not on disk: the file stays, and is read again.
+			a.logf("telemetry: %s not written: %v", FileMisses, err)
+			return true
+		}
+	}
+	if len(wait) > 0 {
+		if !a.wrongWaits {
+			a.wrongWaits = true
+			a.logf("telemetry: the day holds its most records: %d refusals marked as wrong wait for the next day", len(wait))
+		}
+		if len(wait) != bytes.Count(data, []byte("\n")) {
+			if err := writeFile(taking, append(bytes.Join(wait, []byte("\n")), '\n'), 0o600); err != nil {
+				a.logf("telemetry: %s not written: %v", fileWrongTaking, err)
+			}
+		}
+		return changed
+	}
+	a.wrongWaits = false
+	os.Remove(taking)
 	return changed
 }
 
@@ -977,7 +1095,11 @@ func (a *Agent) refusedWrongly(c cases.Case, now time.Time) error {
 	}
 	st := a.missStore()
 	st.prune(now)
-	if added, dropped := st.addWrong(rec, now); added || dropped {
+	switch st.addWrong(rec, now) {
+	case wrongFull:
+		// Not kept and not marked: the tap can be made again.
+		return errors.New("the day holds its most records; the refusal can be marked again tomorrow")
+	case wrongAdded, wrongDropped:
 		a.saveMisses()
 	}
 	x.Wrong = true
@@ -1003,15 +1125,25 @@ func (r *Report) MarkWrong(dir string) error {
 	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || info.Size()+int64(len(line)) >= maxWrongOffered) {
 		return fmt.Errorf("%s is full or is not a file; the running agent takes it on its next pass", FileWrongOffered)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
+	// The running agent takes the file by renaming it. A line written to a
+	// file that was renamed meanwhile may have come after the agent read
+	// it, so it is written again to the file of that name now; a record
+	// offered twice is kept once.
+	for try := 0; ; try++ {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(append(line, '\n'))
+		mine, serr := f.Stat()
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		if now, lerr := os.Lstat(path); serr == nil && lerr == nil && os.SameFile(mine, now) || try == 3 {
+			return nil
+		}
 	}
-	w := bufio.NewWriter(f)
-	w.Write(append(line, '\n'))
-	if err := w.Flush(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }

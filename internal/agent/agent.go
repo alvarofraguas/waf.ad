@@ -363,6 +363,7 @@ type Agent struct {
 	// shapes of what passed.
 	misses          *missStore
 	missSeen        map[string]string
+	wrongWaits      bool
 	telemetryTold   map[string]int
 	telemetryFailed map[string]int
 	provenAt        map[string]time.Time

@@ -33,7 +33,7 @@ The front door never waits for the disk. An event that cannot be queued because 
 
 ## The lines
 
-Field names are those of the Elastic Common Schema where it has one. Fields of the product's own start with `wafad.`. Every line has `@timestamp` (UTC, milliseconds), `event.kind`, `event.dataset`, `observer.product` (`WAF.ad`) and `observer.type` (`waf`). Every line also has `host.name`: the host name the pack is for, the same in the front door's lines and the agent's.
+Field names are those of the Elastic Common Schema where it has one. Fields of the product's own start with `wafad.`. Every line has `@timestamp` (UTC, milliseconds; a `wafad.miss` line has the day only), `event.kind`, `event.dataset`, `observer.product` (`WAF.ad`) and `observer.type` (`waf`). Every line also has `host.name`: the host name the pack is for, the same in the front door's lines and the agent's.
 
 ### `wafad.hit` (front door, `event-log` 1 and 2)
 
@@ -98,10 +98,10 @@ The shape of a value that passed the front door after its source was refused on 
 | `wafad.miss.count` | How often the shape was seen that day |
 
 ```json
-{"@timestamp":"2026-12-13T18:05:00.000Z","event.kind":"event","event.dataset":"wafad.miss","observer.product":"WAF.ad","observer.type":"waf","wafad.miss.tier":"near","wafad.miss.family":"sqli","wafad.miss.where":"query","wafad.miss.shape":"W' OR TRUE OR W='W","wafad.miss.count":3}
+{"@timestamp":"2026-12-13","event.kind":"event","event.dataset":"wafad.miss","observer.product":"WAF.ad","observer.type":"waf","host.name":"web-01","wafad.miss.tier":"near","wafad.miss.family":"sqli","wafad.miss.where":"query","wafad.miss.shape":"W' OR TRUE OR W='W","wafad.miss.count":3}
 ```
 
-The line has no source address, no path, no site and no field name, and the time is that of the agent's pass, not of a request. To see which requests a shape came from, look at the `wafad.hit` lines of that rule family before it.
+The line has no source address, no path, no site and no field name. Its `@timestamp` is the day of the record (UTC) and nothing finer: a record holds no time of day, and the line does not add one. It has `host.name` like every line of this file, which is the operator's own; the host name is in no record and in nothing that is sent. To see which requests a shape came from, look at the `wafad.hit` lines of that rule family before it.
 
 ### What a line never holds
 

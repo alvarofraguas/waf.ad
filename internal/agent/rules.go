@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -253,24 +252,11 @@ func (a *Agent) placeRules(ctx context.Context, raw []byte) (failed []string) {
 }
 
 // placeFile writes a file the front door reads: whole or not at all, and
-// left alone when it already holds those bytes.
+// left alone when it already holds those bytes. The front door's account
+// can write the directory, so nothing in it is followed or waited on
+// (frontdoor.PlaceState).
 func placeFile(path string, data []byte) error {
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
-		return nil
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o644); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return frontdoor.PlaceState(path, data, 0o644)
 }
 
 // ErrNoRulesKey says the host has no rules key.
