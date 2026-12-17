@@ -391,6 +391,9 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 	}
 	cfg.HTTPS = o.servesTLS()
 	cfg.ForwardHeader = o.forwardHeader
+	// What the host keeps of the requests that passed is the agent's to
+	// say (SPEC.md section 6.11). With no word from it, nothing.
+	cfg.Telemetry = frontdoor.ReadTelemetry(o.stateDir)
 	return cfg, p.Sequence, raw, nil
 }
 
@@ -820,6 +823,9 @@ func run(args []string, stderr io.Writer) error {
 				refused.Admit(r.Source)
 			case operator.Stats:
 				r.StatsReply = srv.Stats.StatsJSON()
+			case operator.MissPath:
+				_, err := srv.MissPath(r.Family, r.Fix)
+				return nil, err == nil
 			default:
 				return applyEdgeFix(srv, *r)
 			}
@@ -895,8 +901,9 @@ func run(args []string, stderr io.Writer) error {
 				if err == nil && seq == sequence {
 					if frontdoor.PackHash(raw) == inForceHash {
 						// The same pack with another rules update
-						// over it is put in force.
-						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence {
+						// over it, or another level of "telemetry",
+						// is put in force.
+						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence || cur.Telemetry != next.Telemetry {
 							srv.SetConfig(next)
 							inForce.Store(next)
 						}

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -105,6 +106,9 @@ type inForce struct {
 	limits     Limits
 	failure    *automaton
 	disclosure *automaton
+	// vocab is the words a shape keeps (shape.go). Nil while the level of
+	// "telemetry" is 0: no shape is computed then.
+	vocab vocabulary
 }
 
 // Server is the front door for one site.
@@ -124,6 +128,7 @@ type Server struct {
 	volume   *volume
 	once     *onceSet
 	share    *concentration
+	misses   *misses // shapes of what passed (misses.go)
 	fixes    atomic.Pointer[edgeSet]
 	fixMu    sync.Mutex
 	Stats    Stats
@@ -213,7 +218,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		opt.WriteTimeout = min(opt.BackendTimeout, 60*time.Second)
 	}
 	s := &Server{
-		opt: opt, caps: NewCaps(), observe: newObserve(), volume: newVolume(), once: newOnceSet(), share: newConcentration(),
+		opt: opt, caps: NewCaps(), observe: newObserve(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
 		dedupe: map[string]dedupeEntry{}, inflight: map[string]bool{}, conns: map[net.Conn]bool{},
 		busy: make(chan struct{}, busySlots), rejectBuckets: map[string]*rejectBucket{},
 	}
@@ -261,6 +266,16 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		fixes = restoreFixes(st.Fixes)
 	}
 	s.fixes.Store(newEdgeSet(fixes))
+	if opt.StateDir != "" {
+		if cfg.Telemetry == TelemetryOff {
+			// Nothing is kept at level 0, also not from a run before.
+			os.Remove(filepath.Join(opt.StateDir, FileMisses))
+		} else if f, ok, _ := ReadMisses(opt.StateDir); ok {
+			// The day's records of the run before, so the day's cap
+			// holds across a restart.
+			s.misses.restore(f, opt.Now())
+		}
+	}
 	s.SetConfig(cfg)
 	return s, nil
 }
@@ -277,6 +292,12 @@ func (s *Server) SetConfig(cfg *Config) {
 	}
 	if len(cfg.ResponsePatterns) > 0 {
 		rt.disclosure = newAutomaton(cfg.ResponsePatterns)
+	}
+	if cfg.Telemetry != TelemetryOff {
+		rt.vocab = newVocabulary(cfg.Patterns)
+	} else if old := s.rt.Load(); old != nil && old.cfg.Telemetry != TelemetryOff {
+		// Turned off: what was kept is dropped, also from the file.
+		s.misses.clear()
 	}
 	s.observe.Sync(cfg, s.opt.Now())
 	s.hold.SetShare(cfg.HoldShare)
@@ -350,6 +371,10 @@ func (s *Server) Tick() {
 	}
 	for _, ev := range s.auth.Overdue(now) {
 		s.emit(Event{Time: now, Rule: ev.Rule, Action: cases.AlertOnly, Source: ev.Source, Account: ev.Account})
+	}
+	s.misses.sweep(now)
+	if err := s.saveMisses(now); err != nil && s.opt.Log != nil {
+		fmt.Fprintln(s.opt.Log, "frontdoor: the day's shapes were not written:", err)
 	}
 }
 
@@ -563,7 +588,7 @@ func (s *Server) Close() error {
 		c.Close()
 	}
 	s.mu.Unlock()
-	return s.SaveState()
+	return errors.Join(s.SaveState(), s.saveMisses(s.opt.Now()))
 }
 
 const maxRejectBuckets = 4096
@@ -1009,6 +1034,12 @@ type txn struct {
 	// reflect holds the markup this request carries, for the response to
 	// be searched for (reflect.go). Nil when it carries none.
 	reflect *reflection
+	// missRule is the first pattern rule that refuses this request. query
+	// and body give the fields a refused value is looked for in
+	// (misses.go); body is nil until the body is being read.
+	missRule string
+	query    []Field
+	body     func() []Field
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1027,6 +1058,16 @@ func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail st
 	}
 	tx.flags |= FlagHit
 	tx.lastRule, tx.lastAction = rule, act
+	if from == cases.SourcePackPattern && act == cases.Reject && !observed && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 {
+		// The shape of the refused value is kept for a report of a wrong
+		// refusal: the hit names it, and never holds the value.
+		if where, sh := tx.refusedValue(rule, detail); len(sh) > 0 {
+			detail += refusedTag + tx.s.misses.keepRefused(rule, where, string(sh))
+		}
+		if tx.missRule == "" {
+			tx.missRule = rule
+		}
+	}
 	tx.s.emit(Event{
 		Time: tx.now, Rule: rule, Action: act, Observed: observed, Source: tx.src,
 		Method: tx.req.Method, Path: tx.req.Path, Account: tx.account, Detail: detail,
@@ -1219,6 +1260,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	attemptCounted := marks[MarkReset] || marks[MarkCreate]
 	authPath := failureCounted || attemptCounted
 	queryFields := formFields([]byte(req.RawQuery))
+	tx.query = queryFields
 	tx.reflect = tx.reflect.remember(queryFields, false)
 	// An attempt is what the login counters count and reject_auth refuses:
 	// a state-changing request, and also any other that carries
@@ -1268,6 +1310,13 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		s.logReject(tx.now, tx.lastRule, tx.lastAction, tx.src, req.Method, req.Path, code, rid)
 		s.respondWithID(cs, code, text, rid)
+		// A source a pattern rule refused here is looked at when it is
+		// next let through on this path (misses.go).
+		if code == 403 && !answered && tx.missRule != "" {
+			if family, ok := MissFamily(tx.missRule); ok {
+				s.misses.noteRefusal(tx.src, tx.canon, family, tx.now)
+			}
+		}
 		// A request a rule refused counts against its source, and the
 		// source that keeps trying is shut out (cap.refused).
 		if code == 403 && !answered && tx.lastRule != RuleCapRefused && s.caps.Refused(cfg, tx.src, tx.now) {
@@ -1553,6 +1602,17 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// decoded, so it must be held; one in a set the front door does not
 	// read is refused (review S-09).
 	charset, charsetLabel := charsetASCII, ""
+	// passedFields are the fields of a held body once it was split. A
+	// value a pattern refuses before that is looked for in what is held.
+	// arriving is the part of the body that was read and is not held yet.
+	var passedFields []Field
+	var arriving []byte
+	tx.body = func() []Field {
+		if passedFields != nil || streaming || charset != charsetASCII {
+			return passedFields
+		}
+		return bodyFields(append(held[:len(held):len(held)], arriving...), req.Get("Content-Type"))
+	}
 	if req.HasBody {
 		charset, charsetLabel = bodyCharset(req.Get("Content-Type"))
 	}
@@ -1645,7 +1705,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				if !authPath && len(capped) < cfg.CappedBytes {
 					capped = append(capped, window[:min(n, cfg.CappedBytes-len(capped))]...)
 				}
-				if bodyHits() {
+				arriving = window
+				hit := bodyHits()
+				arriving = nil
+				if hit {
 					if streaming {
 						return abort()
 					}
@@ -1803,6 +1866,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					view.Finish()
 				}
 			}
+			passedFields = fields
 			forbidden(fields)
 			if tx.reflect = tx.reflect.remember(fields, true); tx.reflect != nil {
 				opt.Identity = true
@@ -1851,6 +1915,12 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		return refuse(502, "the web server did not answer")
 	}
 	status, answered = resp.Status, true
+	if rt.vocab != nil && !authPath {
+		// The request passed. Its dense shapes are remembered for the
+		// path, and recorded when this source was refused here a moment
+		// ago (misses.go). A path that takes credentials is never read.
+		s.misses.forwarded(rt.vocab, tx.src, tx.canon, queryFields, passedFields, tx.now)
+	}
 
 	if resp.Status == 101 {
 		if !req.WebSocket {

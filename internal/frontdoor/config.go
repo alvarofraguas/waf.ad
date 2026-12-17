@@ -363,8 +363,13 @@ type Config struct {
 	// RulesSequence is the sequence of the rules update laid over the
 	// pack's patterns, or 0 for none (SPEC.md section 11.6).
 	RulesSequence uint64
-	Arming        map[string]cases.Action
-	Patterns      []pack.Pattern
+	// Telemetry is the level of the setting "telemetry" in force, as the
+	// agent left it in the state directory (misses.go). It is not read
+	// from the pack: the host's own setting stands over the pack's, and
+	// the agent decides between them.
+	Telemetry int
+	Arming    map[string]cases.Action
+	Patterns  []pack.Pattern
 
 	// HTTPS is true when the public listener serves TLS. ForwardHeader is
 	// true where the web server cannot be given the client address as the

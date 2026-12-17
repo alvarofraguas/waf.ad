@@ -129,6 +129,9 @@ func serveOperatorEntry(l operatorListener, apply func(*operator.Request) ([]fro
 				fmt.Fprintln(stderr, "frontdoor: operator entry: edge fixes listed")
 			case operator.Stats:
 				fmt.Fprintln(stderr, "frontdoor: operator entry: stats returned")
+			case operator.MissPath:
+				// The path is not printed: the records hold none.
+				fmt.Fprintln(stderr, "frontdoor: operator entry: shapes of what passed to a path recorded")
 			default:
 				// The fix passed the closed list, so it is safe to print.
 				fmt.Fprintln(stderr, "frontdoor: operator entry: edge fix", r.Verb, r.Fix.Arg, r.Fix.Value)
