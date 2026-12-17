@@ -182,6 +182,9 @@ func valueShapes(found []string, v []byte) []string {
 	if externalEntity(v) {
 		add(RuleExternalEntity)
 	}
+	if localURL(v) {
+		add(RuleLocalHost)
+	}
 	return found
 }
 
@@ -206,6 +209,18 @@ func fieldShapes(found []string, v []byte) []string {
 	}
 	if quoteOperator(v) {
 		add(RuleQuoteOperator)
+	}
+	// A path to a host (hostshape.go), also as a second decoding reads it.
+	if rule := hostPath(bytes.TrimLeft(v, " \t")); rule != "" {
+		add(rule)
+	}
+	if d := again(v); d != nil {
+		if rule := hostPath(bytes.TrimLeft(d, " \t")); rule != "" {
+			add(rule)
+		}
+		if localURL(d) {
+			add(RuleLocalHost)
+		}
 	}
 	return found
 }
