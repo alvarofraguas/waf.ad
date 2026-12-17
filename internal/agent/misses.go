@@ -91,10 +91,10 @@ type missEntry struct {
 
 // ok reports whether the entry is a record this version makes: its fields
 // in their sets and its shape valid with the vocabulary of the product.
-func (e *missEntry) ok() bool {
+func (e *missEntry) ok(names *batch.Published) bool {
 	if e.checked == 0 {
 		e.checked = 1
-		if e.record(1).Check(shape.Product()) != nil {
+		if e.record(1).CheckNames(shape.Product(), names) != nil {
 			e.checked = 2
 		}
 	}
@@ -199,6 +199,38 @@ type missStore struct {
 	// counted holds the records of the front doors' files that were
 	// already counted as dropped, so a file read again counts none twice.
 	counted map[string]bool
+	// names is the pattern ids a record may name: those the project
+	// published (publishedIn). Nil is the ids of the release alone.
+	names *batch.Published
+}
+
+// check reports what keeps rec from being a record this version makes: a
+// field outside its set, a shape that is not valid with the vocabulary of
+// the product, or a name the project did not publish.
+func (st *missStore) check(rec batch.Record) error {
+	return rec.CheckNames(shape.Product(), st.names)
+}
+
+// publishedIn returns the pattern ids a record made in dir may name: the
+// ids of the rule part of this version, those of the rules update in force
+// and those of the automated update in force, each verified with its key.
+// A pattern of the operator's own pack is in none of them.
+func publishedIn(dir string) *batch.Published {
+	names := batch.Release()
+	if u, err := RulesInForce(dir); err == nil && u != nil {
+		ids := make([]string, len(u.Patterns))
+		for i, pt := range u.Patterns {
+			ids[i] = pt.ID
+		}
+		names = names.With(ids)
+	}
+	var auto []string
+	if u, err := AutoRulesInForce(dir); err == nil && u != nil {
+		for _, pt := range u.Patterns {
+			auto = append(auto, pt.ID)
+		}
+	}
+	return names.WithAuto(auto)
 }
 
 // drop counts one record that is not kept. With a key, the same record is
@@ -241,6 +273,7 @@ func loadMisses(dir string) (*missStore, error) {
 	if st.Refused == nil {
 		st.Refused = map[string]refusedKept{}
 	}
+	st.names = publishedIn(dir)
 	return st, err
 }
 
@@ -346,7 +379,7 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 		}
 		for _, r := range d.recs {
 			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
-			if rec.Check(shape.Product()) != nil {
+			if st.check(rec) != nil {
 				// Not a record this version makes: dropped and counted.
 				before := st.Dropped
 				if st.drop(origin + "\x00" + d.day + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Where + "\x00" + r.Shape); st.Dropped != before {
@@ -377,7 +410,7 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 		if _, ok := st.Refused[r.ID]; ok || len(st.Refused) >= maxRefusedKept {
 			continue
 		}
-		if batch.Wrong(r.Rule, r.Where, r.Shape).Check(shape.Product()) != nil {
+		if st.check(batch.Wrong(st.names.Rule(r.Rule), r.Where, r.Shape)) != nil {
 			before := st.Dropped
 			if st.drop(origin + "\x00refused\x00" + r.ID); st.Dropped != before {
 				changed = true
@@ -404,7 +437,7 @@ const (
 // room (find); one full of such records does not, and the caller keeps the
 // record for a later pass.
 func (st *missStore) addWrong(rec batch.Record, now time.Time) int {
-	if rec.Kind != batch.KindWrong || rec.Check(shape.Product()) != nil {
+	if rec.Kind != batch.KindWrong || st.check(rec) != nil {
 		st.drop("")
 		return wrongDropped
 	}
@@ -426,12 +459,12 @@ func (st *missStore) records(day string) []batch.Record {
 	for _, e := range st.Days[day] {
 		// A record kept by an earlier version, whose shape this one would
 		// not make, is in no batch.
-		if e.ok() {
+		if e.ok(st.names) {
 			out = append(out, e.record(e.N))
 		}
 	}
 	for _, h := range st.Hits[day] {
-		if rec := h.record(); rec.Check(shape.Product()) == nil {
+		if rec := h.record(); st.check(rec) == nil {
 			out = append(out, rec)
 		}
 	}
@@ -479,7 +512,7 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 	for day, entries := range st.Days {
 		kept := entries[:0]
 		for _, e := range entries {
-			if !e.ok() {
+			if !e.ok(st.names) {
 				st.drop("")
 				changed = true
 				continue
@@ -518,7 +551,7 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 			kept := st.Hits[day][:0]
 			for _, h := range st.Hits[day] {
 				rec := h.record()
-				if rec.Check(shape.Product()) != nil {
+				if st.check(rec) != nil {
 					st.drop("")
 					changed = true
 					continue
@@ -705,7 +738,26 @@ func (a *Agent) missStore() *missStore {
 		}
 		a.misses = st
 	}
+	a.misses.names = a.published()
 	return a.misses
+}
+
+// published returns the pattern ids a record of this host may name
+// (publishedIn). It is read again when an update in force changed.
+func (a *Agent) published() *batch.Published {
+	key := fmt.Sprintf("%d/%d/%s", a.st.Rules.Sequence, a.st.RulesAuto.Sequence, a.st.RulesAuto.Key)
+	if a.pubNames == nil || a.pubKey != key {
+		a.pubNames, a.pubKey = publishedIn(a.dir), key
+		if a.misses != nil {
+			// What is named is checked again with the new set.
+			for _, day := range a.misses.Days {
+				for _, e := range day {
+					e.checked = 0
+				}
+			}
+		}
+	}
+	return a.pubNames
 }
 
 func (a *Agent) saveMisses() {
@@ -956,7 +1008,7 @@ func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
 		var entries []*hitEntry
 		for _, h := range hits {
 			e := &hitEntry{Rule: h.Rule, State: h.State, N: int(min(h.N, batch.MaxCount))}
-			if e.record().Check(shape.Product()) != nil {
+			if st.check(e.record()) != nil {
 				// Not a record this version makes: dropped and counted.
 				st.drop("")
 				continue
@@ -1010,7 +1062,7 @@ func (a *Agent) takeWrongOffered(st *missStore, now time.Time) (changed bool) {
 			changed = true
 			continue
 		}
-		switch st.addWrong(batch.Wrong(w.Rule, w.Where, w.Shape), now) {
+		switch st.addWrong(batch.Wrong(st.names.Rule(w.Rule), w.Where, w.Shape), now) {
 		case wrongAdded:
 			changed = true
 			a.logf("telemetry: a refusal of rule %s was marked as wrong", cleanText(w.Rule))
@@ -1092,7 +1144,7 @@ func PrintMisses(dir string, w io.Writer) error {
 		printed = true
 		fmt.Fprintf(w, "%s: %d records\n", day, len(recs))
 		for len(recs) > 0 {
-			text, n, err := batchText(pack, recs)
+			text, n, err := batchText(pack, recs, st.names)
 			if err != nil {
 				return err
 			}
@@ -1108,9 +1160,9 @@ func PrintMisses(dir string, w io.Writer) error {
 
 // batchText returns the plain text of the batch that holds as many of recs
 // as fit, without the padding, and how many it holds.
-func batchText(pack string, recs []batch.Record) (text []byte, n int, err error) {
+func batchText(pack string, recs []batch.Record, names *batch.Published) (text []byte, n int, err error) {
 	for n = len(recs); n > 0; n-- {
-		b := &batch.Batch{Product: build.Stamp(), Pack: pack, Records: recs[:n]}
+		b := &batch.Batch{Product: build.Stamp(), Pack: pack, Records: recs[:n], Names: names}
 		text, err = b.Encode(shape.Product())
 		if err == nil {
 			return bytes.TrimRight(text, " "), n, nil
@@ -1122,7 +1174,10 @@ func batchText(pack string, recs []batch.Record) (text []byte, n int, err error)
 	return nil, 0, err
 }
 
-// Report is what "agent report" says of one refusal.
+// Report is what "agent report" says of one refusal. Rule is the id of the
+// pattern when the project published it, and "own" for a pattern of the
+// operator's own pack: the report is made to be filed in public, and it
+// names nothing of that pack.
 type Report struct {
 	Case    uint64
 	Rule    string
@@ -1153,7 +1208,7 @@ func ReportCase(dir string, id uint64) (*Report, error) {
 		if c.Action != cases.Reject {
 			return nil, fmt.Errorf("case %d is not a refused request (its action is %s)", id, c.Action)
 		}
-		r := &Report{Case: id, Rule: c.Rule, Where: c.Extra.RefusedWhere, Product: build.Stamp(), Pack: rulesInForce(dir)}
+		r := &Report{Case: id, Rule: publishedIn(dir).Rule(c.Rule), Where: c.Extra.RefusedWhere, Product: build.Stamp(), Pack: rulesInForce(dir)}
 		if c.Extra.Refused != "" {
 			if misses, err := loadMisses(dir); err == nil {
 				if kept, ok := misses.Refused[c.Extra.Refused]; ok && kept.Rule == c.Rule {
@@ -1208,8 +1263,9 @@ func (a *Agent) refusedRecord(c cases.Case, x *extra) (batch.Record, bool) {
 	if !ok || kept.Rule != c.Rule || kept.Shape == "" {
 		return batch.Record{}, false
 	}
-	rec := batch.Wrong(c.Rule, kept.Where, kept.Shape)
-	if rec.Check(shape.Product()) != nil {
+	st := a.missStore()
+	rec := batch.Wrong(st.names.Rule(c.Rule), kept.Where, kept.Shape)
+	if st.check(rec) != nil {
 		return batch.Record{}, false
 	}
 	return rec, true
@@ -1245,7 +1301,7 @@ func (r *Report) MarkWrong(dir string) error {
 		return ErrNoShape
 	}
 	rec := batch.Wrong(r.Rule, r.Where, r.Shape)
-	if err := rec.Check(shape.Product()); err != nil {
+	if err := rec.CheckNames(shape.Product(), publishedIn(dir)); err != nil {
 		return err
 	}
 	line, err := json.Marshal(wrongOffer{Rule: r.Rule, Where: r.Where, Shape: r.Shape})

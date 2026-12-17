@@ -19,6 +19,7 @@ import (
 	"time"
 
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/telemetry/batch"
 	"web-edge-agent/telemetry/shape"
 )
 
@@ -152,30 +153,23 @@ type MissFile struct {
 	Refused       []RefusedShape `json:"refused,omitempty"`
 }
 
-// MissFamily is the family of a rule, as every reader of an id reads it
-// (cases.Family): the part of its id before the first dot, and for a
-// pattern of an automated rules update the family its id names after the
-// prefix, so a refusal by such a pattern is recorded under the family of
-// the pack patterns it stands beside. ok is false for an id that gives none
-// a record may hold.
+// MissFamily is the family a record names for a rule: the family of its id
+// as every reader of an id reads it (cases.Family: the part before the
+// first dot, and for a pattern of an automated rules update the family its
+// id names after the prefix) when that is one of the families of the rule
+// part published with this version, and "other" for any other. So a
+// refusal by a pattern of the operator's own pack, under a family of its
+// own, is recorded with no word of that pack. ok is false for no rule.
 func MissFamily(rule string) (family string, ok bool) {
-	family = cases.Family(rule)
-	if family == "" || len(family) > 32 {
+	if rule == "" {
 		return "", false
 	}
-	for i := 0; i < len(family); i++ {
-		c := family[i]
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
-			return "", false
-		}
-	}
-	return family, true
+	return batch.FamilyOf(rule), true
 }
 
 // familyOK reports whether family is one MissFamily gives.
 func familyOK(family string) bool {
-	got, ok := MissFamily(family)
-	return ok && got == family
+	return family == batch.Other || batch.PublishedFamily(family)
 }
 
 // RefusedID is the id of the shape of a refused value.

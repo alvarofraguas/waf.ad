@@ -9,7 +9,7 @@
 //	{"v":1,"product":"1.0.0","pack":"u12","records":[
 //	 {"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3},
 //	 {"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"9 UNION SELECT W"},
-//	 {"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12}]}
+//	 {"k":"hits","rule":"auto.sqli-fixture-query","state":"observe","n":12}]}
 //
 // and a usage record is another:
 //
@@ -19,13 +19,15 @@
 // shapes were made with (shape.Product). "pack" is the letter "u" and the
 // sequence number of the project's published rules update in force on the
 // host, "u0" with none. Nothing in a message comes from the operator's own
-// pack.
+// pack: a family is one of the published rule part or "other", and a rule
+// is the id of a published pattern or "own" (published.go).
 //
 // Either is padded with spaces to 1, 4 or 16 KiB before it is sealed, so the
 // size of a sealed message says almost nothing about what is in it. Nothing
 // larger than 16 KiB is written or read.
 //
-// The package imports nothing of this module but telemetry/shape.
+// The package imports nothing of this module but telemetry/shape and
+// rulematch.
 package batch
 
 import (
@@ -127,6 +129,9 @@ type Batch struct {
 	Product string
 	Pack    string
 	Records []Record
+	// Names is the set of published ids the records are checked with. It
+	// is not part of the message. Nil is the set of the release.
+	Names *Published
 }
 
 // Usage is the daily usage record. Every field is one of a few values.
@@ -196,7 +201,7 @@ func packOK(v string) bool {
 // before its first dot.
 func productOK(v string) bool { return text(v, 64, true, "._+-") }
 func ruleOK(v string) bool    { return text(v, 64, false, "._-") }
-func familyOK(v string) bool  { return text(v, 32, false, "_-") }
+func familyOK(v string) bool  { return v == Other || PublishedFamily(v) }
 
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("telemetry batch: "+format, args...)
@@ -211,8 +216,15 @@ func shapeOK(s string, vocab *shape.Vocabulary) bool {
 
 // Check reports what is wrong with the record, or nil. With a vocabulary the
 // shape must be valid with it (shape.Valid); with none it must still be in
-// the alphabet of a shape (shape.InAlphabet).
-func (r Record) Check(vocab *shape.Vocabulary) error {
+// the alphabet of a shape (shape.InAlphabet). A family is one of the
+// published rule part or Other, the rule of a refusal marked as wrong is a
+// published id (Release) or Own, and the rule of a count is the id of an
+// automated pattern.
+func (r Record) Check(vocab *shape.Vocabulary) error { return r.CheckNames(vocab, nil) }
+
+// CheckNames is Check with the set of published ids given: the one of the
+// release with the ids of the rules update the message names (Published).
+func (r Record) CheckNames(vocab *shape.Vocabulary, names *Published) error {
 	var unused bool
 	switch r.Kind {
 	case KindMiss:
@@ -232,8 +244,8 @@ func (r Record) Check(vocab *shape.Vocabulary) error {
 	case KindWrong:
 		unused = r.Tier != "" || r.Family != "" || r.State != "" || r.N != 0
 		switch {
-		case !ruleOK(r.Rule):
-			return invalid("wrong: rule %q", r.Rule)
+		case r.Rule != Own && !names.Has(r.Rule):
+			return invalid("wrong: rule %q is not a published pattern", r.Rule)
 		case !oneOf(r.Where, "query", "body", "path", "header"):
 			return invalid("wrong: where %q", r.Where)
 		case !shapeOK(r.Shape, vocab):
@@ -242,8 +254,8 @@ func (r Record) Check(vocab *shape.Vocabulary) error {
 	case KindHits:
 		unused = r.Tier != "" || r.Family != "" || r.Where != "" || r.Shape != ""
 		switch {
-		case !ruleOK(r.Rule):
-			return invalid("hits: rule %q", r.Rule)
+		case !AutoID(r.Rule):
+			return invalid("hits: rule %q is not an automated pattern", r.Rule)
 		case !oneOf(r.State, StateObserve, StateWaiting, StateRefuse, StateHeld):
 			return invalid("hits: state %q", r.State)
 		case r.N < 0 || r.N > MaxCount:
@@ -267,7 +279,7 @@ func (b *Batch) Check(vocab *shape.Vocabulary) error {
 		return invalid("pack %q", b.Pack)
 	}
 	for i, r := range b.Records {
-		if err := r.Check(vocab); err != nil {
+		if err := r.CheckNames(vocab, b.Names); err != nil {
 			return fmt.Errorf("record %d: %w", i, err)
 		}
 	}

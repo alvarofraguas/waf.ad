@@ -2,11 +2,15 @@ package batch
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"web-edge-agent/rulematch"
 	"web-edge-agent/telemetry/shape"
 )
 
@@ -19,8 +23,8 @@ func fixtureBatch() *Batch {
 		Miss("near", "sqli", "query", "W' OR TRUE OR W='W", 3),
 		Miss("proven", "xss", "body", "<script>W(9)</script>&amp;", 1),
 		Wrong("sqli.union-select-query", "header", "9 UNION SELECT W,\r\nW\tFROM W"),
-		Hits("sqli.union-select-query", "observe", 12),
-		Hits("xss.fixture-body", "held", 0),
+		Hits("auto.sqli-union-query", "observe", 12),
+		Hits("auto.xss-fixture-body", "held", 0),
 		Hits("auto.cmdi-fixture-query", "waiting", 2),
 		Hits("auto.sqli-fixture-body", "refuse", 40),
 	}}
@@ -40,8 +44,8 @@ func TestBatchRoundTrip(t *testing.T) {
 		`{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR TRUE OR W='W","n":3},` +
 		`{"k":"miss","tier":"proven","family":"xss","where":"body","shape":"<script>W(9)</script>&amp;","n":1},` +
 		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"9 UNION SELECT W,\r\nW\tFROM W"},` +
-		`{"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12},` +
-		`{"k":"hits","rule":"xss.fixture-body","state":"held","n":0},` +
+		`{"k":"hits","rule":"auto.sqli-union-query","state":"observe","n":12},` +
+		`{"k":"hits","rule":"auto.xss-fixture-body","state":"held","n":0},` +
 		`{"k":"hits","rule":"auto.cmdi-fixture-query","state":"waiting","n":2},` +
 		`{"k":"hits","rule":"auto.sqli-fixture-body","state":"refuse","n":40}]}`
 	if got := strings.TrimRight(string(plain), " "); got != want {
@@ -445,5 +449,137 @@ func TestHitsStates(t *testing.T) {
 	// Only a hits record has a state.
 	if err := (Record{Kind: KindWrong, Rule: "sqli.a-query", Where: "query", Shape: "W'", State: StateWaiting}).Check(nil); err == nil {
 		t.Error("a wrong refusal with a state passed the check")
+	}
+}
+
+// A message names only what the project published. A family is one of the
+// rule part of the version or "other"; the rule of a refusal marked as
+// wrong is the id of a published pattern, of the release or of a rules
+// update the reader knows, or "own"; the rule of a count is the id of an
+// automated pattern. Anything else is refused, written or read.
+func TestOnlyPublishedNames(t *testing.T) {
+	v := fixtureVocabulary()
+	for _, f := range Families() {
+		if err := Miss("near", f, "query", "W'--", 1).Check(v); err != nil {
+			t.Errorf("family %q: %v", f, err)
+		}
+	}
+	if len(Families()) < 10 || !PublishedFamily("sqli") || PublishedFamily("other") || PublishedFamily("") {
+		t.Fatalf("the families of the release: %v", Families())
+	}
+	for rec, want := range map[Record]bool{
+		Miss("near", Other, "query", "W'--", 1):            true,
+		Miss("near", "acme", "query", "W'--", 1):           false,
+		Miss("near", "billing-export", "query", "W'--", 1): false,
+		Miss("near", "auto", "query", "W'--", 1):           false,
+		Wrong("sqli.union-select-query", "query", "W'--"):  true,
+		Wrong(Own, "query", "W'--"):                        true,
+		Wrong("auto.sqli-fixture-query", "query", "W'--"):  true,
+		Wrong("acme.billing-export", "query", "W'--"):      false,
+		Wrong("sqli.acme-internal-query", "query", "W'--"): false,
+		Wrong("sqli", "query", "W'--"):                     false,
+		Wrong("auto.", "query", "W'--"):                    false,
+		Hits("auto.sqli-fixture-query", StateObserve, 1):   true,
+		Hits("sqli.union-select-query", StateObserve, 1):   false,
+		Hits(Own, StateObserve, 1):                         false,
+		Hits("acme.billing-export", StateObserve, 1):       false,
+		Hits("auto.UPPER", StateObserve, 1):                false,
+	} {
+		if err := rec.Check(v); (err == nil) != want {
+			t.Errorf("%+v: %v", rec, err)
+		}
+		b := &Batch{Product: "1.0.0", Pack: "u1", Records: []Record{rec}}
+		plain, err := b.Encode(v)
+		if (err == nil) != want {
+			t.Errorf("%+v: written: %v", rec, err)
+		}
+		if err == nil {
+			if _, err := Decode(plain, v); err != nil {
+				t.Errorf("%+v: read: %v", rec, err)
+			}
+		}
+	}
+	// What a reader is handed is refused the same way.
+	for _, plain := range []string{
+		`{"v":1,"product":"1.0.0","pack":"u1","records":[{"k":"miss","tier":"near","family":"acme","where":"query","shape":"W'--","n":1}]}`,
+		`{"v":1,"product":"1.0.0","pack":"u1","records":[{"k":"wrong","rule":"acme.billing-export","where":"query","shape":"W'--"}]}`,
+		`{"v":1,"product":"1.0.0","pack":"u1","records":[{"k":"hits","rule":"acme.billing-export","state":"observe","n":1}]}`,
+	} {
+		if _, err := Decode([]byte(plain), v); err == nil {
+			t.Errorf("read: %s", plain)
+		}
+	}
+
+	// The names of a rules update the project published, and the ids of
+	// the automated update in force.
+	names := Release().With([]string{"sqli.new-in-update-query", "auto.not-here", Own, "Bad Id"})
+	if !names.Has("sqli.new-in-update-query") || !names.Has("sqli.union-select-query") || names.Has("acme.x") || names.Has(Own) || names.Has("Bad Id") {
+		t.Fatal("the names with an update")
+	}
+	if names.Rule("sqli.new-in-update-query") != "sqli.new-in-update-query" || names.Rule("acme.billing-export") != Own || Release().Rule("sqli.new-in-update-query") != Own {
+		t.Fatal("a rule is named by its id only when it is published")
+	}
+	if err := Wrong("sqli.new-in-update-query", "query", "W'--").CheckNames(v, names); err != nil {
+		t.Fatal(err)
+	}
+	if err := Wrong("sqli.new-in-update-query", "query", "W'--").Check(v); err == nil {
+		t.Fatal("an id of no release is accepted with no update")
+	}
+	b := &Batch{Product: "1.0.0", Pack: "u2", Names: names, Records: []Record{Wrong("sqli.new-in-update-query", "query", "W'--")}}
+	plain, err := b.Encode(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ParseNames(plain, v, names); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(plain, v); err == nil {
+		t.Fatal("a reader with no update accepts its id")
+	}
+	// With the automated update known, only its ids are automated ids.
+	auto := names.WithAuto([]string{"auto.sqli-fixture-query", "sqli.not-auto"})
+	if !auto.Has("auto.sqli-fixture-query") || auto.Has("auto.sqli-other-query") || auto.Has("sqli.not-auto") || !names.Has("auto.sqli-other-query") {
+		t.Fatal("the ids of the automated update")
+	}
+	if auto.Rule("auto.sqli-other-query") != Own || Wrong("auto.sqli-other-query", "query", "W'--").CheckNames(v, auto) == nil {
+		t.Fatal("an automated id of no update in force is named")
+	}
+	// The family a record names for a rule id.
+	for rule, want := range map[string]string{
+		"sqli.union-select-query": "sqli", "auto.xss-fixture-body": "xss", "acme.billing-export": Other,
+		"auto.acme-thing": Other, "": Other, "sqli": "sqli",
+	} {
+		if got := FamilyOf(rule); got != want {
+			t.Errorf("FamilyOf(%q) = %q, want %q", rule, got, want)
+		}
+	}
+}
+
+// The two lists are what the published rule part gives. When this fails
+// the rule part changed: run "go generate ./telemetry/batch".
+func TestPublishedListsAreCurrent(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "packs", "rules", "core.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var part struct {
+		Patterns []struct {
+			ID string `json:"id"`
+		} `json:"patterns"`
+	}
+	if err := json.Unmarshal(raw, &part); err != nil {
+		t.Fatal(err)
+	}
+	ids, families := map[string]bool{}, map[string]bool{}
+	for _, p := range part.Patterns {
+		ids[p.ID] = true
+		families[rulematch.Family(p.ID)] = true
+		if !Release().Has(p.ID) || !PublishedFamily(rulematch.Family(p.ID)) {
+			t.Fatalf("%q is not in the lists: run \"go generate ./telemetry/batch\"", p.ID)
+		}
+	}
+	if len(ids) != len(strings.Fields(releaseRules)) || len(families) != len(Families()) || len(ids) < 100 {
+		t.Fatalf("%d ids and %d families in the rule part, %d and %d in the lists: run \"go generate ./telemetry/batch\"",
+			len(ids), len(families), len(strings.Fields(releaseRules)), len(Families()))
 	}
 }

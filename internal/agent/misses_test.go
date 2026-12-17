@@ -443,7 +443,9 @@ func TestMissStoreCapPerDay(t *testing.T) {
 	}
 	// A refusal marked as wrong always finds room while a near record is
 	// left to make it, and is never lost without a word when none is.
-	wrong := func(i int) batch.Record { return batch.Wrong("sqli.fixture-"+strconv.Itoa(i), "query", fixtureShape) }
+	wrong := func(i int) batch.Record {
+		return batch.Wrong("sqli.union-select-query", "query", "W'"+strings.Repeat("=", i%60)+strings.Repeat("~", i/60))
+	}
 	for i := 0; i < MissPerDay; i++ {
 		if got := st.addWrong(wrong(i), t0); got != wrongAdded {
 			t.Fatalf("wrong record %d: %d, want added", i, got)
@@ -476,7 +478,7 @@ func TestMissStoreKeepsSevenDays(t *testing.T) {
 	for d := 0; d < 10; d++ {
 		at := t0.AddDate(0, 0, d)
 		f.doorWrites(&frontdoor.MissFile{Day: dayOf(at), Records: []frontdoor.MissRecord{nearMiss(shapeNo(d), 1)},
-			Refused: []frontdoor.RefusedShape{{ID: frontdoor.RefusedID("sqli.fixture-marker", "query", shapeNo(d)), Rule: "sqli.fixture-marker", Where: "query", Shape: shapeNo(d)}}})
+			Refused: []frontdoor.RefusedShape{{ID: frontdoor.RefusedID("sqli.union-select-query", "query", shapeNo(d)), Rule: "sqli.union-select-query", Where: "query", Shape: shapeNo(d)}}})
 		a.pollMisses(ctxb, at, false)
 	}
 	if len(a.misses.Days) != MissDays || len(a.misses.Refused) != MissDays {
@@ -653,7 +655,7 @@ func onlyCase(t *testing.T, a *Agent, rule string) cases.Case {
 // the refused value, with a link to the filled-in form; -wrong keeps the
 // record for the next batch.
 func TestReportOfAWrongRefusal(t *testing.T) {
-	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> W W"
+	const rule, shape = "sqli.union-select-query", "W 9 <W|W> W W"
 	f, a := newMissAgent(t, 2)
 	id := frontdoor.RefusedID(rule, "query", shape)
 	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
@@ -708,7 +710,7 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 	out.Reset()
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.fixture-marker","where":"query","shape":"W 9 <W|W> W W"}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"W 9 <W|W> W W"}`) {
 		t.Fatalf("printed %q, %v", out.String(), err)
 	}
 	if got := takeAll(a, t0, TakeWrong); len(got) != 1 || got[0] != recs[0] || len(takeAll(a, t0, TakeWrong)) != 0 || len(takeAll(a, t0, TakeMiss)) != 0 {
@@ -726,8 +728,8 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 // marked; a case that is not a refusal is not reported.
 func TestReportWithoutAShape(t *testing.T) {
 	f, a := newMissAgent(t, 0)
-	putHit(t, f.cfg.Sites[0].HitQueue, refusal("sqli.fixture-marker", "body"))
-	putHit(t, f.cfg.Sites[0].HitQueue, refusal("xss.fixture-marker", "a detail that is not a place"))
+	putHit(t, f.cfg.Sites[0].HitQueue, refusal("sqli.union-select-query", "body"))
+	putHit(t, f.cfg.Sites[0].HitQueue, refusal("xss.script-tag-query", "a detail that is not a place"))
 	alert := refusal("origin.foreign", "other.example")
 	alert.Action = "alert_only"
 	putHit(t, f.cfg.Sites[0].HitQueue, alert)
@@ -735,7 +737,7 @@ func TestReportWithoutAShape(t *testing.T) {
 	if err := a.Save(); err != nil {
 		t.Fatal(err)
 	}
-	c := onlyCase(t, a, "sqli.fixture-marker")
+	c := onlyCase(t, a, "sqli.union-select-query")
 	r, err := ReportCase(f.dir, c.ID)
 	if err != nil || r.Where != "body" || r.Shape != "" {
 		t.Fatalf("report = %+v, %v", r, err)
@@ -749,7 +751,7 @@ func TestReportWithoutAShape(t *testing.T) {
 		t.Fatalf("marked with no shape: %v", err)
 	}
 	// A detail that is not a place is not copied to the case.
-	if x := a.extras[onlyCase(t, a, "xss.fixture-marker").ID]; x.RefusedWhere != "" || x.Refused != "" {
+	if x := a.extras[onlyCase(t, a, "xss.script-tag-query").ID]; x.RefusedWhere != "" || x.Refused != "" {
 		t.Fatalf("case extra = %+v", x)
 	}
 	if _, err := ReportCase(f.dir, onlyCase(t, a, "origin.foreign").ID); err == nil {
@@ -832,10 +834,10 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 		t.Fatal("the fixture word is in the product vocabulary")
 	}
 	f, a := newMissAgent(t, 2)
-	id := frontdoor.RefusedID("sqli.fixture-marker", "query", private)
+	id := frontdoor.RefusedID("sqli.union-select-query", "query", private)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0),
 		Records: []frontdoor.MissRecord{nearMiss(private, 4), nearMiss(fixtureShape, 2)},
-		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.fixture-marker", Where: "query", Shape: private}}})
+		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.union-select-query", Where: "query", Shape: private}}})
 	a.pollMisses(ctxb, t0, false)
 	st := a.missStore()
 	// The record and the refused shape that fail are dropped and counted;
@@ -846,13 +848,13 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 	// The same file read again, with a count that grew, counts none twice.
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0),
 		Records: []frontdoor.MissRecord{nearMiss(private, 9), nearMiss(fixtureShape, 3)},
-		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.fixture-marker", Where: "query", Shape: private}}})
+		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.union-select-query", Where: "query", Shape: private}}})
 	a.pollMisses(ctxb, t0.Add(time.Minute), false)
 	if st.Dropped != 2 || st.Days[dayOf(t0)][0].N != 3 {
 		t.Fatalf("after a second read: %d dropped, %+v", st.Dropped, st.Days[dayOf(t0)][0])
 	}
 	// A refusal marked as wrong is checked the same way.
-	if got := st.addWrong(batch.Wrong("sqli.fixture-marker", "query", private), t0); got != wrongDropped || st.Dropped != 3 {
+	if got := st.addWrong(batch.Wrong("sqli.union-select-query", "query", private), t0); got != wrongDropped || st.Dropped != 3 {
 		t.Fatalf("a wrong record with a private word: %d", got)
 	}
 	// A record an earlier version kept is in nothing that is printed, is
@@ -881,7 +883,7 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 // wrongly, once. The tap keeps the same record "agent report -wrong" keeps,
 // changes nothing else, and is not an approval the operator is reminded of.
 func TestRefusedWronglyButton(t *testing.T) {
-	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> W W"
+	const rule, shape = "sqli.union-select-query", "W 9 <W|W> W W"
 	f, a := newMissAgent(t, 1)
 	id := frontdoor.RefusedID(rule, "query", shape)
 	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
@@ -952,5 +954,68 @@ func TestRefusedWronglyButton(t *testing.T) {
 	c = onlyCase(t, a, rule)
 	if got := a.pending(c); !slices.Equal(got, []telegram.Kind{telegram.Acknowledge}) {
 		t.Fatalf("with the setting at 0 the case offers %v", got)
+	}
+}
+
+// A refusal by a pattern of the operator's own pack is reported and
+// recorded with no word of that pack: the rule is "own" in the report, in
+// the link, in the record kept and in the batch, whichever way the refusal
+// is marked.
+func TestOwnPatternIsNotNamed(t *testing.T) {
+	const rule, shape = "acme.billing-export-query", "W 9 <W|W> W W"
+	f, a := newMissAgent(t, 2)
+	id := frontdoor.RefusedID(rule, "query", shape)
+	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
+	a.PollHits(t0)
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Refused: []frontdoor.RefusedShape{{ID: id, Rule: rule, Where: "query", Shape: shape}}})
+	a.pollMisses(ctxb, t0, false)
+	c := onlyCase(t, a, rule)
+	if err := a.Save(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReportCase(f.dir, c.ID)
+	if err != nil || r.Rule != batch.Own || r.Shape != shape {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	var out bytes.Buffer
+	r.Print(&out)
+	if text := out.String() + r.Link(); strings.Contains(text, "acme") || strings.Contains(text, "billing") || !strings.Contains(text, "rule: own\n") {
+		t.Fatalf("the report names the pattern:\n%s", text)
+	}
+	if err := r.MarkWrong(f.dir); err != nil {
+		t.Fatal(err)
+	}
+	offered, _ := os.ReadFile(filepath.Join(f.dir, FileWrongOffered))
+	if strings.Contains(string(offered), "acme") {
+		t.Fatalf("offered: %s", offered)
+	}
+	a.pollMisses(ctxb, t0.Add(time.Minute), false)
+	// The button keeps the same record, which is there already.
+	rec, ok := a.refusedRecord(c, a.extra(c.ID))
+	if !ok || rec != batch.Wrong(batch.Own, "query", shape) {
+		t.Fatalf("the record of the button: %+v, %v", rec, ok)
+	}
+	recs := a.misses.records(dayOf(t0))
+	if len(recs) != 1 || recs[0] != batch.Wrong(batch.Own, "query", shape) {
+		t.Fatalf("records = %+v", recs)
+	}
+	out.Reset()
+	if err := PrintMisses(f.dir, &out); err != nil || strings.Contains(out.String(), "acme") || !strings.Contains(out.String(), `"rule":"own"`) {
+		t.Fatalf("printed %q, %v", out.String(), err)
+	}
+	// A line offered with the id itself is kept without it.
+	os.WriteFile(filepath.Join(f.dir, FileWrongOffered), []byte(`{"rule":"acme.other-query","where":"body","shape":"W'--"}`+"\n"), 0o600)
+	a.pollMisses(ctxb, t0.Add(2*time.Minute), false)
+	for _, rec := range a.misses.records(dayOf(t0)) {
+		if rec.Rule != batch.Own {
+			t.Fatalf("kept %+v", rec)
+		}
+	}
+	if got := takeAll(a, t0, TakeWrong); len(got) != 2 {
+		t.Fatalf("taken = %+v", got)
+	}
+	// The store itself refuses an id nobody published.
+	if got := a.missStore().addWrong(batch.Wrong(rule, "query", shape), t0); got != wrongDropped {
+		t.Fatalf("a record with the id of an own pattern: %d", got)
 	}
 }

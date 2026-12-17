@@ -290,7 +290,7 @@ func TestMissPathRequest(t *testing.T) {
 	}
 	// The longest request fits.
 	long := "/" + strings.Repeat("a", frontdoor.MaxFixTemplate-1)
-	if req, err := EncodeMissPath(strings.Repeat("f", 32), long); err != nil || len(req) > MaxFixRequest {
+	if req, err := EncodeMissPath("secretfile", long); err != nil || len(req) > MaxFixRequest {
 		t.Fatalf("the longest request does not fit: %d bytes, %v", len(req), err)
 	}
 	for _, bad := range []string{

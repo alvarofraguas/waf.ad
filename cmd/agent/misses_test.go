@@ -27,7 +27,7 @@ func TestMissesAndReportCommands(t *testing.T) {
 	if out, err := do("misses", "-dir", dir); err != nil || out != "no records are kept\n" {
 		t.Fatalf("an empty directory: %v\n%s", err, out)
 	}
-	const rule, shape = "sqli.fixture-marker", "W' OR TRUE OR W='W"
+	const rule, shape = "sqli.union-select-query", "W' OR TRUE OR W='W"
 	id := frontdoor.RefusedID(rule, "query", shape)
 	write := func(name, text string) {
 		t.Helper()
@@ -40,7 +40,7 @@ func TestMissesAndReportCommands(t *testing.T) {
 	write(agent.FileCases, `{"version":1,"next":2,"cases":[
 		{"id":1,"rule":"`+rule+`","unit":"fixture-site","action":"reject","state":"contained","opened_at":"2026-12-06T10:00:00Z","updated_at":"2026-12-06T10:00:00Z",
 		 "extra":{"site":"fixture-site","source":"203.0.113.9","refused":"`+id+`","refused_where":"query"}},
-		{"id":2,"rule":"xss.fixture-marker","unit":"fixture-site","action":"reject","state":"contained","opened_at":"2026-12-06T10:00:00Z","updated_at":"2026-12-06T10:00:00Z",
+		{"id":2,"rule":"xss.script-tag-query","unit":"fixture-site","action":"reject","state":"contained","opened_at":"2026-12-06T10:00:00Z","updated_at":"2026-12-06T10:00:00Z",
 		 "extra":{"site":"fixture-site","source":"203.0.113.9","refused_where":"body"}}]}`)
 
 	out, err := do("misses", "-dir", dir)
@@ -64,7 +64,7 @@ func TestMissesAndReportCommands(t *testing.T) {
 		t.Fatalf("report -wrong: %v\n%s", err, out)
 	}
 	offered, err := os.ReadFile(filepath.Join(dir, agent.FileWrongOffered))
-	if err != nil || string(offered) != `{"rule":"sqli.fixture-marker","where":"query","shape":"W' OR TRUE OR W='W"}`+"\n" {
+	if err != nil || string(offered) != `{"rule":"sqli.union-select-query","where":"query","shape":"W' OR TRUE OR W='W"}`+"\n" {
 		t.Fatalf("offered record = %q, %v", offered, err)
 	}
 	// A refusal with no shape is printed and cannot be marked.

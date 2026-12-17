@@ -28,6 +28,7 @@ import (
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 	"web-edge-agent/internal/telegram"
+	"web-edge-agent/telemetry/batch"
 )
 
 // Env is the host as the agent sees it. Tests replace every part of it.
@@ -370,6 +371,8 @@ type Agent struct {
 	// told, and when the front doors of a unit were last asked for the
 	// shapes of what passed.
 	misses          *missStore
+	pubNames        *batch.Published
+	pubKey          string
 	missSeen        map[string]string
 	wrongWaits      bool
 	telemetryTold   map[string]int

@@ -68,7 +68,7 @@ func TestMissNearRefusedThenForwarded(t *testing.T) {
 	want(t, s.do(srcA, get(refusedQuery)), 403)
 	want(t, s.do(srcA, search(passedValue)), 200)
 	recs := s.records()
-	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "fixture", "query", valueShape, 1}) {
+	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "other", "query", valueShape, 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 	// The same shape again is the same record, counted.
@@ -78,7 +78,7 @@ func TestMissNearRefusedThenForwarded(t *testing.T) {
 	}
 	// In a body it is its own record, with its place.
 	want(t, s.do(srcA, post("/search", "application/x-www-form-urlencoded", []byte("q="+url.QueryEscape(passedValue)))), 200)
-	if recs = s.records(); len(recs) != 2 || recs[1] != (MissRecord{TierNear, "fixture", "body", valueShape, 1}) {
+	if recs = s.records(); len(recs) != 2 || recs[1] != (MissRecord{TierNear, "other", "body", valueShape, 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 	// A value that is not dense gives nothing.
@@ -136,7 +136,7 @@ func TestMissLevelZeroComputesNothing(t *testing.T) {
 	want(t, s.do(srcA, get("/search?q=fixture%20marker=query")), 403)
 	want(t, s.do(srcA, search(passedValue)), 200)
 	want(t, s.do(srcA, post("/search", "application/json", []byte(`{"q":"`+denseValue(3)+`"}`))), 200)
-	if _, err := s.srv.MissPath("fixture", pathFix(t, "/search")); err != nil {
+	if _, err := s.srv.MissPath("other", pathFix(t, "/search")); err != nil {
 		t.Fatal(err)
 	}
 	s.srv.Tick()
@@ -185,7 +185,7 @@ func TestMissNeverOnASignInPath(t *testing.T) {
 	want(t, s.do(srcA, get("/login?fixture%20marker=query")), 403)
 	want(t, s.do(srcA, get("/login?next="+url.QueryEscape(passedValue))), 200)
 	want(t, s.do(srcA, post("/login", "application/x-www-form-urlencoded", []byte("username=u&password="+url.QueryEscape(passedValue)))), 200)
-	if n, err := s.srv.MissPath("fixture", pathFix(t, "/login")); err != nil || n != 0 {
+	if n, err := s.srv.MissPath("other", pathFix(t, "/login")); err != nil || n != 0 {
 		t.Fatalf("proven on a sign-in path: %d, %v", n, err)
 	}
 	m := s.srv.misses
@@ -218,7 +218,7 @@ func TestMissFileNamesNothing(t *testing.T) {
 	s.srv.misses.noteSent(mustAddr(srcB), "/search/orders", s.srv.opt.Now())
 	want(t, s.do(srcB, get("/search/orders?customer_note="+url.QueryEscape(denseValue(1)))), 200)
 	want(t, s.do(srcB, get("/search/orders?customer_note="+url.QueryEscape(denseValue(2)))), 200)
-	if n, err := s.srv.MissPath("fixture", pathFix(t, "/search/orders")); err != nil || n != 2 {
+	if n, err := s.srv.MissPath("other", pathFix(t, "/search/orders")); err != nil || n != 2 {
 		t.Fatalf("proven: %d, %v", n, err)
 	}
 	s.srv.Tick()
@@ -339,7 +339,7 @@ func TestMissDayTableRoom(t *testing.T) {
 	m.enable()
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	near := func(i int) missTableKey {
-		return missTableKey{TierNear, "fixture", "query", "<" + strconv.Itoa(i) + ">"}
+		return missTableKey{TierNear, "other", "query", "<" + strconv.Itoa(i) + ">"}
 	}
 	proven := func(i int) missTableKey {
 		return missTableKey{TierProven, "cmdi", "query", "|" + strconv.Itoa(i) + "|"}
@@ -398,7 +398,7 @@ func TestMissCapPerSourceAndDay(t *testing.T) {
 	send := func(src string, first, n int) {
 		for i := first; i < first+n; i++ {
 			path := "/p/" + strconv.Itoa(i)
-			m.noteRefusal(mustAddr(src), path, "fixture", now)
+			m.noteRefusal(mustAddr(src), path, "other", now)
 			m.forwarded(vocab, mustAddr(src), path, q(i), nil, nil, now)
 		}
 	}
@@ -407,7 +407,7 @@ func TestMissCapPerSourceAndDay(t *testing.T) {
 		t.Fatalf("%d records from one source in a day, want %d", n, MissPerSourceDay)
 	}
 	// Another address of the same /64 is the same source.
-	m.noteRefusal(mustAddr("2001:db8:1::2"), "/q", "fixture", now)
+	m.noteRefusal(mustAddr("2001:db8:1::2"), "/q", "other", now)
 	m.forwarded(vocab, mustAddr("2001:db8:1::2"), "/q", q(900), nil, nil, now)
 	if n := len(m.today.order); n != MissPerSourceDay {
 		t.Fatalf("%d records, want %d", n, MissPerSourceDay)
@@ -423,7 +423,7 @@ func TestMissCapPerSourceAndDay(t *testing.T) {
 		t.Fatalf("%d records, want %d", n, MissPerSourceDay+3)
 	}
 	now = now.Add(24 * time.Hour)
-	m.noteRefusal(mustAddr("2001:db8:1::1"), "/q", "fixture", now)
+	m.noteRefusal(mustAddr("2001:db8:1::1"), "/q", "other", now)
 	m.forwarded(vocab, mustAddr("2001:db8:1::1"), "/q", q(901), nil, nil, now)
 	if n := len(m.today.order); n != 1 {
 		t.Fatalf("%d records on the next day, want 1", n)
@@ -436,7 +436,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	src := func(i int) netip.Addr { return mustAddr(fmt.Sprintf("2001:db8:%x::1", i+1)) }
 	for i := 0; i < maxMissSources+500; i++ {
-		m.noteRefusal(src(i), "/p", "fixture", now.Add(time.Duration(i)*time.Millisecond))
+		m.noteRefusal(src(i), "/p", "other", now.Add(time.Duration(i)*time.Millisecond))
 	}
 	if m.refusals.len() != maxMissSources {
 		t.Fatalf("%d refusals kept, want %d", m.refusals.len(), maxMissSources)
@@ -449,8 +449,8 @@ func TestMissTablesAreBounded(t *testing.T) {
 		t.Fatal("the oldest refusal is still kept")
 	}
 	// A refusal that happens again is the newest again.
-	m.noteRefusal(src(500), "/p", "fixture", now.Add(time.Minute))
-	m.noteRefusal(src(9000), "/p", "fixture", now.Add(time.Minute))
+	m.noteRefusal(src(500), "/p", "other", now.Add(time.Minute))
+	m.noteRefusal(src(9000), "/p", "other", now.Add(time.Minute))
 	if _, ok := m.refusals.get(missKey{src(500), "/p"}); !ok {
 		t.Fatal("a refusal that happened again made room for a new one")
 	}
@@ -503,7 +503,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 		many = append(many, Field{Name: "k"}, Field{Name: "f", Value: []byte("a <b> c")})
 	}
 	now = now.Add(3 * time.Hour)
-	m.noteRefusal(mustAddr(srcA), "/q", "fixture", now)
+	m.noteRefusal(mustAddr(srcA), "/q", "other", now)
 	before := m.computed.Load()
 	m.forwarded(vocab, mustAddr(srcA), "/q", many, many, nil, now)
 	if n := m.computed.Load() - before; n != 2*maxMissFields {

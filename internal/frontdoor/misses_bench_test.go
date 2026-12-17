@@ -58,9 +58,9 @@ func BenchmarkForwarded(b *testing.B) {
 				m := newMisses()
 				m.enable()
 				// Some other source was refused, so the tables are not empty.
-				m.noteRefusal(mustAddr(srcB), "/other", "fixture", now)
+				m.noteRefusal(mustAddr(srcB), "/other", "other", now)
 				if wanted {
-					m.noteRefusal(src, "/p", "fixture", now)
+					m.noteRefusal(src, "/p", "other", now)
 				}
 				b.ReportAllocs()
 				b.ResetTimer()

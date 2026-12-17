@@ -537,7 +537,7 @@ func TestWrongRecordsLeaveByThemselves(t *testing.T) {
 	day := midnight(t0).Add(72 * time.Hour)
 	s.door(day, nearRecord(1, 40, 3), nearRecord(2, 40, 1))
 	st := s.a.missStore()
-	for i, rule := range []string{"sqli.fixture-marker", "xss.fixture-marker"} {
+	for i, rule := range []string{"sqli.union-select-query", "xss.script-tag-query"} {
 		if got := st.addWrong(batch.Wrong(rule, "query", markShape(40+i, 30)), day); got != wrongAdded {
 			t.Fatal("the wrong record was not kept")
 		}
@@ -585,7 +585,7 @@ func TestKindsAreNotHandedTogether(t *testing.T) {
 	s.pass(t0)
 	day := midnight(t0).Add(72 * time.Hour)
 	s.door(day, nearRecord(1, 40, 3))
-	if got := s.a.missStore().addWrong(batch.Wrong("sqli.fixture-marker", "query", markShape(9, 30)), day); got != wrongAdded {
+	if got := s.a.missStore().addWrong(batch.Wrong("sqli.union-select-query", "query", markShape(9, 30)), day); got != wrongAdded {
 		t.Fatal("the wrong record was not kept")
 	}
 	s.a.saveMisses()

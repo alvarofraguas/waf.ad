@@ -145,12 +145,20 @@ func readRecord(dec *json.Decoder) (Record, error) {
 //   - a field the format does not name, a field missing, a field twice, a
 //     field name in another case, a value of another JSON type;
 //   - a value outside the set or the size its field has (see Record.Check
-//     and Usage.Check);
+//     and Usage.Check): so also a family that is not one of the published
+//     rule part or "other", and a rule that is not a published id or "own";
 //   - a shape that is not valid with vocab, or with a nil vocab one that is
 //     not in the alphabet of a shape.
 //
 // It never panics, whatever the bytes.
 func Parse(plain []byte, vocab *shape.Vocabulary) (*Batch, *Usage, error) {
+	return ParseNames(plain, vocab, nil)
+}
+
+// ParseNames is Parse with the set of published ids a batch is checked
+// with: the one of the release with the ids of the rules update the reader
+// knows the message to name. The batch returned holds it.
+func ParseNames(plain []byte, vocab *shape.Vocabulary, names *Published) (*Batch, *Usage, error) {
 	if len(plain) > Large {
 		return nil, nil, ErrTooLarge
 	}
@@ -186,7 +194,7 @@ func Parse(plain []byte, vocab *shape.Vocabulary) (*Batch, *Usage, error) {
 		}
 		return nil, u, nil
 	}
-	b := &Batch{}
+	b := &Batch{Names: names}
 	if err := obj.only("batch", "v", "product", "pack", "records"); err != nil {
 		return nil, nil, err
 	}

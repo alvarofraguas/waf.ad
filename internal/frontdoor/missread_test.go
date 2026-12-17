@@ -230,14 +230,14 @@ func TestMissNestedSecretAndFileAreNotRead(t *testing.T) {
 		return string(sh)
 	}
 	recs := s.records()
-	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "fixture", "body", shapeOfValue(denseValue(4)), 1}) {
+	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "other", "body", shapeOfValue(denseValue(4)), 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 	multipart := "--b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n" + denseValue(5) + "\r\n" +
 		"--b\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"report.txt\"\r\n\r\n" + denseValue(6) + "\r\n--b--\r\n"
 	want(t, s.do(srcA, post("/search", "multipart/form-data; boundary=b", []byte(multipart))), 200)
 	recs = s.records()
-	if len(recs) != 2 || recs[1] != (MissRecord{TierNear, "fixture", "body", shapeOfValue(denseValue(5)), 1}) {
+	if len(recs) != 2 || recs[1] != (MissRecord{TierNear, "other", "body", shapeOfValue(denseValue(5)), 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 }

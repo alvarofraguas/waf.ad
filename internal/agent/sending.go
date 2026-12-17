@@ -461,7 +461,7 @@ func (a *Agent) sealTakes(st *sendingState, key tseal.Key, class string, most in
 		if t == nil {
 			return n
 		}
-		b := &batch.Batch{Product: product, Pack: rules, Records: t.Records}
+		b := &batch.Batch{Product: product, Pack: rules, Records: t.Records, Names: a.published()}
 		plain, err := b.Encode(shape.Product())
 		var sealed []byte
 		if err == nil {

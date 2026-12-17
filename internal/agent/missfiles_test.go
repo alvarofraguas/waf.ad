@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,11 +33,11 @@ func (f *fixture) leftBySection() (left []string) {
 // and finds what an earlier run left.
 func TestLevelZeroLeavesNothing(t *testing.T) {
 	f, a := newMissAgent(t, 2, eventLogOn)
-	id := frontdoor.RefusedID("sqli.fixture-marker", "query", fixtureShape)
+	id := frontdoor.RefusedID("sqli.union-select-query", "query", fixtureShape)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 3)},
-		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.fixture-marker", Where: "query", Shape: fixtureShape}}})
+		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.union-select-query", Where: "query", Shape: fixtureShape}}})
 	a.pollMisses(ctxb, t0, false)
-	r := &Report{Rule: "sqli.fixture-marker", Where: "query", Shape: fixtureShape}
+	r := &Report{Rule: "sqli.union-select-query", Where: "query", Shape: fixtureShape}
 	if err := r.MarkWrong(f.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -88,12 +87,12 @@ func TestLevelZeroLeavesNothing(t *testing.T) {
 func TestWrongOfferedIsNotLost(t *testing.T) {
 	f, a := newMissAgent(t, 2)
 	offer := func(i int) *Report {
-		return &Report{Rule: "sqli.fixture-" + strconv.Itoa(i), Where: "query", Shape: fixtureShape}
+		return &Report{Rule: "sqli.union-select-query", Where: "query", Shape: "W'" + strings.Repeat("=", i+1)}
 	}
 	// The day is full of records nothing makes room among.
 	st := a.missStore()
 	for i := 0; i < MissPerDay; i++ {
-		if got := st.addWrong(batch.Wrong("xss.fixture-"+strconv.Itoa(i), "query", fixtureShape), t0); got != wrongAdded {
+		if got := st.addWrong(batch.Wrong("xss.script-tag-query", "query", "W\""+strings.Repeat("=", i%60)+strings.Repeat("~", i/60)), t0); got != wrongAdded {
 			t.Fatalf("record %d: %d", i, got)
 		}
 	}
@@ -117,7 +116,7 @@ func TestWrongOfferedIsNotLost(t *testing.T) {
 	a.pollMisses(ctxb, next.Add(time.Minute), false)
 	kept := 0
 	for _, e := range a.misses.Days[dayOf(next)] {
-		if e.Kind == batch.KindWrong && strings.HasPrefix(e.Rule, "sqli.fixture-") {
+		if e.Kind == batch.KindWrong && e.Rule == "sqli.union-select-query" {
 			kept++
 		}
 	}

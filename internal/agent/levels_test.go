@@ -60,7 +60,7 @@ func TestTwoToZeroLeavesOnlyWhatStays(t *testing.T) {
 	if len(s.state().Spool) == 0 {
 		t.Fatal("no message waits in the spool: the test tests nothing")
 	}
-	if err := (&Report{Rule: "sqli.fixture-marker", Where: "query", Shape: fixtureShape}).MarkWrong(s.f.dir); err != nil {
+	if err := (&Report{Rule: "sqli.union-select-query", Where: "query", Shape: fixtureShape}).MarkWrong(s.f.dir); err != nil {
 		t.Fatal(err)
 	}
 	s.f.doorWrites(&frontdoor.MissFile{Day: dayOf(now), Records: []frontdoor.MissRecord{nearRecord(1, 40, 3)}})

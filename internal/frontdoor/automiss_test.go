@@ -123,14 +123,16 @@ func TestAutomatedPatternAndTheShapesOfWhatPassed(t *testing.T) {
 	}
 }
 
-// The family of a refusal is read as every reader of an id reads it, and a
-// command pattern is one of the pack or of a release.
+// The family of a refusal is read as every reader of an id reads it, and it
+// is named only when it is one of the published rule part: any other is
+// "other". A command pattern is one of the pack or of a release.
 func TestMissFamilyOfAnAutomatedPattern(t *testing.T) {
 	for rule, want := range map[string]string{
-		"sqli.union-select-query": "sqli", "cmdi.fixture-q": "cmdi", "fixture": "fixture",
-		"auto.sqli-fixture-q": "sqli", "auto.cmdi.fixture-q": "cmdi", "auto.cmdi": "cmdi", "auto": "auto",
-		"auto.": "", "auto.-fixture": "", "auto..fixture": "", "": "", ".fixture": "", "Sqli.fixture": "", "auto.Sqli-fixture": "",
-		"auto." + strings.Repeat("a", 33) + "-fixture": "",
+		"sqli.union-select-query": "sqli", "cmdi.fixture-q": "cmdi", "fixture": "other",
+		"auto.sqli-fixture-q": "sqli", "auto.cmdi.fixture-q": "cmdi", "auto.cmdi": "cmdi", "auto": "other",
+		"auto.": "other", "auto.-fixture": "other", "auto..fixture": "other", "": "", ".fixture": "other", "Sqli.fixture": "other", "auto.Sqli-fixture": "other",
+		"auto." + strings.Repeat("a", 33) + "-fixture": "other",
+		"acme.billing-export": "other", "auto.acme-billing": "other", "billing_2026.x": "other",
 	} {
 		got, ok := MissFamily(rule)
 		if ok != (want != "") || ok && got != want {
