@@ -238,7 +238,7 @@ If the command prints records at `telemetry 0`, they are from before the setting
 ### A request was refused that should not have been (`agent report`)
 
 1. Find the case of the refusal (the Telegram message or `wafad.case` line names its number).
-2. `agent report -dir DIR CASE` prints the rule, the place (`query`, `body`, `path`, `header`), the product and pack versions, and the shape of the refused value, then a link. The shape is not the value: every word that is not in the public rules is `W` and every number `9`. Read it before you send it.
+2. `agent report -dir DIR CASE` prints the rule, the place (`query`, `body`, `path`, `header`), the product version, the rules update in force (`u` and its number, `u0` with none; nothing of your own pack), and the shape of the refused value, then a link. The shape is not the value: every word that is not in the public rules is `W` and every number `9`. Read it before you send it.
 3. Open the link in a browser. It is a new issue in the public repository with the form filled in; nothing is sent until you submit it. The agent itself opens no connection.
 4. `agent report -dir DIR -wrong CASE` does the same and also keeps the refusal as a `wrong` record with the day's shapes, for hosts that run at `telemetry 2`.
 5. Until a rules update answers the report, except the rule on that path or set it to `alert_only` in the next pack, by its id.

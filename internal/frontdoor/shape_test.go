@@ -9,10 +9,13 @@ import (
 	"testing"
 
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/telemetry/shape"
 )
 
+// fixtureVocabulary is a small vocabulary for the reducer's own cases; the
+// front door itself reduces with productVocabulary.
 func fixtureVocabulary() vocabulary {
-	return newVocabulary([]pack.Pattern{{ID: "fixture.one-query", Where: "query", Match: []byte("union select")}, {ID: "fixture.two-query", Where: "query", Match: []byte("/etc/passwd")}})
+	return shape.NewVocabulary([][]byte{[]byte("union select"), []byte("/etc/passwd")})
 }
 
 func TestShapeOf(t *testing.T) {
@@ -69,7 +72,7 @@ func TestShapeOnThePackCorpus(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Skip(err)
 	}
-	v := newVocabulary(p.Patterns)
+	v := productVocabulary()
 	count := func(name string) (dense, total int, shapes []string) {
 		f, err := os.Open("../../packs/testdata/" + name)
 		if err != nil {

@@ -294,7 +294,7 @@ func (s *Server) SetConfig(cfg *Config) {
 		rt.disclosure = newAutomaton(cfg.ResponsePatterns)
 	}
 	if cfg.Telemetry != TelemetryOff {
-		rt.vocab = newVocabulary(cfg.Patterns)
+		rt.vocab = productVocabulary()
 	} else if old := s.rt.Load(); old != nil && old.cfg.Telemetry != TelemetryOff {
 		// Turned off: what was kept is dropped, also from the file.
 		s.misses.clear()

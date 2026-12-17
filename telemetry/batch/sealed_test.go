@@ -17,8 +17,8 @@ func TestABatchSealedAndOpened(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := shape.NewVocabulary([][]byte{[]byte("union select")})
-	b := &batch.Batch{Product: "1.0.0", Pack: "12", Records: []batch.Record{batch.Miss("near", "sqli", "query", "W' UNION SELECT W", 2)}}
-	u := &batch.Usage{OS: "linux", Product: "1.0.0", Pack: "12", Server: "caddy", Age: "7"}
+	b := &batch.Batch{Product: "1.0.0", Pack: "u12", Records: []batch.Record{batch.Miss("near", "sqli", "query", "W' UNION SELECT W", 2)}}
+	u := &batch.Usage{OS: "linux", Product: "1.0.0", Pack: "u12", Server: "caddy", Age: "7"}
 	for name, encode := range map[string]func() ([]byte, error){
 		"batch": func() ([]byte, error) { return b.Encode(v) },
 		"usage": u.Encode,

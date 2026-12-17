@@ -15,7 +15,7 @@ func fixtureVocabulary() *shape.Vocabulary {
 }
 
 func fixtureBatch() *Batch {
-	return &Batch{Product: "1.0.0-beta.12", Pack: "12", Records: []Record{
+	return &Batch{Product: "1.0.0-beta.12", Pack: "u12", Records: []Record{
 		Miss("near", "sqli", "query", "W' OR TRUE OR W='W", 3),
 		Miss("proven", "xss", "body", "<script>W(9)</script>&amp;", 1),
 		Wrong("sqli.union-select-query", "header", "W UNION SELECT W\r\nW\tW"),
@@ -34,7 +34,7 @@ func TestBatchRoundTrip(t *testing.T) {
 	if len(plain) != Small || plain[len(plain)-1] != ' ' {
 		t.Fatalf("%d bytes, last %q; want %d padded with spaces", len(plain), plain[len(plain)-1], Small)
 	}
-	want := `{"v":1,"product":"1.0.0-beta.12","pack":"12","records":[` +
+	want := `{"v":1,"product":"1.0.0-beta.12","pack":"u12","records":[` +
 		`{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR TRUE OR W='W","n":3},` +
 		`{"k":"miss","tier":"proven","family":"xss","where":"body","shape":"<script>W(9)</script>&amp;","n":1},` +
 		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"W UNION SELECT W\r\nW\tW"},` +
@@ -57,23 +57,23 @@ func TestBatchRoundTrip(t *testing.T) {
 		t.Fatal("a batch was read as a usage record")
 	}
 	// A batch with no record is a batch.
-	empty := &Batch{Product: "dev", Pack: "core:3"}
+	empty := &Batch{Product: "dev", Pack: "u0"}
 	plain, err = empty.Encode(v)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Decode(plain, v); err != nil || got.Product != "dev" || got.Pack != "core:3" || len(got.Records) != 0 {
+	if got, err := Decode(plain, v); err != nil || got.Product != "dev" || got.Pack != "u0" || len(got.Records) != 0 {
 		t.Fatalf("no records: %v", err)
 	}
 }
 
 func TestUsageRoundTrip(t *testing.T) {
-	u := &Usage{OS: "linux", Product: "1.0.0-beta.12", Pack: "12", Server: "nginx", Age: "30"}
+	u := &Usage{OS: "linux", Product: "1.0.0-beta.12", Pack: "u12", Server: "nginx", Age: "30"}
 	plain, err := u.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"v":1,"k":"usage","os":"linux","product":"1.0.0-beta.12","pack":"12","server":"nginx","age":"30"}`
+	want := `{"v":1,"k":"usage","os":"linux","product":"1.0.0-beta.12","pack":"u12","server":"nginx","age":"30"}`
 	if len(plain) != Small || strings.TrimRight(string(plain), " ") != want {
 		t.Fatalf("%d bytes: %s", len(plain), strings.TrimRight(string(plain), " "))
 	}
@@ -90,17 +90,17 @@ func TestUsageRoundTrip(t *testing.T) {
 	for _, os := range []string{"linux", "windows"} {
 		for _, server := range []string{"nginx", "apache", "caddy", "iis", "tomcat", "other"} {
 			for _, age := range []string{"7", "30", "90", "more"} {
-				if _, err := (&Usage{OS: os, Product: "1.0.0", Pack: "1", Server: server, Age: age}).Encode(); err != nil {
+				if _, err := (&Usage{OS: os, Product: "1.0.0", Pack: "u1", Server: server, Age: age}).Encode(); err != nil {
 					t.Error(err)
 				}
 			}
 		}
 	}
 	for name, bad := range map[string]Usage{
-		"os":      {OS: "darwin", Product: "1.0.0", Pack: "1", Server: "nginx", Age: "7"},
-		"server":  {OS: "linux", Product: "1.0.0", Pack: "1", Server: "nginx/1.24", Age: "7"},
-		"age":     {OS: "linux", Product: "1.0.0", Pack: "1", Server: "nginx", Age: "12"},
-		"product": {OS: "linux", Product: "1.0.0 (www.fixture.example)", Pack: "1", Server: "nginx", Age: "7"},
+		"os":      {OS: "darwin", Product: "1.0.0", Pack: "u1", Server: "nginx", Age: "7"},
+		"server":  {OS: "linux", Product: "1.0.0", Pack: "u1", Server: "nginx/1.24", Age: "7"},
+		"age":     {OS: "linux", Product: "1.0.0", Pack: "u1", Server: "nginx", Age: "12"},
+		"product": {OS: "linux", Product: "1.0.0 (www.fixture.example)", Pack: "u1", Server: "nginx", Age: "7"},
 		"pack":    {OS: "linux", Product: "1.0.0", Pack: "", Server: "nginx", Age: "7"},
 	} {
 		if _, err := bad.Encode(); err == nil {
@@ -128,7 +128,7 @@ func TestPadding(t *testing.T) {
 
 	// A batch grows through the three sizes and then is refused.
 	v := fixtureVocabulary()
-	b := &Batch{Product: "1.0.0", Pack: "12"}
+	b := &Batch{Product: "1.0.0", Pack: "u12"}
 	sizes := map[int]bool{}
 	for i := 0; ; i++ {
 		b.Records = append(b.Records, Miss("near", "sqli", "query", "W' OR W='W"+strings.Repeat("(", i%200), i+1))
@@ -157,7 +157,11 @@ func TestEncodeRefuses(t *testing.T) {
 	for name, change := range map[string]func(b *Batch){
 		"product":                     func(b *Batch) { b.Product = "" },
 		"product with a space":        func(b *Batch) { b.Product = "1.0 beta" },
-		"pack":                        func(b *Batch) { b.Pack = strings.Repeat("9", 65) },
+		"pack too long":               func(b *Batch) { b.Pack = "u" + strings.Repeat("9", 21) },
+		"pack that is not an update":  func(b *Batch) { b.Pack = "12" },
+		"pack with a pack sequence":   func(b *Batch) { b.Pack = "12+3" },
+		"pack with a zero in front":   func(b *Batch) { b.Pack = "u03" },
+		"pack with no number":         func(b *Batch) { b.Pack = "u" },
 		"kind":                        func(b *Batch) { b.Records[0].Kind = "request" },
 		"tier":                        func(b *Batch) { b.Records[0].Tier = "sure" },
 		"family":                      func(b *Batch) { b.Records[0].Family = "SQL injection" },
@@ -202,12 +206,12 @@ func TestEncodeRefuses(t *testing.T) {
 func TestDecodeRefuses(t *testing.T) {
 	v := fixtureVocabulary()
 	miss := `{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3}`
-	head := `{"v":1,"product":"1.0.0","pack":"12","records":[`
+	head := `{"v":1,"product":"1.0.0","pack":"u12","records":[`
 	good := head + miss + `]}`
 	if _, err := Decode([]byte(good), v); err != nil {
 		t.Fatal(err)
 	}
-	usage := `{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"12","server":"nginx","age":"30"}`
+	usage := `{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"u12","server":"nginx","age":"30"}`
 	if _, err := DecodeUsage([]byte(usage)); err != nil {
 		t.Fatal(err)
 	}
@@ -222,18 +226,18 @@ func TestDecodeRefuses(t *testing.T) {
 		"a line feed after":            good + "\n",
 		"a tab in the padding":         good + " \t ",
 		"text after the padding":       good + "   x",
-		"no version":                   `{"product":"1.0.0","pack":"12","records":[]}`,
+		"no version":                   `{"product":"1.0.0","pack":"u12","records":[]}`,
 		"version 2":                    strings.Replace(good, `"v":1`, `"v":2`, 1),
 		"version as text":              strings.Replace(good, `"v":1`, `"v":"1"`, 1),
 		"version as a fraction":        strings.Replace(good, `"v":1`, `"v":1.0`, 1),
 		"version with an exponent":     strings.Replace(good, `"v":1`, `"v":1e0`, 1),
 		"an unknown field":             strings.Replace(good, `"pack"`, `"host":"www.fixture.example","pack"`, 1),
-		"a field twice":                strings.Replace(good, `"pack":"12"`, `"pack":"12","pack":"12"`, 1),
+		"a field twice":                strings.Replace(good, `"pack":"u12"`, `"pack":"u12","pack":"u12"`, 1),
 		"a field in another case":      strings.Replace(good, `"pack"`, `"Pack"`, 1),
-		"no product":                   `{"v":1,"pack":"12","records":[]}`,
-		"no records":                   `{"v":1,"product":"1.0.0","pack":"12"}`,
-		"records null":                 `{"v":1,"product":"1.0.0","pack":"12","records":null}`,
-		"records an object":            `{"v":1,"product":"1.0.0","pack":"12","records":{}}`,
+		"no product":                   `{"v":1,"pack":"u12","records":[]}`,
+		"no records":                   `{"v":1,"product":"1.0.0","pack":"u12"}`,
+		"records null":                 `{"v":1,"product":"1.0.0","pack":"u12","records":null}`,
+		"records an object":            `{"v":1,"product":"1.0.0","pack":"u12","records":{}}`,
 		"product a number":             strings.Replace(good, `"product":"1.0.0"`, `"product":1`, 1),
 		"product null":                 strings.Replace(good, `"product":"1.0.0"`, `"product":null`, 1),
 		"a record that is a string":    head + `"miss"]}`,
@@ -303,14 +307,14 @@ func FuzzDecode(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	usage, err := (&Usage{OS: "windows", Product: "1.0.0", Pack: "12", Server: "iis", Age: "more"}).Encode()
+	usage, err := (&Usage{OS: "windows", Product: "1.0.0", Pack: "u12", Server: "iis", Age: "more"}).Encode()
 	if err != nil {
 		f.Fatal(err)
 	}
 	for _, seed := range [][]byte{
 		nil, plain, usage, bytes.TrimRight(plain, " "), []byte("{"), []byte(`{"v":1`), []byte(`{"v":1,"records":[{`), []byte(`{"v":1,"k":"usage"}`),
-		[]byte(`{"v":1,"product":"1","pack":"1","records":[[[[[[[[`), []byte(`{"v":1,"product":"\ud800","pack":"1","records":[]}`),
-		[]byte(`{"v":1,"product":"1","pack":"1","records":[{"k":"hits","rule":"a","state":"held","n":1e9}]}`),
+		[]byte(`{"v":1,"product":"1","pack":"u1","records":[[[[[[[[`), []byte(`{"v":1,"product":"\ud800","pack":"u1","records":[]}`),
+		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"a","state":"held","n":1e9}]}`),
 		[]byte("{\"v\":1,\"product\":\"1\",\"pack\":\"1\",\"records\":[{\"k\":\"wrong\",\"rule\":\"a\",\"where\":\"path\",\"shape\":\"\xff\"}]}"),
 		bytes.Repeat([]byte("["), 4096), bytes.Repeat([]byte(`{"v":`), 2000), make([]byte, Large+1),
 	} {
@@ -343,4 +347,13 @@ func FuzzDecode(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The "pack" of a message is the published rules update and nothing else.
+func TestPackName(t *testing.T) {
+	for n, want := range map[uint64]string{0: "u0", 7: "u7", 1<<64 - 1: "u18446744073709551615"} {
+		if got := PackName(n); got != want || !packOK(got) {
+			t.Fatalf("PackName(%d) = %q", n, got)
+		}
+	}
 }

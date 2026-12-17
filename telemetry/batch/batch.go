@@ -6,14 +6,20 @@
 //
 // A batch is one JSON object:
 //
-//	{"v":1,"product":"1.0.0","pack":"12","records":[
+//	{"v":1,"product":"1.0.0","pack":"u12","records":[
 //	 {"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3},
 //	 {"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"W UNION SELECT W"},
 //	 {"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12}]}
 //
 // and a usage record is another:
 //
-//	{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"12","server":"nginx","age":"30"}
+//	{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"u12","server":"nginx","age":"30"}
+//
+// "product" is the version of the program, and so names the vocabulary the
+// shapes were made with (shape.Product). "pack" is the letter "u" and the
+// sequence number of the project's published rules update in force on the
+// host, "u0" with none. Nothing in a message comes from the operator's own
+// pack.
 //
 // Either is padded with spaces to 1, 4 or 16 KiB before it is sealed, so the
 // size of a sealed message says almost nothing about what is in it. Nothing
@@ -27,6 +33,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"web-edge-agent/telemetry/shape"
@@ -100,7 +107,8 @@ func Hits(rule, state string, n int) Record {
 }
 
 // Batch is one message of records. Product is the version of the product
-// and Pack the pack id or sequence in force; neither names the host.
+// and Pack the published rules update in force (see PackName); neither names
+// the host or says anything of the operator's own pack.
 type Batch struct {
 	Product string
 	Pack    string
@@ -151,10 +159,28 @@ func text(v string, limit int, upper bool, extra string) bool {
 	return true
 }
 
-// product is a version stamp, pack a pack id or a sequence number, rule a
-// pattern id and family the part of one before its first dot.
+// PackName is the "pack" of a message: the letter "u" and the sequence
+// number of the published rules update in force, "u0" when none is.
+func PackName(rulesUpdate uint64) string {
+	return "u" + strconv.FormatUint(rulesUpdate, 10)
+}
+
+// packOK reports "u" and a decimal number with no zero in front.
+func packOK(v string) bool {
+	if len(v) < 2 || len(v) > 21 || v[0] != 'u' || len(v) > 2 && v[1] == '0' {
+		return false
+	}
+	for i := 1; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// product is a version stamp, rule a pattern id and family the part of one
+// before its first dot.
 func productOK(v string) bool { return text(v, 64, true, "._+-") }
-func packOK(v string) bool    { return text(v, 64, true, "._+:-") }
 func ruleOK(v string) bool    { return text(v, 64, false, "._-") }
 func familyOK(v string) bool  { return text(v, 32, false, "_-") }
 

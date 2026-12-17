@@ -21,6 +21,7 @@ import (
 	"web-edge-agent/internal/eventlog"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/telemetry/batch"
+	"web-edge-agent/telemetry/shape"
 )
 
 // The agent's part of SPEC.md section 6.11. The front doors keep the shape
@@ -33,6 +34,10 @@ import (
 // A record holds a tier, a rule family or a pattern id, a place, a shape
 // and a count. It holds no source, no path, no host, no field name and no
 // time finer than the day.
+//
+// A shape is made and checked with the vocabulary of this version of the
+// product (shape.Product), whatever pack is in force: a shape with a word
+// that list does not hold is not taken, not kept and not printed.
 
 const (
 	// FileMisses is the store of the last days' records, in the agent's
@@ -193,7 +198,7 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 	if f.Day >= missDate(now.AddDate(0, 0, -(MissDays-1))) && f.Day <= missDate(now.Add(24*time.Hour)) {
 		for _, r := range f.Records {
 			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
-			if rec.Check(nil) != nil {
+			if rec.Check(shape.Product()) != nil {
 				continue
 			}
 			e := st.find(f.Day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, Shape: r.Shape})
@@ -212,7 +217,7 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 		if _, ok := st.Refused[r.ID]; ok || len(st.Refused) >= maxRefusedKept {
 			continue
 		}
-		if batch.Wrong(r.Rule, r.Where, r.Shape).Check(nil) != nil {
+		if batch.Wrong(r.Rule, r.Where, r.Shape).Check(shape.Product()) != nil {
 			continue
 		}
 		st.Refused[r.ID] = refusedKept{Rule: r.Rule, Where: r.Where, Shape: r.Shape, Day: missDate(now)}
@@ -224,7 +229,7 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 // addWrong keeps the record of a refusal the operator marked as wrong, once
 // for the day.
 func (st *missStore) addWrong(rec batch.Record, now time.Time) bool {
-	if rec.Kind != batch.KindWrong || rec.Check(nil) != nil {
+	if rec.Kind != batch.KindWrong || rec.Check(shape.Product()) != nil {
 		return false
 	}
 	day := missDate(now)
@@ -238,7 +243,11 @@ func (st *missStore) addWrong(rec batch.Record, now time.Time) bool {
 func (st *missStore) records(day string) []batch.Record {
 	var out []batch.Record
 	for _, e := range st.Days[day] {
-		out = append(out, e.record(e.N))
+		// A record kept by an earlier version, whose shape this one would
+		// not make, is in no batch.
+		if rec := e.record(e.N); rec.Check(shape.Product()) == nil {
+			out = append(out, rec)
+		}
 	}
 	sortRecords(out)
 	return out
@@ -262,6 +271,8 @@ func (st *missStore) take() []batch.Record {
 	for _, entries := range st.Days {
 		for _, e := range entries {
 			switch {
+			case e.record(max(e.N, 1)).Check(shape.Product()) != nil:
+				// Kept by an earlier version; this one would not make it.
 			case e.Kind == batch.KindWrong && !e.Sent:
 				e.Sent = true
 				out = append(out, e.record(0))
@@ -295,16 +306,6 @@ func (a *Agent) telemetry() int {
 		return frontdoor.TelemetryOff
 	}
 	return min(max(a.setting(p, ThresholdTelemetry, 0), frontdoor.TelemetryOff), frontdoor.TelemetrySend)
-}
-
-// packName is how a batch names the pack in force: its sequence number, and
-// after a "+" that of the rules update laid over it.
-func packName(sequence, rules uint64) string {
-	name := strconv.FormatUint(sequence, 10)
-	if rules > 0 {
-		name += "+" + strconv.FormatUint(rules, 10)
-	}
-	return name
 }
 
 // originKey stands for one front door in the store. It is not its path.
@@ -576,21 +577,15 @@ type wrongOffer struct {
 	Shape string `json:"shape"`
 }
 
-// packInForce returns how a batch names the pack in force of dir, or "none".
-func packInForce(dir string) string {
-	var host HostRecord
-	if _, err := readJSON(filepath.Join(dir, FileHost), &host); err != nil || host.Host == "" {
-		return "none"
-	}
-	store, err := openStore(dir, host.Host, cases.NewBook())
-	if err != nil || store.Current() == nil {
-		return "none"
-	}
+// rulesInForce returns how a message names what is in force in dir: the
+// project's published rules update and nothing of the host's own pack
+// (batch.PackName). "u0" when no update is in force or none can be read.
+func rulesInForce(dir string) string {
 	var rules uint64
 	if u, err := RulesInForce(dir); err == nil && u != nil {
 		rules = u.Sequence
 	}
-	return packName(store.Current().Sequence, rules)
+	return batch.PackName(rules)
 }
 
 // PrintMisses is "agent misses": the records of each day kept, as the plain
@@ -606,7 +601,7 @@ func PrintMisses(dir string, w io.Writer) error {
 		days = append(days, day)
 	}
 	sort.Strings(days)
-	pack := packInForce(dir)
+	pack := rulesInForce(dir)
 	printed := false
 	for _, day := range days {
 		recs := st.records(day)
@@ -635,7 +630,7 @@ func PrintMisses(dir string, w io.Writer) error {
 func batchText(pack string, recs []batch.Record) (text []byte, n int, err error) {
 	for n = len(recs); n > 0; n-- {
 		b := &batch.Batch{Product: build.Stamp(), Pack: pack, Records: recs[:n]}
-		text, err = b.Encode(nil)
+		text, err = b.Encode(shape.Product())
 		if err == nil {
 			return bytes.TrimRight(text, " "), n, nil
 		}
@@ -652,7 +647,9 @@ type Report struct {
 	Rule    string
 	Where   string
 	Product string
-	Pack    string
+	// Pack is the published rules update in force, as a batch names it
+	// ("u12", "u0" with none). It says nothing of the host's own pack.
+	Pack string
 	// Shape is the shape of the refused value, or "" when none was kept:
 	// "telemetry" was 0 at the refusal, the request was a sign-in, or no
 	// one value was refused by itself.
@@ -675,7 +672,7 @@ func ReportCase(dir string, id uint64) (*Report, error) {
 		if c.Action != cases.Reject {
 			return nil, fmt.Errorf("case %d is not a refused request (its action is %s)", id, c.Action)
 		}
-		r := &Report{Case: id, Rule: c.Rule, Where: c.Extra.RefusedWhere, Product: build.Stamp(), Pack: packInForce(dir)}
+		r := &Report{Case: id, Rule: c.Rule, Where: c.Extra.RefusedWhere, Product: build.Stamp(), Pack: rulesInForce(dir)}
 		if c.Extra.Refused != "" {
 			if misses, err := loadMisses(dir); err == nil {
 				if kept, ok := misses.Refused[c.Extra.Refused]; ok && kept.Rule == c.Rule {
@@ -708,7 +705,7 @@ func (r *Report) Print(w io.Writer) {
 	fmt.Fprintf(w, "rule: %s\n", r.Rule)
 	fmt.Fprintf(w, "place: %s\n", orDash(r.Where))
 	fmt.Fprintf(w, "product: %s\n", r.Product)
-	fmt.Fprintf(w, "pack: %s\n", r.Pack)
+	fmt.Fprintf(w, "rules update: %s\n", r.Pack)
 	if r.Shape != "" {
 		fmt.Fprintf(w, "shape: %s\n", strconv.Quote(r.Shape))
 	} else {
@@ -724,7 +721,7 @@ func (r *Report) MarkWrong(dir string) error {
 		return ErrNoShape
 	}
 	rec := batch.Wrong(r.Rule, r.Where, r.Shape)
-	if err := rec.Check(nil); err != nil {
+	if err := rec.Check(shape.Product()); err != nil {
 		return err
 	}
 	line, err := json.Marshal(wrongOffer{Rule: r.Rule, Where: r.Where, Shape: r.Shape})

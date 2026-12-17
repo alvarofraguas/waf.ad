@@ -35,7 +35,7 @@ func TestSealAndOpen(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, size := range []int{1 << 10, 4 << 10, 16 << 10} {
-		plain := padded(size, `{"v":1,"product":"1.0.0","pack":"12","records":[]}`)
+		plain := padded(size, `{"v":1,"product":"1.0.0","pack":"u12","records":[]}`)
 		env, err := Seal(priv.PublicKey(), 513, plain)
 		if err != nil {
 			t.Fatal(err)
@@ -208,7 +208,7 @@ func TestKeyFile(t *testing.T) {
 // nothing but an envelope sealed to the key opens.
 func FuzzOpen(f *testing.F) {
 	priv := newKey(f)
-	env, err := Seal(priv.PublicKey(), 3, padded(1024, `{"v":1,"product":"1.0.0","pack":"12","records":[]}`))
+	env, err := Seal(priv.PublicKey(), 3, padded(1024, `{"v":1,"product":"1.0.0","pack":"u12","records":[]}`))
 	if err != nil {
 		f.Fatal(err)
 	}

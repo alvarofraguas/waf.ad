@@ -42,9 +42,9 @@ body:
   - type: input
     id: pack
     attributes:
-      label: Pack
-      description: As printed after "pack:". The sequence number of the pack in force, and after a "+" that of the rules update over it.
-      placeholder: "12+5"
+      label: Rules update
+      description: As printed after "rules update:". The letter u and the sequence number of the project's rules update in force, u0 with none. It says nothing of your own pack.
+      placeholder: "u5"
     validations:
       required: true
   - type: input

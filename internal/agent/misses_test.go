@@ -18,6 +18,7 @@ import (
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 	"web-edge-agent/telemetry/batch"
+	"web-edge-agent/telemetry/shape"
 )
 
 // The shape of SPEC.md section 6.11. No value is in these tests: a front
@@ -200,8 +201,8 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 		t.Fatalf("printed %q", out.String())
 	}
 	// What is printed is a batch: the reader of a batch takes it.
-	b, err := batch.Decode([]byte(strings.TrimSpace(text)), nil)
-	if err != nil || len(b.Records) != 2 || b.Pack != "5" || b.Product == "" {
+	b, err := batch.Decode([]byte(strings.TrimSpace(text)), shape.Product())
+	if err != nil || len(b.Records) != 2 || b.Pack != "u0" || b.Product == "" {
 		t.Fatalf("printed batch %q: %+v, %v", text, b, err)
 	}
 	if b.Records[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) || b.Records[1] != batch.Miss("proven", "cmdi", "body", "W;W -W /W/W", 1) {
@@ -540,7 +541,7 @@ func onlyCase(t *testing.T, a *Agent, rule string) cases.Case {
 // the refused value, with a link to the filled-in form; -wrong keeps the
 // record for the next batch.
 func TestReportOfAWrongRefusal(t *testing.T) {
-	const rule, shape = "sqli.fixture-marker", "W 9 <fixture|value> OR TRUE"
+	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> OR TRUE"
 	f, a := newMissAgent(t, 2)
 	id := frontdoor.RefusedID(rule, "query", shape)
 	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
@@ -556,12 +557,12 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 	}
 
 	r, err := ReportCase(f.dir, c.ID)
-	if err != nil || r.Rule != rule || r.Where != "query" || r.Shape != shape || r.Pack != "5" || r.Product == "" {
+	if err != nil || r.Rule != rule || r.Where != "query" || r.Shape != shape || r.Pack != "u0" || r.Product == "" {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
 	var out bytes.Buffer
 	r.Print(&out)
-	for _, want := range []string{"rule: " + rule + "\n", "place: query\n", "pack: 5\n", "product: " + r.Product + "\n", "shape: " + strconv.Quote(shape) + "\n", IssueURL + "?"} {
+	for _, want := range []string{"rule: " + rule + "\n", "place: query\n", "rules update: u0\n", "product: " + r.Product + "\n", "shape: " + strconv.Quote(shape) + "\n", IssueURL + "?"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("the report lacks %q:\n%s", want, out.String())
 		}
@@ -575,7 +576,7 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 	q := link.Query()
 	if err != nil || link.Scheme != "https" || link.Host != "github.com" || link.Path != "/alvarofraguas/waf.ad/issues/new" ||
 		q.Get("template") != IssueTemplate || q.Get("rule") != rule || q.Get("where") != "query" || q.Get("shape") != shape ||
-		q.Get("pack") != "5" || q.Get("product") != r.Product || q.Get("title") == "" || len(q) != 7 {
+		q.Get("pack") != "u0" || q.Get("product") != r.Product || q.Get("title") == "" || len(q) != 7 {
 		t.Fatalf("link = %s (%v)", r.Link(), err)
 	}
 
@@ -595,7 +596,7 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 	out.Reset()
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.fixture-marker","where":"query","shape":"W 9 <fixture|value> OR TRUE"}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.fixture-marker","where":"query","shape":"W 9 <W|W> OR TRUE"}`) {
 		t.Fatalf("printed %q, %v", out.String(), err)
 	}
 	if got := a.TakeMisses(t0); len(got) != 1 || got[0] != recs[0] || len(a.TakeMisses(t0)) != 0 {
@@ -680,5 +681,69 @@ func TestShellAsksForProvenMisses(t *testing.T) {
 	asked := run(1)
 	if len(asked) != 1 || asked[0] != (ask{"fixture-site", "cmdi", "/reach.php"}) {
 		t.Fatalf("asked = %+v", asked)
+	}
+}
+
+// A message names the project's published rules update and nothing of the
+// host's own pack: "u0" with none in force, "u" and its sequence with one.
+// The sequence of the pack in force is in no message.
+func TestMessagesNameTheRulesUpdateOnly(t *testing.T) {
+	f, a := newMissAgent(t, 2)
+	if got := rulesInForce(f.dir); got != "u0" {
+		t.Fatalf("with no rules key: %q", got)
+	}
+	key := rulesKey(t, f.dir)
+	if got := rulesInForce(f.dir); got != "u0" {
+		t.Fatalf("with no update in force: %q", got)
+	}
+	a.takeRules(ctxb, rulesFile(t, key, 7), "a test", t0)
+	if got := rulesInForce(f.dir); got != "u7" {
+		t.Fatalf("with update 7 in force: %q", got)
+	}
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 2)}})
+	a.pollMisses(ctxb, t0, false)
+	var out bytes.Buffer
+	if err := PrintMisses(f.dir, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"pack":"u7"`) || strings.Contains(out.String(), `"pack":"5`) {
+		t.Fatalf("printed %q", out.String())
+	}
+}
+
+// The agent checks a shape with the vocabulary of the product, whatever the
+// pack in force: a record whose shape holds a word that list does not have
+// is not taken, and one kept by an earlier version is in no batch.
+func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
+	const private = "W' OR fixtureword='W"
+	if shape.Product().Has("fixtureword") {
+		t.Fatal("the fixture word is in the product vocabulary")
+	}
+	f, a := newMissAgent(t, 2)
+	id := frontdoor.RefusedID("sqli.fixture-marker", "query", private)
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0),
+		Records: []frontdoor.MissRecord{nearMiss(private, 4), nearMiss(fixtureShape, 2)},
+		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.fixture-marker", Where: "query", Shape: private}}})
+	a.pollMisses(ctxb, t0, false)
+	st := a.missStore()
+	if len(st.Days[dayOf(t0)]) != 0 || len(st.Refused) != 0 {
+		t.Fatalf("a file with a shape outside the vocabulary was taken: %+v", st.Days)
+	}
+	// A record an earlier version kept stays out of what is printed and of
+	// what a sender takes.
+	st.Days[dayOf(t0)] = []*missEntry{
+		{Kind: batch.KindMiss, Tier: "near", Family: "sqli", Where: "query", Shape: private, N: 4},
+		{Kind: batch.KindMiss, Tier: "near", Family: "sqli", Where: "query", Shape: fixtureShape, N: 2},
+	}
+	a.saveMisses()
+	if recs := st.records(dayOf(t0)); len(recs) != 1 || recs[0].Shape != fixtureShape {
+		t.Fatalf("records = %+v", recs)
+	}
+	if recs := a.TakeMisses(t0); len(recs) != 1 || recs[0].Shape != fixtureShape {
+		t.Fatalf("taken = %+v", recs)
+	}
+	var out bytes.Buffer
+	if err := PrintMisses(f.dir, &out); err != nil || strings.Contains(out.String(), "fixtureword") {
+		t.Fatalf("printed %q, %v", out.String(), err)
 	}
 }

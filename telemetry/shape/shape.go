@@ -8,7 +8,7 @@
 // outside printable ASCII Other.
 //
 //	x' OR TRUE OR username='y        W' OR TRUE OR W='W
-//	/var/../etc/hostname             /var/../etc/W
+//	/var/../etc/motd                 /var/../etc/W
 //	Thanks, see you on the 3rd!      (nothing: it is not dense)
 //
 // A shape says how a value was written and not what it said. It is what a

@@ -19,6 +19,14 @@
   package `rulematch`; the front door matches as before. The setting stays
   0 unless somebody sets it (SPEC section 6.11).
 
+- **Telemetry: one vocabulary for a version.** A shape is made and checked
+  with a word list fixed for the version of the product, the same on every
+  host: the words of the published rule part and the keyword list
+  (`telemetry/shape/words.txt`, generated, embedded in the programs,
+  `shape.Product()`). A pattern of the operator's own pack adds no word. The
+  `pack` field of a message is now only the project's rules update in force,
+  written `u12`, `u0` with none: nothing of the operator's own pack is in a
+  message, in `agent misses` or in `agent report` (SPEC section 6.11).
 - **Telemetry: recording on the host.** With `telemetry` 1 or 2 a front
   door keeps the shape of a value that passed after its source was refused
   by a pattern on the same path in the 10 minutes before (tier `near`), and

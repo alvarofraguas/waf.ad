@@ -523,8 +523,8 @@ func (m *misses) restore(f *MissFile, now time.Time) {
 	}
 }
 
-// check reports what is wrong with a miss file. A shape must be in the
-// alphabet of a shape; the reader that has the vocabulary checks the words.
+// check reports what is wrong with a miss file. A shape must be one this
+// version of the product makes: valid with its vocabulary (shape.Product).
 func (f *MissFile) check() error {
 	if f.Schema != missSchema {
 		return fmt.Errorf("schema %d", f.Schema)
@@ -537,13 +537,13 @@ func (f *MissFile) check() error {
 	}
 	for _, r := range f.Records {
 		if r.Tier != TierNear && r.Tier != TierProven || !familyOK(r.Family) ||
-			r.Where != "query" && r.Where != "body" || !shape.InAlphabet([]byte(r.Shape)) || r.N < 1 {
+			r.Where != "query" && r.Where != "body" || !shape.Valid([]byte(r.Shape), shape.Product()) || r.N < 1 {
 			return errors.New("a record is not one a front door writes")
 		}
 	}
 	for _, r := range f.Refused {
 		if r.ID != RefusedID(r.Rule, r.Where, r.Shape) || r.Rule == "" || len(r.Rule) > maxRecRule ||
-			!slices.Contains([]string{"query", "body", "path", "header"}, r.Where) || !shape.InAlphabet([]byte(r.Shape)) {
+			!slices.Contains([]string{"query", "body", "path", "header"}, r.Where) || !shape.Valid([]byte(r.Shape), shape.Product()) {
 			return errors.New("a refused shape is not one a front door writes")
 		}
 	}

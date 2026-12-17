@@ -302,7 +302,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 	if len(m.refusals) != maxMissSources {
 		t.Fatalf("%d refusals kept, want %d", len(m.refusals), maxMissSources)
 	}
-	vocab := newVocabulary(nil)
+	vocab := productVocabulary()
 	q := func(i int) []Field { return []Field{{Name: "q", Value: []byte(denseValue(i))}} }
 	for i := 0; i < maxPassedPaths+500; i++ {
 		m.forwarded(vocab, mustAddr(srcA), "/p/"+strconv.Itoa(i), q(i), nil, now)
@@ -385,7 +385,9 @@ func TestMissProven(t *testing.T) {
 	}
 }
 
-// The shape of a refused value is kept, and the hit names it.
+// The shape of a refused value is kept, and the hit names it. The words of
+// a pattern of the host's own pack are not kept: the vocabulary is the
+// product's, whatever the pack.
 func TestMissRefusedValueShape(t *testing.T) {
 	edit := func(p *pack.Pack) {
 		p.Rule.Patterns = append(p.Rule.Patterns,
@@ -411,19 +413,19 @@ func TestMissRefusedValueShape(t *testing.T) {
 		return RefusedShape{}, ""
 	}
 	want(t, s.do(srcA, get("/search?page=2&q="+url.QueryEscape("alice 42 <fixture|value> OR TRUE"))), 403)
-	if r, where := find("fixture.value-q"); r.Rule != "fixture.value-q" || r.Where != "query" || where != "query" || r.Shape != "W 9 <fixture|value> OR TRUE" {
+	if r, where := find("fixture.value-q"); r.Rule != "fixture.value-q" || r.Where != "query" || where != "query" || r.Shape != "W 9 <W|W> OR TRUE" {
 		t.Fatalf("refused in the query: %+v at %q", r, where)
 	}
 	want(t, s.do(srcA, post("/search", "application/json", []byte(`{"page":2,"note":"bob <fixture|body> 7"}`))), 403)
-	if r, _ := find("fixture.value-b"); r.Where != "body" || r.Shape != "W <fixture|body> 9" {
+	if r, _ := find("fixture.value-b"); r.Where != "body" || r.Shape != "W <W|body> 9" {
 		t.Fatalf("refused in the body: %+v", r)
 	}
 	want(t, s.do(srcA, get("/alice/fixture-marker-path/42")), 403)
-	if r, _ := find("fixture.path-marker"); r.Where != "path" || r.Shape != "/W/fixture-marker-path/9" {
+	if r, _ := find("fixture.path-marker"); r.Where != "path" || r.Shape != "/W/W-W-path/9" {
 		t.Fatalf("refused in the path: %+v", r)
 	}
 	want(t, s.do(srcA, get("/", "User-Agent: Alice/7 fixture-marker-agent")), 403)
-	if r, _ := find("fixture.header-marker"); r.Where != "header" || r.Shape != "W/9 fixture-marker-agent" {
+	if r, _ := find("fixture.header-marker"); r.Where != "header" || r.Shape != "W/9 W-W-W" {
 		t.Fatalf("refused in a header: %+v", r)
 	}
 	// A pattern no one value matches by itself keeps no shape.
