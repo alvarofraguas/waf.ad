@@ -612,6 +612,29 @@ The pack's patterns are as new as the pack. Between two packs, the project publi
 - **Off.** `rule-updates` 0, in the pack or as a host setting (section 11.5), turns the updates off: the agent asks for none and takes none. The update already in force stays in force.
 - **Publishing.** `packsign sign-rules -key KEY -rule packs/rules/core.json -sequence N -out packs/rules/core.rules` writes the file and reads it back the way a host does; `packsign verify-rules` does the same for any file.
 
+**Automated updates.** Patterns also reach a host between two releases with no person signing each one. They come as a second update, signed with a second key, and a host gives that key less than it gives the release key.
+
+- **The automation key.** Its public half is `rules-auto.pub` in the agent's directory. The installer places it from a release that has one: the file beside the manifest, listed in the signed manifest as `rules-auto.pub`. It is optional, and a host without it takes no automated update. It is recorded in the agent's integrity record like `rules.pub`. It signs automated updates only: no pack and no release-key update verifies with it, and an automated update is another format and another signature domain, so a file signed with one key is never read as a file of the other.
+- **What it is.** One file, `packs/rules/auto.rules` of this repository: a sequence number of its own, a date, the whole list of automated patterns in force, a list of withdrawn ids, and one signature. The agent asks for it with the same daily question as the release-key update, each with its own sequence, within the same 320 KiB. The release-key update is taken exactly as before, whether or not a host has the second key.
+- **What a host accepts from it.** The agent checks this on the host, whatever the file says:
+  - it holds patterns and withdrawn ids and nothing else. Any other field, in the file or on a pattern, has the file refused;
+  - a pattern with the id of a pattern of the pack or of the release-key update must be that pattern, byte for byte, and is then left out: the automation key adds, it does not change or replace;
+  - it carries at most 5000 patterns, and adds at most 50 over the automated update in force for each day between the two dates (one day at least). A host that was away for a week takes that week's patterns and no more. A date more than a day after the host's clock is refused. The first automated update a host sees stands by itself;
+  - a pattern of the automated update in force is carried on with the same bytes and place, or named in the withdrawn list. It does not change under its id and does not leave any other way;
+  - a withdrawn id removes a pattern the automation key brought. One that names a pattern of the pack or of the release-key update removes nothing.
+
+  A file that does anything else is refused as a whole in one `alert_only` case of rule `rules.update`, as a file with a bad signature is, and the rules in force stay in force.
+- **How it takes force.** The agent keeps the file, writes it and `rules-auto.pub` into each front door's state directory and signals the front door. The front door verifies the file again by itself and adds its patterns after those of the pack and of the release-key update. Nothing of either is removed or replaced.
+- **Probation.** A pattern of the automation key does not act at once. In each front door it starts in **observe**: a match is a hit, counted like any hit of a rule in observe mode, and refuses nothing. For each source the pattern matches, the front door notes whether a pattern or a shape rule of the pack refused a request of that source within 10 minutes before or after the match. A rate, sign-in or session rule does not count, and neither does another pattern of the automation key.
+  - **refuse:** after 24 hours, when every source the pattern matched was such a source. A pattern that matched nothing moves after 72 hours. From then on it acts like a pattern of the pack: the pack's arming and exceptions apply to it by id.
+  - **held:** the pattern matched a source that no such rule refused. It stays in observe on this host and the operator is told in one `alert_only` case of rule `rules.update`. A held pattern stays held until an update withdraws it.
+
+  The states are kept per pattern id in the front door's state directory (`rules-probation.json`, next to the hit queue) and survive a restart. A pattern that an update withdraws loses its state; if it comes back, or comes with other bytes under a new id, it starts in observe again.
+- **Counts.** The front door keeps, per automated pattern and day, how many requests it matched. The agent reads the pattern id, the state and the number, and nothing of a request.
+- **What the operator sees.** One `alert_only` case of rule `rules.update` per automated update that took force (its number, its date, how many patterns it holds, how many are new and how many were withdrawn), one per file that was refused, and one per held pattern. `agent rules -dir DIR` and `agent status -dir DIR` print the automated update's sequence and how many of its patterns are in observe, in refuse and held. `agent rules -dir DIR FILE` takes a file of either kind.
+- **Off.** `rule-updates` 0 turns both kinds off. There is no setting for one kind alone: a host that wants only release-key updates has no `rules-auto.pub`.
+- **Publishing.** `packsign sign-auto-rules -key KEY -rule FILE -sequence N -previous OLD -release packs/rules/core.json -out packs/rules/auto.rules` writes the file, reads it back the way a host does and checks the step over `OLD` and against the release list the way a host does; `packsign verify-auto-rules` does the same for any file.
+
 ## 12. Scheduled checks
 
 These raise `alert_only` unless a permission profile is armed:

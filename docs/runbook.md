@@ -225,6 +225,16 @@ An `alert_only` case of this rule says one of two things.
 
 `agent settings -dir DIR rule-updates 0` turns the daily question off on this host. A host with no network path for the notifier takes a file by hand: `agent rules -dir DIR core.rules`.
 
+### Automated rules update (`rules.update`)
+
+A host that has `rules-auto.pub` also takes the automated update: patterns added between two releases, signed with the automation key (SPEC section 11.6). Its cases have the same rule and say one of three things.
+
+1. **An automated update took force.** The case names its number, its date, how many patterns it holds, how many are new and how many were withdrawn. Nothing is asked of you. A new pattern does not refuse yet: it starts in observe in each front door and moves to refuse by itself, after a day at the earliest, once every source it matched was refused by a pack rule too.
+2. **An automated update was refused.** The file did not verify with `rules-auto.pub`, or it did more than the automation key may: changed a pattern of the pack or of the release-key update, changed or dropped one of its own patterns without withdrawing it, added more than 50 patterns a day, carried more than 5000, or held anything but patterns. Nothing changed on the host. One such case is worth a look at the project's notices; you do not need to act on the host.
+3. **A pattern is held.** The pattern matched a request from a source that no other rule refused. It stays in observe on this host and refuses nothing. If the request was one the site needs, the pattern was wrong for this site and being held is the right outcome; a later update may withdraw it. Nothing is to be done.
+
+`agent rules -dir DIR` prints both updates in force and, for the automated one, how many patterns are in observe, in refuse and held; `agent status -dir DIR` has the same numbers on one line. To set one automated pattern aside on one site, except it on the path or set it to `alert_only` in the next pack, by its id, as for any pattern. `rule-updates 0` turns both kinds of update off. To keep the release-key updates and take no further automated one, remove `rules-auto.pub` from the agent's directory and record the change (`agent integrity -dir DIR -config FILE -accept -only key:rules-auto.pub`). The automated update already in force stays in force, as with `rule-updates 0`, and an upgrade from a release that ships the key places it again.
+
 ### Silent host (fleet watcher shows no heartbeat)
 
 1. Check whether the agent is running:

@@ -26,6 +26,24 @@
   it off; `agent rules -dir DIR [FILE]` shows the update in force or takes
   a file by hand; `packsign sign-rules` and `verify-rules` write and check
   one (SPEC section 11.6, `docs/release.md`).
+- **Rules updates from a second key that start in observe.** Between two
+  releases a host can now also take patterns signed with a second key, the
+  automation key (`rules-auto.pub`, placed by the installer from a release
+  that ships one; a host without it takes none). The host gives that key
+  less than the release key: an automated update only adds patterns, at
+  most 50 a day and 5000 in all, changes no pattern of the pack or of the
+  release-key update, and removes only what it brought, by a list of
+  withdrawn ids. A file that does anything else is refused as a whole in
+  one case. A pattern it brings starts in observe in each front door. It
+  moves to refuse after a day when every source it matched was refused by
+  a pack rule within ten minutes as well (after three days when it matched
+  nothing), and is held, and told in one case, when it matched a source no
+  other rule refused. The states survive a restart. `agent rules` and
+  `agent status` show the automated update's sequence and how many
+  patterns are in each state; `rule-updates` 0 turns both kinds of update
+  off; `packsign sign-auto-rules` and `verify-auto-rules` write and check
+  one. The release-key update works as before (SPEC section 11.6,
+  `docs/release.md`).
 - **24 more front-door patterns** (1289 in all): a `..` segment with a space
   after it, and a document type whose `SYSTEM` identifier is a local
   path.

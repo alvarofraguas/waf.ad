@@ -101,6 +101,8 @@
 // "agent rules" prints the rules update in force (SPEC.md section 11.6).
 // With a file it verifies that file with the host's rules key and leaves
 // it for the running agent, for a host whose notifier reaches no network.
+// The automated update is printed beside it with the states of its
+// patterns, and a file of that kind is verified with the automation key.
 //
 // "agent settings" prints the host settings (SPEC.md section 11.5): a short
 // list of thresholds about the host's own upkeep, such as whether it may

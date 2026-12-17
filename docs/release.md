@@ -73,6 +73,20 @@ packsign verify-rules -pub release.pub -rules packs/rules/core.rules
 
 `N` is one more than the sequence of the file it replaces (`verify-rules` prints it). The file holds the patterns of `core.json` and nothing else. A host takes it only when the number is higher than the one it has, the signature verifies with the `rules.pub` its installer placed, and its front door can load the patterns. A pattern that needs a front door newer than the host's is refused by that host as a whole, in one case, so a pattern place or a field a release adds goes out with that release, not before it.
 
+## The automated rules update and its key
+
+A second pattern list reaches hosts between two releases: the automated rules update, `packs/rules/auto.rules`, signed with the automation key (SPEC section 11.6). Hosts trust that key with less than the release key: its patterns are only added, a bounded number a day, and each starts in observe on every host.
+
+The automation key is a key of its own, made with `packsign keygen`; it is never the release key. Its private half stays with whatever signs the automated list. Its public half ships with a release: put `rules-auto.pub` beside `SHA256SUMS`, with a line `HASH  rules-auto.pub` in the manifest before the manifest is signed. The agent's install and upgrade scripts place it from there after the release verified, and refuse a `rules-auto.pub` the signed manifest does not list. A release without the file places no key, and a host without the key takes no automated update.
+
+```sh
+packsign sign-auto-rules -key AUTO.key -rule auto.json -sequence N \
+    -previous packs/rules/auto.rules -release packs/rules/core.json -out auto.rules.new
+packsign verify-auto-rules -pub rules-auto.pub -rules auto.rules.new -previous packs/rules/auto.rules
+```
+
+`auto.json` holds `"patterns"`, the whole automated list, and `"withdrawn"`, the ids taken back. `-previous` and `-release` make the signer check what every host checks: at most 50 new patterns for each day since the update before, at most 5000 in all, no pattern changed or dropped without being withdrawn, and no pattern of `core.json` changed. A file a host would refuse is not written. Keep a withdrawn id in the list for as long as a host may still hold the update that carried it: a host that was away takes the next file only if every pattern it has is either still carried or withdrawn. A pattern that moves into `core.json` keeps its bytes under its id and is left out of the automated list on every host from then on.
+
 ## Verifying a release
 
 The release public key is `release.pub` (a PEM file from `packsign keygen`). Its SHA-256 is pinned in the install scripts (`deploy/linux/verify-release.sh`, `deploy/windows/wea-common.ps1`):
