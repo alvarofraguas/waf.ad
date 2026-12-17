@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"math/rand"
 	"strings"
 	"testing"
@@ -838,6 +839,150 @@ func TestDataBeforeAMediaType(t *testing.T) {
 		}
 		if !Valid(got, Product()) {
 			t.Errorf("the shape %q of %q is not valid", got, value)
+		}
+	}
+}
+
+// A word of a query is kept where a query has it and never where a value
+// of its own stands: inside a quoted string, or directly after "=". Which
+// side of a quote is the string is read from the punctuation, so a value
+// that breaks out of a quote keeps its words.
+func TestQueryWordInsideAStringIsNotKept(t *testing.T) {
+	v := Product()
+	for value, want := range map[string]string{
+		// Strings of the value's own.
+		"'Else' or 'Maria'":                        "'W' or 'W'",
+		`"Western Union" or "MoneyGram"`:           `"W W" W "W"`,
+		"name='Null' and city='Union'":             "W='W' and W='W'",
+		"select * from users where name='Else'":    "select * from W where W='W'",
+		"select 'a' from dual where 'b'='b'":       "select 'W' from W where 'W'='W'",
+		"name='x' or 1=1":                          "W='W' or 9=9",
+		"'Null' = 'Else":                           "'W' = 'W",
+		"'or'='or'":                                "'W'='W'",
+		`"O'Brien" or "Else"`:                      `"W'W" or "W"`,
+		"1' or '1'='1' union select null,'Else'--": "9' or '9'='9' union select null,'W'--",
+		// A value directly after "=".
+		"<xml Maria=x version=Else encoding=Null>": "<xml W=W version=W encoding=W>",
+		"city=Union and name=Null":                 "W=W and W=W",
+		"x' or a=null--":                           "W' or W=W--",
+		// What breaks out of a quote is a query as before.
+		"x' OR TRUE OR username='y":  "W' OR TRUE OR W='W",
+		"x'or'1'='1":                 "W'or'9'='9",
+		"admin' or '1'='1'--":        "W' or '9'='9'--",
+		"' or ''='":                  "' or ''='",
+		"1' and '1' like '1":         "9' and '9' like '9",
+		"' union select 'a','b'--":   "' union select 'W','W'--",
+		`") or ("a"="a`:              `") or ("W"="W`,
+		"a' waitfor delay '0:0:5'--": "W' waitfor delay '9:9:9'--",
+		"admin'or true--":            "W'or true--",
+		"fixture()' OR a='b":         "W()' OR W='W",
+		// Syntax by itself stays inside a string: a call, punctuation.
+		"' or sleep(5)='":                  "' or sleep(9)='",
+		`<img src="x" onerror="alert(1)">`: `<img src="W" onerror="alert(9)">`,
+	} {
+		got, _, _ := Of(nil, []byte(value), v)
+		if string(got) != want {
+			t.Errorf("%q: shape %q, want %q", value, got, want)
+		}
+		if !Valid(got, v) {
+			t.Errorf("%q: the shape %q is not valid", value, got)
+		}
+	}
+}
+
+// A word that is also a name is kept only in the form its language writes
+// it in: a directory of the system in lower case in a path that goes on, a
+// file or directory under one only there, a command as a whole substitution
+// in lower case, and a function only before a bracket that holds arguments
+// and no prose.
+func TestNamesThatAreKeywordsNeedTheirForm(t *testing.T) {
+	v := Product()
+	for value, want := range map[string]string{
+		"/Shadow":                      "/W",
+		"/shadow":                      "/W",
+		"/Self/W":                      "/W/W",
+		"/self/service":                "/W/W",
+		"/Var/www":                     "/W/W",
+		"/ETC/PASSWD":                  "/W/W",
+		"/dev":                         "/W",
+		"/log/2026":                    "/W/9",
+		"/etc/passwd":                  "/etc/passwd",
+		"../../etc/shadow":             "../../etc/shadow",
+		"/proc/self/environ":           "/proc/self/environ",
+		"/var/log/a.log":               "/var/log/W.W",
+		"..\\..\\etc\\passwd":          "..\\..\\etc\\passwd",
+		"x;cat /etc/passwd":            "W;cat /etc/passwd",
+		"`Cat` Stevens":                "`W` W",
+		"$(Id)":                        "$(W)",
+		"`id`":                         "`id`",
+		"$(id)":                        "$(id)",
+		"Alert(2 new messages)":        "W(9 W W)",
+		"Prompt(see the note below)":   "W(W W W W)",
+		"Exec (and a note) (two words": "W (W W W) (W W",
+		"alert(1)":                     "alert(9)",
+		"alert(document.cookie)":       "alert(document.cookie)",
+		"exec(select name from users)": "exec(select W from W)",
+		"concat(a, b)":                 "concat(W, W)",
+	} {
+		got, _, _ := Of(nil, []byte(value), v)
+		if string(got) != want {
+			t.Errorf("%q: shape %q, want %q", value, got, want)
+		}
+		if !Valid(got, v) {
+			t.Errorf("%q: the shape %q is not valid", value, got)
+		}
+	}
+}
+
+// Every keyword, written as a name is (with a capital letter), is put where
+// a visitor writes a name: inside the quotes of a value that reads as a
+// query, after "=" in a tag, alone at the root of a path, between
+// backquotes before a word, and before a bracket that holds a note. No
+// shape keeps it. The words the values are written around are in lower
+// case, so a capital letter followed by a small one in a shape is a name.
+func TestNoKeywordIsKeptAsAName(t *testing.T) {
+	v := Product()
+	// A command that is nothing else ("whoami", "ipconfig") is no name,
+	// and a system that runs it does so in any case.
+	var words []string
+	for _, w := range Keywords() {
+		if classes[w]&cShell == 0 {
+			words = append(words, w)
+		}
+	}
+	rng := rand.New(rand.NewSource(20261217))
+	name := func() string {
+		w := words[rng.Intn(len(words))]
+		return strings.ToUpper(w[:1]) + w[1:]
+	}
+	forms := []string{
+		"'%s' or '%s'", `"%s %s" or "%s"`, "name='%s' and city='%s'", "select * from users where name='%s'",
+		"select id from users where first='%s' and last='%s' order by id", `first="%s" or last="%s"`,
+		"where city in ('%s', '%s', '%s')", "<xml lang=%s version=%s encoding=%s>", "<form name=%s action=%s>",
+		"/%s", "/%s/%s", "`%s` %s", "%s(2 new messages)", "%s (with %s here)", "ask %s (the %s office) first", "dear %s (see the %s note below) thanks",
+		"%s(and %s too)", "'%s %s' <%s@example.org>", "name=%s&city=%s",
+	}
+	named := func(shape []byte) bool {
+		for i := 0; i+1 < len(shape); i++ {
+			if shape[i] >= 'A' && shape[i] <= 'Z' && shape[i+1] >= 'a' && shape[i+1] <= 'z' {
+				return true
+			}
+		}
+		return false
+	}
+	for range 20000 {
+		form := forms[rng.Intn(len(forms))]
+		args := make([]any, strings.Count(form, "%s"))
+		for i := range args {
+			args[i] = name()
+		}
+		value := fmt.Sprintf(form, args...)
+		got, _, _ := Of(nil, []byte(value), v)
+		if named(got) {
+			t.Fatalf("%q: the shape %q keeps a name", value, got)
+		}
+		if !Valid(got, v) {
+			t.Fatalf("%q: the shape %q is not valid", value, got)
 		}
 	}
 }

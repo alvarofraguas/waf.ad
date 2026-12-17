@@ -17,8 +17,8 @@ import (
 // So a list is not only a set of words: its place is one where the word is
 // part of the syntax of its language and is not a name. A word that is also
 // a name is in a list with a narrower place than the others of its kind:
-// cCallStrict beside cCall, cShellArg beside cShell, cPathDrive beside
-// cPath, cNoun among the words of a query.
+// cCallStrict beside cCall, cShellArg beside cShell, cPathUnder and
+// cPathDrive beside cPath, cNoun among the words of a query.
 const (
 	cCall       = 1 << iota // a function that is nothing else, kept before "(" with anything inside but one word
 	cCallStrict             // a function that is also an ordinary word, kept only in the forms a call has (see callForm)
@@ -32,7 +32,8 @@ const (
 	cScheme2                // a scheme with no "//", kept before ":" and code or punctuation
 	cSchemeData             // "data", kept before ":" and a media type, "," or ";"
 	cEntity                 // a character entity, kept between "&" and ";"
-	cPath                   // a directory or file of the system, kept in a path from its root
+	cPath                   // a directory at the root of the system, kept in lower case in a path from its root that goes on
+	cPathUnder              // a directory or file under one of those, kept only after a kept directory
 	cPathDrive              // such a directory, kept only after the root of a drive, after ".." or after a kept directory
 	cShell                  // a command that is nothing else, kept after ";", "|", "`", "$(" or "&&"
 	cShellArg               // a command that is also an ordinary word, kept there only with an argument or as a whole substitution
@@ -68,7 +69,8 @@ var classLists = []struct {
 	{cScheme2, `javascript vbscript jndi`},
 	{cSchemeData, `data`},
 	{cEntity, `lt gt amp quot apos nbsp`},
-	{cPath, `etc passwd shadow proc self environ var log usr bin sbin tmp dev boot`},
+	{cPath, `etc proc var usr bin sbin tmp dev boot`},
+	{cPathUnder, `passwd shadow self environ log`},
 	{cPathDrive, `windows inetpub wwwroot`},
 	{cShell, `ls whoami uname ifconfig ipconfig nslookup systeminfo tasklist findstr net`},
 	{cShellArg, `cat id echo ping curl wget nc sh bash powershell cmd type dir sleep perl python`},
