@@ -35,8 +35,10 @@
     start with `auto.`, which no pattern of a pack or of a release-key
     update and no rule of the front door may). A pattern looks for at
     least 8 bytes as the front door folds them. An update adds at most 50
-    for each whole day since the update in force, by its dates and by the
-    host's own clock, and none inside the first day. The file is 320 KiB
+    for each day of the calendar (UTC) since the update in force, by its
+    dates and by the host's own clock, and none on the same date: a host
+    that asks once a day takes each day's update at whatever hour it
+    asks, and one that was away takes the days it missed. The file is 320 KiB
     at most: about 2500 patterns of an ordinary size, never more than
     4000. A file that does anything else is refused as a whole in one
     case, also when it is offered by hand.
@@ -50,33 +52,46 @@
   - A pattern starts in observe in each front door. It moves to refuse
     after a day when every source it matched was refused by a pack rule
     within ten minutes as well, and after 7 days when it matched nothing.
-    It is held when it matched 3 different sources no other rule refused,
-    or 3 requests from a source many visitors share (more than 30 percent
-    of at least 200 requests in an hour), whose refusals answer nothing.
+    It is held when it matched 3 different sources no other rule refused;
+    or 3 requests from a source many visitors share, whose refusals answer
+    nothing (a source that is no trusted hop and sends a forwarding
+    header, for an hour, or one with more than 30 percent of at least 200
+    requests in an hour); or more than 5 percent of the requests the site
+    served in an hour, at least 20 of them. With one or two such sources
+    it waits in observe, and they lapse after 7 days without another. A
+    proxy in front of the front door is to be named as a trusted hop, for
+    probation as for rate limits; the above is what the front door does
+    when one is not.
     A hold lasts 7 days and follows the content: the same bytes under
     another id, in another case, for every header or a named one, a part
     of them or more around them start held. What was noted of a pattern
     stays with its content for 7 days when it leaves and comes back. The
-    held patterns of an update are told in one case.
+    held patterns of an update are told in one case, which says why they
+    are held.
   - Only the matches of automated patterns go through probation: every
     other rule acts as it did. A match that refuses nothing is counted in
     the probation record and writes nothing to the hit queue, the event
     log or the reject log.
   - An automated pattern is treated as its family is (`auto.cmdi-...` is a
-    command pattern): in the matcher's command line view, in notices, in
-    the match to known vulnerabilities and in code fixes. A site's pack
-    may set one to `alert_only` by its id.
+    command pattern) in the matcher's command line view, in notices and
+    in the match to known vulnerabilities. No page is sent for a code fix
+    because of an automated pattern: a change to the site's own code
+    follows only a pattern of the pack or of a release. A site's pack may
+    set an automated pattern to `alert_only` by its id.
   - The front doors hold the update only while the host has the key: with
     the file removed, or replaced by another key, the patterns leave on
     the agent's next pass. An install or upgrade stops, with nothing
     changed, on a release whose manifest lists the key and does not ship
     it.
   - The states survive a restart. `agent rules` and `agent status` show
-    the automated update's sequence and how many patterns are in each
-    state; `rule-updates` 0 turns both kinds of update off; `packsign
-    sign-auto-rules` and `verify-auto-rules` write and check one. The
-    release-key update works as before, and a notifier of an earlier
-    version, which answers with it, is understood (SPEC section 11.6,
+    the automated update's sequence and how many patterns are in observe,
+    waiting, in refuse and held; `rule-updates` 0 turns both kinds of
+    update off; `packsign sign-auto-rules` and `verify-auto-rules` write
+    and check one. A front door told to read again takes an automated
+    file that changed, also under the same sequence. The release-key
+    update works as before. A notifier of an earlier version gives the
+    automated question no answer: the agent asks it again once a day,
+    with one log line a day and no case (SPEC section 11.6,
     `docs/release.md`).
 - **24 more front-door patterns** (1289 in all): a `..` segment with a space
   after it, and a document type whose `SYSTEM` identifier is a local
