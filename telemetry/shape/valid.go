@@ -96,3 +96,19 @@ func Valid(shape []byte, vocab *Vocabulary) bool {
 	}
 	return reach[len(shape)] != [kinds]bool{}
 }
+
+// InAlphabet is the part of Valid that needs no vocabulary: at most Max
+// bytes, at least one, each of them printable ASCII, a tab, a carriage
+// return or a line feed. It is what a reader that does not have the
+// vocabulary can check; a reader that has it uses Valid.
+func InAlphabet(shape []byte) bool {
+	if len(shape) == 0 || len(shape) > Max {
+		return false
+	}
+	for _, b := range shape {
+		if b >= 0x7f || b < 0x20 && !space(b) {
+			return false
+		}
+	}
+	return true
+}

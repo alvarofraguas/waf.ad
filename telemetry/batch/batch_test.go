@@ -1,0 +1,346 @@
+package batch
+
+import (
+	"bytes"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"web-edge-agent/telemetry/shape"
+)
+
+func fixtureVocabulary() *shape.Vocabulary {
+	return shape.NewVocabulary([][]byte{[]byte("union select"), []byte("/etc/passwd")})
+}
+
+func fixtureBatch() *Batch {
+	return &Batch{Product: "1.0.0-beta.12", Pack: "12", Records: []Record{
+		Miss("near", "sqli", "query", "W' OR TRUE OR W='W", 3),
+		Miss("proven", "xss", "body", "<script>W(9)</script>&amp;", 1),
+		Wrong("sqli.union-select-query", "header", "W UNION SELECT W\r\nW\tW"),
+		Hits("sqli.union-select-query", "observe", 12),
+		Hits("xss.fixture-body", "held", 0),
+	}}
+}
+
+func TestBatchRoundTrip(t *testing.T) {
+	v := fixtureVocabulary()
+	b := fixtureBatch()
+	plain, err := b.Encode(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plain) != Small || plain[len(plain)-1] != ' ' {
+		t.Fatalf("%d bytes, last %q; want %d padded with spaces", len(plain), plain[len(plain)-1], Small)
+	}
+	want := `{"v":1,"product":"1.0.0-beta.12","pack":"12","records":[` +
+		`{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR TRUE OR W='W","n":3},` +
+		`{"k":"miss","tier":"proven","family":"xss","where":"body","shape":"<script>W(9)</script>&amp;","n":1},` +
+		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"W UNION SELECT W\r\nW\tW"},` +
+		`{"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12},` +
+		`{"k":"hits","rule":"xss.fixture-body","state":"held","n":0}]}`
+	if got := strings.TrimRight(string(plain), " "); got != want {
+		t.Fatalf("plain text:\n%s\nwant:\n%s", got, want)
+	}
+	for name, vocab := range map[string]*shape.Vocabulary{"with the vocabulary": v, "with none": nil} {
+		got, err := Decode(plain, vocab)
+		if err != nil || !reflect.DeepEqual(got, b) {
+			t.Fatalf("%s: %v\n%+v", name, err, got)
+		}
+		// Unpadded is read the same.
+		if got, err := Decode([]byte(want), vocab); err != nil || !reflect.DeepEqual(got, b) {
+			t.Fatalf("%s, unpadded: %v", name, err)
+		}
+	}
+	if _, err := DecodeUsage(plain); err == nil {
+		t.Fatal("a batch was read as a usage record")
+	}
+	// A batch with no record is a batch.
+	empty := &Batch{Product: "dev", Pack: "core:3"}
+	plain, err = empty.Encode(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Decode(plain, v); err != nil || got.Product != "dev" || got.Pack != "core:3" || len(got.Records) != 0 {
+		t.Fatalf("no records: %v", err)
+	}
+}
+
+func TestUsageRoundTrip(t *testing.T) {
+	u := &Usage{OS: "linux", Product: "1.0.0-beta.12", Pack: "12", Server: "nginx", Age: "30"}
+	plain, err := u.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"v":1,"k":"usage","os":"linux","product":"1.0.0-beta.12","pack":"12","server":"nginx","age":"30"}`
+	if len(plain) != Small || strings.TrimRight(string(plain), " ") != want {
+		t.Fatalf("%d bytes: %s", len(plain), strings.TrimRight(string(plain), " "))
+	}
+	got, err := DecodeUsage(plain)
+	if err != nil || *got != *u {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if _, err := Decode(plain, nil); err == nil {
+		t.Fatal("a usage record was read as a batch")
+	}
+	if b, u2, err := Parse(plain, nil); err != nil || b != nil || u2 == nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	for _, os := range []string{"linux", "windows"} {
+		for _, server := range []string{"nginx", "apache", "caddy", "iis", "tomcat", "other"} {
+			for _, age := range []string{"7", "30", "90", "more"} {
+				if _, err := (&Usage{OS: os, Product: "1.0.0", Pack: "1", Server: server, Age: age}).Encode(); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}
+	for name, bad := range map[string]Usage{
+		"os":      {OS: "darwin", Product: "1.0.0", Pack: "1", Server: "nginx", Age: "7"},
+		"server":  {OS: "linux", Product: "1.0.0", Pack: "1", Server: "nginx/1.24", Age: "7"},
+		"age":     {OS: "linux", Product: "1.0.0", Pack: "1", Server: "nginx", Age: "12"},
+		"product": {OS: "linux", Product: "1.0.0 (www.fixture.example)", Pack: "1", Server: "nginx", Age: "7"},
+		"pack":    {OS: "linux", Product: "1.0.0", Pack: "", Server: "nginx", Age: "7"},
+	} {
+		if _, err := bad.Encode(); err == nil {
+			t.Errorf("a usage record with a wrong %s was written", name)
+		}
+	}
+}
+
+func TestPadding(t *testing.T) {
+	for n, want := range map[int]int{0: Small, 1: Small, Small: Small, Small + 1: Medium, Medium: Medium, Medium + 1: Large, Large: Large} {
+		if size, ok := PaddedSize(n); !ok || size != want {
+			t.Errorf("PaddedSize(%d) = %d, %v", n, size, ok)
+		}
+		padded, err := Pad(bytes.Repeat([]byte("x"), n))
+		if err != nil || len(padded) != want || strings.TrimRight(string(padded), " ") != strings.Repeat("x", n) {
+			t.Errorf("Pad of %d bytes: %d bytes, %v", n, len(padded), err)
+		}
+	}
+	if _, ok := PaddedSize(Large + 1); ok {
+		t.Error("a size for more than 16 KiB")
+	}
+	if _, err := Pad(make([]byte, Large+1)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Pad of more than 16 KiB: %v", err)
+	}
+
+	// A batch grows through the three sizes and then is refused.
+	v := fixtureVocabulary()
+	b := &Batch{Product: "1.0.0", Pack: "12"}
+	sizes := map[int]bool{}
+	for i := 0; ; i++ {
+		b.Records = append(b.Records, Miss("near", "sqli", "query", "W' OR W='W"+strings.Repeat("(", i%200), i+1))
+		plain, err := b.Encode(v)
+		if errors.Is(err, ErrTooLarge) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		sizes[len(plain)] = true
+		if got, err := Decode(plain, v); err != nil || len(got.Records) != len(b.Records) {
+			t.Fatalf("%d records: %v", len(b.Records), err)
+		}
+	}
+	if len(sizes) != 3 || !sizes[Small] || !sizes[Medium] || !sizes[Large] {
+		t.Fatalf("sizes %v", sizes)
+	}
+	if _, _, err := Parse(make([]byte, Large+1), v); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("Parse of more than 16 KiB: %v", err)
+	}
+}
+
+func TestEncodeRefuses(t *testing.T) {
+	v := fixtureVocabulary()
+	for name, change := range map[string]func(b *Batch){
+		"product":                     func(b *Batch) { b.Product = "" },
+		"product with a space":        func(b *Batch) { b.Product = "1.0 beta" },
+		"pack":                        func(b *Batch) { b.Pack = strings.Repeat("9", 65) },
+		"kind":                        func(b *Batch) { b.Records[0].Kind = "request" },
+		"tier":                        func(b *Batch) { b.Records[0].Tier = "sure" },
+		"family":                      func(b *Batch) { b.Records[0].Family = "SQL injection" },
+		"where of a miss":             func(b *Batch) { b.Records[0].Where = "path" },
+		"count of a miss":             func(b *Batch) { b.Records[0].N = 0 },
+		"count too large":             func(b *Batch) { b.Records[0].N = MaxCount + 1 },
+		"shape with a private word":   func(b *Batch) { b.Records[0].Shape = "alice' OR W='W" },
+		"shape with a number":         func(b *Batch) { b.Records[0].Shape = "W' OR 1=1" },
+		"shape too long":              func(b *Batch) { b.Records[0].Shape = strings.Repeat("'", shape.Max+1) },
+		"no shape":                    func(b *Batch) { b.Records[0].Shape = "" },
+		"shape outside ASCII":         func(b *Batch) { b.Records[1].Shape = "caf\xc3\xa9'" },
+		"rule on a miss":              func(b *Batch) { b.Records[0].Rule = "sqli.union-select-query" },
+		"rule of a wrong refusal":     func(b *Batch) { b.Records[2].Rule = "Sqli.Union" },
+		"where of a wrong refusal":    func(b *Batch) { b.Records[2].Where = "cookie" },
+		"shape of a wrong refusal":    func(b *Batch) { b.Records[2].Shape = "root" },
+		"count on a wrong refusal":    func(b *Batch) { b.Records[2].N = 1 },
+		"state":                       func(b *Batch) { b.Records[3].State = "off" },
+		"negative count":              func(b *Batch) { b.Records[3].N = -1 },
+		"shape on a count of hits":    func(b *Batch) { b.Records[3].Shape = "W" },
+		"where on a count of hits":    func(b *Batch) { b.Records[3].Where = "query" },
+		"family on a count of hits":   func(b *Batch) { b.Records[3].Family = "sqli" },
+		"rule too long":               func(b *Batch) { b.Records[3].Rule = strings.Repeat("a", 65) },
+		"rule that starts with a dot": func(b *Batch) { b.Records[3].Rule = ".a" },
+	} {
+		b := fixtureBatch()
+		change(b)
+		if _, err := b.Encode(v); err == nil {
+			t.Errorf("%s: the batch was written", name)
+		}
+	}
+	// With no vocabulary a shape is held to the alphabet only.
+	b := fixtureBatch()
+	b.Records[0].Shape = "fixture' OR W='W"
+	if _, err := b.Encode(nil); err != nil {
+		t.Errorf("with no vocabulary: %v", err)
+	}
+	if _, err := b.Encode(v); err == nil {
+		t.Error("a word outside the vocabulary was written")
+	}
+}
+
+func TestDecodeRefuses(t *testing.T) {
+	v := fixtureVocabulary()
+	miss := `{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3}`
+	head := `{"v":1,"product":"1.0.0","pack":"12","records":[`
+	good := head + miss + `]}`
+	if _, err := Decode([]byte(good), v); err != nil {
+		t.Fatal(err)
+	}
+	usage := `{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"12","server":"nginx","age":"30"}`
+	if _, err := DecodeUsage([]byte(usage)); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"nothing":                      "",
+		"spaces only":                  strings.Repeat(" ", Small),
+		"not JSON":                     "WAT1",
+		"a list":                       `[` + good + `]`,
+		"cut short":                    good[:len(good)-1],
+		"space in front":               " " + good,
+		"a second object":              good + good,
+		"a line feed after":            good + "\n",
+		"a tab in the padding":         good + " \t ",
+		"text after the padding":       good + "   x",
+		"no version":                   `{"product":"1.0.0","pack":"12","records":[]}`,
+		"version 2":                    strings.Replace(good, `"v":1`, `"v":2`, 1),
+		"version as text":              strings.Replace(good, `"v":1`, `"v":"1"`, 1),
+		"version as a fraction":        strings.Replace(good, `"v":1`, `"v":1.0`, 1),
+		"version with an exponent":     strings.Replace(good, `"v":1`, `"v":1e0`, 1),
+		"an unknown field":             strings.Replace(good, `"pack"`, `"host":"www.fixture.example","pack"`, 1),
+		"a field twice":                strings.Replace(good, `"pack":"12"`, `"pack":"12","pack":"12"`, 1),
+		"a field in another case":      strings.Replace(good, `"pack"`, `"Pack"`, 1),
+		"no product":                   `{"v":1,"pack":"12","records":[]}`,
+		"no records":                   `{"v":1,"product":"1.0.0","pack":"12"}`,
+		"records null":                 `{"v":1,"product":"1.0.0","pack":"12","records":null}`,
+		"records an object":            `{"v":1,"product":"1.0.0","pack":"12","records":{}}`,
+		"product a number":             strings.Replace(good, `"product":"1.0.0"`, `"product":1`, 1),
+		"product null":                 strings.Replace(good, `"product":"1.0.0"`, `"product":null`, 1),
+		"a record that is a string":    head + `"miss"]}`,
+		"a record of no kind":          head + `{"tier":"near"}]}`,
+		"a record of an unknown kind":  head + `{"k":"request","path":"/a"}]}`,
+		"a record kind in upper case":  head + strings.Replace(miss, `"miss"`, `"MISS"`, 1) + `]}`,
+		"a miss with a path":           head + strings.Replace(miss, `"n":3`, `"n":3,"path":"/a"`, 1) + `]}`,
+		"a miss with a source":         head + strings.Replace(miss, `"n":3`, `"n":3,"source":"192.0.2.7"`, 1) + `]}`,
+		"a miss with a rule":           head + strings.Replace(miss, `"n":3`, `"n":3,"rule":"sqli.a-query"`, 1) + `]}`,
+		"a miss with no count":         head + strings.Replace(miss, `,"n":3`, ``, 1) + `]}`,
+		"a miss with no shape":         head + strings.Replace(miss, `"shape":"W' OR W='W",`, ``, 1) + `]}`,
+		"count zero":                   head + strings.Replace(miss, `"n":3`, `"n":0`, 1) + `]}`,
+		"count negative":               head + strings.Replace(miss, `"n":3`, `"n":-3`, 1) + `]}`,
+		"count as text":                head + strings.Replace(miss, `"n":3`, `"n":"3"`, 1) + `]}`,
+		"count with a zero in front":   head + strings.Replace(miss, `"n":3`, `"n":03`, 1) + `]}`,
+		"count too large":              head + strings.Replace(miss, `"n":3`, `"n":99999999999`, 1) + `]}`,
+		"tier":                         head + strings.Replace(miss, `"near"`, `"maybe"`, 1) + `]}`,
+		"where":                        head + strings.Replace(miss, `"query"`, `"header"`, 1) + `]}`,
+		"family":                       head + strings.Replace(miss, `"sqli"`, `"sqli.union"`, 1) + `]}`,
+		"a shape with a private word":  head + strings.Replace(miss, `W' OR`, `alice' OR`, 1) + `]}`,
+		"a shape with a number":        head + strings.Replace(miss, `W' OR`, `42' OR`, 1) + `]}`,
+		"a shape outside ASCII":        head + strings.Replace(miss, `W' OR`, `é' OR`, 1) + `]}`,
+		"a shape with a zero byte":     head + strings.Replace(miss, `W' OR`, `\u0000' OR`, 1) + `]}`,
+		"a shape too long":             head + strings.Replace(miss, `W' OR`, strings.Repeat("(", shape.Max)+`' OR`, 1) + `]}`,
+		"an empty shape":               head + strings.Replace(miss, `W' OR W='W`, ``, 1) + `]}`,
+		"a wrong refusal with a count": head + `{"k":"wrong","rule":"sqli.a-query","where":"query","shape":"W'","n":1}]}`,
+		"hits with a shape":            head + `{"k":"hits","rule":"sqli.a-query","state":"observe","n":1,"shape":"W'"}]}`,
+		"hits in an unknown state":     head + `{"k":"hits","rule":"sqli.a-query","state":"on","n":1}]}`,
+		"a usage record in the list":   head + usage + `]}`,
+		"something after the list":     head + miss + `],"more":1}`,
+		"usage with records":           strings.Replace(usage, `}`, `,"records":[]}`, 1),
+		"usage with a host":            strings.Replace(usage, `}`, `,"host":"www.fixture.example"}`, 1),
+		"usage with no age":            strings.Replace(usage, `,"age":"30"`, ``, 1),
+		"usage of another os":          strings.Replace(usage, `linux`, `plan9`, 1),
+		"usage with a server version":  strings.Replace(usage, `nginx`, `nginx/1.24.0`, 1),
+		"usage with an age in days":    strings.Replace(usage, `"30"`, `"31"`, 1),
+		"usage age as a number":        strings.Replace(usage, `"30"`, `30`, 1),
+		"another message kind":         strings.Replace(usage, `"usage"`, `"miss"`, 1),
+		"message kind a number":        strings.Replace(usage, `"usage"`, `1`, 1),
+	} {
+		if b, u, err := Parse([]byte(text), v); err == nil {
+			t.Errorf("%s: read as %+v %+v", name, b, u)
+		}
+		// Padded, it is refused the same.
+		if padded, err := Pad([]byte(text)); err == nil {
+			if _, _, err := Parse(padded, v); err == nil {
+				t.Errorf("%s, padded: read", name)
+			}
+		}
+	}
+	// A word outside the vocabulary is refused only by a reader that has
+	// the vocabulary.
+	other := head + strings.Replace(miss, `W' OR`, `fixture' OR`, 1) + `]}`
+	if _, err := Decode([]byte(other), v); err == nil {
+		t.Error("a word outside the vocabulary was read")
+	}
+	if _, err := Decode([]byte(other), nil); err != nil {
+		t.Errorf("with no vocabulary: %v", err)
+	}
+}
+
+// FuzzDecode: the reader never panics on any bytes, and what it reads it
+// writes back to the same message.
+func FuzzDecode(f *testing.F) {
+	v := fixtureVocabulary()
+	plain, err := fixtureBatch().Encode(v)
+	if err != nil {
+		f.Fatal(err)
+	}
+	usage, err := (&Usage{OS: "windows", Product: "1.0.0", Pack: "12", Server: "iis", Age: "more"}).Encode()
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, seed := range [][]byte{
+		nil, plain, usage, bytes.TrimRight(plain, " "), []byte("{"), []byte(`{"v":1`), []byte(`{"v":1,"records":[{`), []byte(`{"v":1,"k":"usage"}`),
+		[]byte(`{"v":1,"product":"1","pack":"1","records":[[[[[[[[`), []byte(`{"v":1,"product":"\ud800","pack":"1","records":[]}`),
+		[]byte(`{"v":1,"product":"1","pack":"1","records":[{"k":"hits","rule":"a","state":"held","n":1e9}]}`),
+		[]byte("{\"v\":1,\"product\":\"1\",\"pack\":\"1\",\"records\":[{\"k\":\"wrong\",\"rule\":\"a\",\"where\":\"path\",\"shape\":\"\xff\"}]}"),
+		bytes.Repeat([]byte("["), 4096), bytes.Repeat([]byte(`{"v":`), 2000), make([]byte, Large+1),
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		for _, vocab := range []*shape.Vocabulary{v, nil} {
+			b, u, err := Parse(data, vocab)
+			if err != nil {
+				if b != nil || u != nil {
+					t.Fatal("a message and an error")
+				}
+				continue
+			}
+			if (b == nil) == (u == nil) || len(data) > Large {
+				t.Fatalf("read %d bytes as %v %v", len(data), b, u)
+			}
+			var again []byte
+			if b != nil {
+				again, err = b.Encode(vocab)
+			} else {
+				again, err = u.Encode()
+			}
+			if err != nil {
+				t.Fatalf("what was read is not written: %v", err)
+			}
+			b2, u2, err := Parse(again, vocab)
+			if err != nil || !reflect.DeepEqual(b, b2) || !reflect.DeepEqual(u, u2) {
+				t.Fatalf("written and read again: %v", err)
+			}
+		}
+	})
+}

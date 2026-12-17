@@ -154,6 +154,14 @@ func TestValid(t *testing.T) {
 			t.Errorf("Valid(%q) = %v, want %v", shape, got, want)
 		}
 	}
+	for shape, want := range map[string]bool{"W' or alice='W\r\n\t": true, "": false, "W\x00": false, "caf\xc3\xa9": false, "\x7f": false} {
+		if InAlphabet([]byte(shape)) != want {
+			t.Errorf("InAlphabet(%q) = %v", shape, !want)
+		}
+	}
+	if !InAlphabet(bytes.Repeat([]byte("'"), Max)) || InAlphabet(bytes.Repeat([]byte("'"), Max+1)) {
+		t.Fatal("the limit of the alphabet check is not Max bytes")
+	}
 	// The length is part of it.
 	if !Valid(bytes.Repeat([]byte("'"), Max), v) || Valid(bytes.Repeat([]byte("'"), Max+1), v) {
 		t.Fatal("the limit is not Max bytes")
@@ -182,8 +190,9 @@ func FuzzValid(f *testing.F) {
 	}
 	v := fixtureVocabulary()
 	f.Fuzz(func(t *testing.T, data []byte) {
-		Valid(data, v)
-		Valid(data, nil)
+		if (Valid(data, v) || Valid(data, nil)) && !InAlphabet(data) {
+			t.Fatalf("%q is valid and not in the alphabet", data)
+		}
 		for _, vocab := range []*Vocabulary{v, nil} {
 			got, _, cut := Of(nil, data, vocab)
 			if len(got) > Max {
