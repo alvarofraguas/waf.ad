@@ -418,8 +418,8 @@ func escapeAll(data []byte) string {
 
 // TestEveryPatternMatchesInAnyCase is the guard for the upper-case duplicates
 // this pack no longer carries: every pattern, written in upper case, in lower
-// case, and with each space widened to a run, still hits under its own id in
-// its own place.
+// case, with each space widened to a run, and inside an inline comment,
+// still hits under its own id in its own place.
 func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 	rule := loadCore(t)
 	m := frontdoor.NewMatcher(rule.Patterns)
@@ -427,8 +427,8 @@ func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 		if strings.Contains(p.ID, "-uc-") {
 			t.Errorf("pattern %s: an upper-case duplicate; the matcher folds case", p.ID)
 		}
-		if strings.TrimSpace(folded(p.Match)) == "" || bytes.Contains(p.Match, []byte("/*")) {
-			continue // matched exactly only (README, "Changing the pack")
+		if strings.TrimSpace(folded(p.Match)) == "" {
+			continue // nothing but white space: matched exactly only (README, "Changing the pack")
 		}
 		if p.Where == "method" {
 			// A method is matched as sent: methods are case-sensitive
@@ -447,6 +447,14 @@ func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 			"upper case":    asciiCase(p.Match, true),
 			"lower case":    asciiCase(p.Match, false),
 			"spaces as run": bytes.ReplaceAll(asciiCase(p.Match, true), []byte(" "), []byte(" \t ")),
+		}
+		if p.Where != "query-end" {
+			// Inside an inline comment, which the folded copy reads as one
+			// space. A pattern for the end of a value cannot stand there:
+			// the comment's own end follows it.
+			spellings["upper case in a comment"] = []byte("/*" + string(asciiCase(p.Match, true)) + "*/")
+			spellings["upper case in a comment with text"] = []byte("/* a " + string(asciiCase(p.Match, true)) + " b */")
+			spellings["upper case between comments"] = []byte("/* a */" + string(asciiCase(p.Match, true)) + "/* b */")
 		}
 		for name, spelled := range spellings {
 			var raw string
@@ -629,4 +637,56 @@ func TestTagPatternsHoldForEverySpellingOfTheTag(t *testing.T) {
 			}
 		}
 	}
+}
+
+// BenchmarkMatch measures the match of one request against core.json: the
+// head of a GET with a query, and a form body of four kilobytes, without and
+// with an inline comment in it. It is a measurement, not a gate.
+func BenchmarkMatch(b *testing.B) {
+	data, err := os.ReadFile("rules/core.json")
+	if err != nil {
+		b.Fatal(err)
+	}
+	var rule pack.RulePart
+	if err := json.Unmarshal(data, &rule); err != nil {
+		b.Fatal(err)
+	}
+	m := frontdoor.NewMatcher(rule.Patterns)
+	head := &frontdoor.Request{Method: "GET", Host: fixtureHost, Path: "/shop/items", RawQuery: "category=shoes&sort=price&page=2&q=red+running+shoes+size+42"}
+	text := strings.Repeat("title=Quarterly+report&note=The+figures+for+the+third+quarter+are+attached%2C+see+page+4.&", 46)
+	for name, body := range map[string][]byte{
+		"body-4k":         []byte(text),
+		"body-4k-comment": []byte(text[:2000] + "a=/*+draft+*/&" + text[2000:]),
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.SetBytes(int64(len(body)))
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				scan := m.NewBodyScan()
+				scan.Write(body)
+				scan.Finish()
+				if len(scan.Hits()) != 0 {
+					b.Fatalf("hits %v", scan.Hits())
+				}
+			}
+		})
+	}
+	b.Run("head", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if hits := m.MatchHead(head); len(hits) != 0 {
+				b.Fatalf("hits %v", hits)
+			}
+		}
+	})
+	commented := *head
+	commented.RawQuery += "&note=a+/*+draft+*/+b"
+	b.Run("head-comment", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if hits := m.MatchHead(&commented); len(hits) != 0 {
+				b.Fatalf("hits %v", hits)
+			}
+		}
+	})
 }

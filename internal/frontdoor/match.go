@@ -155,13 +155,20 @@ type Hit struct {
 // shellSkipped); nil when the set has none. markup is the tag patterns
 // written for the markup view (markup.go), nil when the set has none, and
 // again the tags that view writes again before each attribute.
+//
+// kept and keptShell are folded and shell for the copy folded with its
+// comments kept (folder.keep). They are the same automatons as folded and
+// shell unless a pattern of the set holds "/*"; same says which.
 type patternSet struct {
-	auto   *automaton
-	folded *automaton
-	shell  *automaton
-	markup *automaton
-	again  map[string]bool
-	ids    []string
+	auto      *automaton
+	folded    *automaton
+	shell     *automaton
+	kept      *automaton
+	keptShell *automaton
+	same      bool
+	markup    *automaton
+	again     map[string]bool
+	ids       []string
 }
 
 // shellPrefix is the category whose patterns are matched on the command
@@ -188,8 +195,8 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		return nil
 	}
 	set := &patternSet{}
-	var lits, folded, shell, markup [][]byte
-	any, anyMarkup := false, false
+	var lits, folded, shell, markup, kept, keptShell [][]byte
+	any, anyMarkup, anyKeptShell, same := false, false, false, true
 	for _, p := range patterns {
 		set.ids = append(set.ids, p.ID)
 		lits = append(lits, p.Match)
@@ -198,6 +205,11 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		sh := shellPattern(p, f)
 		shell = append(shell, sh)
 		any = any || sh != nil
+		k := keptPattern(p.Match)
+		ksh := shellPattern(p, k)
+		kept, keptShell = append(kept, k), append(keptShell, ksh)
+		anyKeptShell = anyKeptShell || ksh != nil
+		same = same && bytes.Equal(k, f)
 		mk := markupPattern(p)
 		markup = append(markup, mk)
 		anyMarkup = anyMarkup || mk != nil
@@ -215,6 +227,14 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 	}
 	if anyMarkup {
 		set.markup = newAutomaton(markup)
+	}
+	set.same = same
+	set.kept, set.keptShell = set.folded, set.shell
+	if !same {
+		set.kept, set.keptShell = newAutomaton(kept), nil
+		if anyKeptShell {
+			set.keptShell = newAutomaton(keptShell)
+		}
 	}
 	return set
 }
@@ -367,6 +387,13 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 	folded := foldBytes(make([]byte, 0, len(data)), data)
 	s.folded.scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
 	s.shell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
+	if bytes.Contains(data, commentOpen) {
+		// The copy with its comments kept; without a comment it is the
+		// folded copy.
+		folded = foldKept(folded[:0], data)
+		s.kept.scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
+		s.keptShell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
+	}
 	if s.markup != nil {
 		// The folded copy is done with; its buffer holds the markup view.
 		s.markup.scan(0, markupBytes(folded[:0], data, s.again), func(i int32) { l.add(s.ids[i], where, true) })
@@ -460,7 +487,8 @@ func (t *transform) feed(p []byte, final bool) []byte {
 // sent, percent-decoded twice, and with JSON string escapes removed; the two
 // normalized forms are then matched again folded, and the folded forms once
 // more as a command line reads them, and the two normalized forms in the
-// markup view (markup.go). The nine automaton states, the place in a tag
+// markup view (markup.go), and from the first "/*" on folded with comments
+// kept (keptScan). The automaton states, the place in a tag
 // and a few carried bytes (an escape or a comment cut by a window edge) are
 // all it keeps.
 type BodyScan struct {
@@ -472,6 +500,7 @@ type BodyScan struct {
 	decodedMarkup, quotedMarkup int32
 	markDecoded, markQuoted     transform
 	markDecodedSt, markQuotedSt tagReader
+	keptDecoded, keptQuoted     keptScan
 	pct1, pct2, js              transform
 	foldDecoded, foldQuoted     transform
 	foldDecodedSt, foldQuotedSt folder
@@ -497,6 +526,40 @@ func newBodyScan(set *patternSet, ends []endPattern) *BodyScan {
 		s.markQuoted.fn = s.markQuotedSt.read
 	}
 	return s
+}
+
+// keptScan is the match over one normalized form folded with its comments
+// kept. Up to the first "/*" that folding is the folded copy, byte for
+// byte, so the scan starts there, from the state the folded scan is in: a
+// body with no comment costs one search for "/*" and nothing else.
+type keptScan struct {
+	on           bool
+	st           folder
+	tr           transform
+	state, shell int32
+}
+
+// feed matches the next window d of the form. fold, st, state and shell are
+// the folded scan of the same form as they stand before d.
+func (k *keptScan) feed(set *patternSet, fold *transform, st *folder, state, shell int32, d []byte, final bool, add func(int32)) {
+	if !k.on {
+		// A "/" the folder holds back may open a comment with this
+		// window's first byte.
+		if set.same && !bytes.Contains(d, commentOpen) && !(len(fold.pend) > 0 && len(d) > 0 && d[0] == '*') {
+			return
+		}
+		k.on = true
+		k.st = *st
+		k.st.keep = true
+		k.tr.fn = k.st.fold
+		k.tr.pend = append(k.tr.pend[:0], fold.pend...)
+		if set.same {
+			k.state, k.shell = state, shell
+		}
+	}
+	out := k.tr.feed(d, final)
+	k.state = set.kept.scan(k.state, out, add)
+	k.shell = set.keptShell.scanSkipping(k.shell, out, true, add)
 }
 
 // ViewScan is the match over one more normalized copy of body content,
@@ -545,6 +608,8 @@ func (s *BodyScan) feed(p []byte, final bool) {
 	s.quoted = a.scan(s.quoted, q, func(i int32) { s.list.add(s.set.ids[i], "body", true) })
 	f := s.set.folded
 	add := func(i int32) { s.list.add(s.set.ids[i], "body", true) }
+	s.keptDecoded.feed(s.set, &s.foldDecoded, &s.foldDecodedSt, s.decodedFolded, s.decodedShell, d, final, add)
+	s.keptQuoted.feed(s.set, &s.foldQuoted, &s.foldQuotedSt, s.quotedFolded, s.quotedShell, q, final, add)
 	df, qf := s.foldDecoded.feed(d, final), s.foldQuoted.feed(q, final)
 	s.decodedFolded = f.scan(s.decodedFolded, df, add)
 	s.quotedFolded = f.scan(s.quotedFolded, qf, add)
