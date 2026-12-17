@@ -102,6 +102,14 @@
 // With a file it verifies that file with the host's rules key and leaves
 // it for the running agent, for a host whose notifier reaches no network.
 //
+// "agent misses" prints the shapes the host kept of requests that passed
+// after a refusal (SPEC.md section 6.11), for each day kept, as the plain
+// text of the batches that would hold them. "agent report CASE" prints what
+// a report of a wrong refusal holds (the rule, the place, the versions and
+// the shape of the refused value, never the value) and the address of the
+// filled-in issue form; -wrong also keeps the record with the day's. Neither
+// makes a network call.
+//
 // "agent settings" prints the host settings (SPEC.md section 11.5): a short
 // list of thresholds about the host's own upkeep, such as whether it may
 // restart by itself to finish security updates. With NAME VALUE it sets one
@@ -145,6 +153,8 @@ const usage = `usage:
   agent addpack -dir DIR [-host NAME] [-config FILE] FILE
   agent status  -dir DIR
   agent settings -dir DIR [NAME VALUE | -unset NAME]
+  agent misses -dir DIR
+  agent report -dir DIR [-wrong] CASE
   agent rules -dir DIR [FILE]
   agent egress  -dir DIR [-remove] [-print]
   agent blocks  -dir DIR -remove [-print]
@@ -508,6 +518,35 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			return errors.New("settings takes nothing, NAME VALUE, or -unset NAME")
 		}
 		return agent.PrintHostSettings(*dir, stdout)
+	case "misses":
+		if err := needDir(0); err != nil {
+			return err
+		}
+		return agent.PrintMisses(*dir, stdout)
+	case "report":
+		wrong := fs.Bool("wrong", false, "keep the refusal as wrong with the day's records, for the next batch")
+		if err := needDir(1); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("report takes the number of a case")
+		}
+		id, err := strconv.ParseUint(fs.Arg(0), 10, 64)
+		if err != nil {
+			return fmt.Errorf("report: %q is not the number of a case", fs.Arg(0))
+		}
+		r, err := agent.ReportCase(*dir, id)
+		if err != nil {
+			return err
+		}
+		r.Print(stdout)
+		if *wrong {
+			if err := r.MarkWrong(*dir); err != nil {
+				return err
+			}
+			fmt.Fprintln(stdout, "\nmarked as wrong; the running agent keeps the record on its next pass while \"telemetry\" is 1 or 2")
+		}
+		return nil
 	case "rules":
 		if err := needDir(1); err != nil {
 			return err

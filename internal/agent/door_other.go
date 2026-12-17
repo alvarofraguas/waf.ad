@@ -17,3 +17,6 @@ var hostRefuse func(context.Context, Site, string, bool) error
 
 // hostEdgeFix is nil: there is no front door entry here.
 var hostEdgeFix func(context.Context, Site, operator.Verb, string, string, string) error
+
+// hostMissPath is nil for the same reason.
+var hostMissPath func(context.Context, Site, string, string) error

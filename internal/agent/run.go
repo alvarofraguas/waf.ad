@@ -72,6 +72,7 @@ func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 	a.watchCgroups(ctx, now)
 	a.retain(now)
 	a.PollHits(now)
+	a.pollMisses(ctx, now, slow)
 	a.pollFeed(ctx, now)
 	a.expireWatching(now)
 	a.endBlocks(ctx, now)

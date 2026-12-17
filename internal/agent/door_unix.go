@@ -12,9 +12,10 @@ import (
 )
 
 var (
-	hostUnblock = unblockThrough(dialDoor)
-	hostRefuse  = refuseThrough(dialDoor)
-	hostEdgeFix = fixThrough(dialDoor)
+	hostUnblock  = unblockThrough(dialDoor)
+	hostRefuse   = refuseThrough(dialDoor)
+	hostEdgeFix  = fixThrough(dialDoor)
+	hostMissPath = missPathThrough(dialDoor)
 )
 
 // dialDoor connects to the unix socket of the front door's operator entry.

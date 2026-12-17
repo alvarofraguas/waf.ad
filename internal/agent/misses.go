@@ -1,0 +1,749 @@
+package agent
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"web-edge-agent/internal/build"
+	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/eventlog"
+	"web-edge-agent/internal/frontdoor"
+	"web-edge-agent/telemetry/batch"
+)
+
+// The agent's part of SPEC.md section 6.11. The front doors keep the shape
+// of a request that passed after a refusal; the agent tells them the level
+// of "telemetry" in force, takes their records of the day into one store
+// for the host, writes each to the operator's event file, and keeps what a
+// later batch would hold. Nothing here is sent anywhere: the agent makes no
+// outbound call, and the sender is the notifier's work.
+//
+// A record holds a tier, a rule family or a pattern id, a place, a shape
+// and a count. It holds no source, no path, no host, no field name and no
+// time finer than the day.
+
+const (
+	// FileMisses is the store of the last days' records, in the agent's
+	// directory.
+	FileMisses = "misses.json"
+	// FileWrongOffered is where "agent report -wrong" leaves the record of
+	// a refusal the operator marked as wrong, for the running agent.
+	FileWrongOffered = "wrong.offered"
+
+	// MissDays is how many days of records are kept.
+	MissDays = 7
+	// MissPerDay is the most different records the host keeps in a day.
+	MissPerDay = frontdoor.MissPerDay
+	// maxRefusedKept bounds the shapes of refused values kept for "agent
+	// report", and maxWrongOffered the file of marked refusals.
+	maxRefusedKept  = 2048
+	maxWrongOffered = 64 << 10
+	maxMissStore    = 8 << 20
+	// provenEvery is the least time between two requests to the front
+	// doors of one unit for the shapes of what passed.
+	provenEvery = 10 * time.Second
+
+	datasetMiss = "wafad.miss"
+	// IssueURL is where a wrong refusal is reported, and IssueTemplate the
+	// form of the public repository it opens.
+	IssueURL      = "https://github.com/alvarofraguas/waf.ad/issues/new"
+	IssueTemplate = "wrong-refusal.yml"
+)
+
+// missEntry is one record of a day. A miss is counted by each front door
+// for itself: From holds the count each last reported, by a key that stands
+// for the front door, and N is their sum. Taken is the part of N a sender
+// already took, and Logged the count the event file last said.
+type missEntry struct {
+	Kind   string         `json:"k"`
+	Tier   string         `json:"tier,omitempty"`
+	Family string         `json:"family,omitempty"`
+	Rule   string         `json:"rule,omitempty"`
+	Where  string         `json:"where"`
+	Shape  string         `json:"shape"`
+	N      int            `json:"n,omitempty"`
+	From   map[string]int `json:"from,omitempty"`
+	Taken  int            `json:"taken,omitempty"`
+	Sent   bool           `json:"sent,omitempty"`
+	Logged int            `json:"logged,omitempty"`
+}
+
+func (e *missEntry) key() string {
+	return e.Kind + "\x00" + e.Tier + "\x00" + e.Family + "\x00" + e.Rule + "\x00" + e.Where + "\x00" + e.Shape
+}
+
+// record is the entry as a batch holds it, with n as its count.
+func (e *missEntry) record(n int) batch.Record {
+	if e.Kind == batch.KindWrong {
+		return batch.Wrong(e.Rule, e.Where, e.Shape)
+	}
+	return batch.Miss(e.Tier, e.Family, e.Where, e.Shape, n)
+}
+
+// refusedKept is the shape of a value a pattern rule refused, kept for
+// "agent report".
+type refusedKept struct {
+	Rule  string `json:"rule"`
+	Where string `json:"where"`
+	Shape string `json:"shape"`
+	Day   string `json:"day"`
+}
+
+// missStore is FileMisses.
+type missStore struct {
+	Schema int `json:"schema"`
+	// Days holds the records by UTC date.
+	Days map[string][]*missEntry `json:"days,omitempty"`
+	// Refused holds the shapes of refused values by the id a hit names.
+	Refused map[string]refusedKept `json:"refused,omitempty"`
+}
+
+func missDate(t time.Time) string { return t.UTC().Format("2006-01-02") }
+
+// loadMisses reads the store of dir. A missing file is an empty store; a
+// file that cannot be read is an error and an empty store.
+func loadMisses(dir string) (*missStore, error) {
+	st := &missStore{Schema: 1}
+	data, err := os.ReadFile(filepath.Join(dir, FileMisses))
+	if err == nil && len(data) > maxMissStore {
+		err = errors.New(FileMisses + " is too large")
+	}
+	if err == nil {
+		err = json.Unmarshal(data, st)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil || st.Schema != 1 {
+		st = &missStore{Schema: 1}
+	}
+	if st.Days == nil {
+		st.Days = map[string][]*missEntry{}
+	}
+	if st.Refused == nil {
+		st.Refused = map[string]refusedKept{}
+	}
+	return st, err
+}
+
+func (st *missStore) save(dir string) error {
+	data, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(dir, FileMisses), append(data, '\n'), 0o600)
+}
+
+// prune drops the days older than MissDays and the refused shapes of those
+// days. It reports whether anything went.
+func (st *missStore) prune(now time.Time) bool {
+	oldest := missDate(now.AddDate(0, 0, -(MissDays - 1)))
+	changed := false
+	for day := range st.Days {
+		if day < oldest {
+			delete(st.Days, day)
+			changed = true
+		}
+	}
+	for id, r := range st.Refused {
+		if r.Day < oldest {
+			delete(st.Refused, id)
+			changed = true
+		}
+	}
+	return changed
+}
+
+// find returns the entry of a day with the key of e, or adds e when the day
+// holds fewer than MissPerDay. It returns nil when the day is full.
+func (st *missStore) find(day string, e *missEntry) *missEntry {
+	key := e.key()
+	for _, have := range st.Days[day] {
+		if have.key() == key {
+			return have
+		}
+	}
+	if len(st.Days[day]) >= MissPerDay {
+		return nil
+	}
+	st.Days[day] = append(st.Days[day], e)
+	return e
+}
+
+// merge takes what one front door wrote: its records of its day, and the
+// shapes of the values it refused. The front door's counts only grow in a
+// day, so the higher of the kept and the reported count stands; reading the
+// same file twice changes nothing. It reports whether the store changed.
+func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) bool {
+	changed := false
+	// A file of a day the store no longer keeps, or of a day to come, is
+	// not taken.
+	if f.Day >= missDate(now.AddDate(0, 0, -(MissDays-1))) && f.Day <= missDate(now.Add(24*time.Hour)) {
+		for _, r := range f.Records {
+			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
+			if rec.Check(nil) != nil {
+				continue
+			}
+			e := st.find(f.Day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, Shape: r.Shape})
+			if e == nil || e.From[origin] >= r.N {
+				continue
+			}
+			if e.From == nil {
+				e.From = map[string]int{}
+			}
+			e.N += r.N - e.From[origin]
+			e.From[origin] = r.N
+			changed = true
+		}
+	}
+	for _, r := range f.Refused {
+		if _, ok := st.Refused[r.ID]; ok || len(st.Refused) >= maxRefusedKept {
+			continue
+		}
+		if batch.Wrong(r.Rule, r.Where, r.Shape).Check(nil) != nil {
+			continue
+		}
+		st.Refused[r.ID] = refusedKept{Rule: r.Rule, Where: r.Where, Shape: r.Shape, Day: missDate(now)}
+		changed = true
+	}
+	return changed
+}
+
+// addWrong keeps the record of a refusal the operator marked as wrong, once
+// for the day.
+func (st *missStore) addWrong(rec batch.Record, now time.Time) bool {
+	if rec.Kind != batch.KindWrong || rec.Check(nil) != nil {
+		return false
+	}
+	day := missDate(now)
+	e := &missEntry{Kind: batch.KindWrong, Rule: rec.Rule, Where: rec.Where, Shape: rec.Shape}
+	before := len(st.Days[day])
+	return st.find(day, e) == e && len(st.Days[day]) > before
+}
+
+// records returns the records of one day as a batch holds them, the most
+// counted first.
+func (st *missStore) records(day string) []batch.Record {
+	var out []batch.Record
+	for _, e := range st.Days[day] {
+		out = append(out, e.record(e.N))
+	}
+	sortRecords(out)
+	return out
+}
+
+func sortRecords(recs []batch.Record) {
+	sort.SliceStable(recs, func(i, j int) bool {
+		if recs[i].N != recs[j].N {
+			return recs[i].N > recs[j].N
+		}
+		a, b := recs[i], recs[j]
+		return a.Kind+a.Tier+a.Family+a.Rule+a.Where+a.Shape < b.Kind+b.Tier+b.Family+b.Rule+b.Where+b.Shape
+	})
+}
+
+// take returns what a sender has not had yet of the days kept, as records,
+// the most counted first, and marks it taken: a miss with the count since
+// the last take, a wrong refusal once.
+func (st *missStore) take() []batch.Record {
+	var out []batch.Record
+	for _, entries := range st.Days {
+		for _, e := range entries {
+			switch {
+			case e.Kind == batch.KindWrong && !e.Sent:
+				e.Sent = true
+				out = append(out, e.record(0))
+			case e.Kind == batch.KindMiss && e.N > e.Taken:
+				out = append(out, e.record(e.N-e.Taken))
+				e.Taken = e.N
+			}
+		}
+	}
+	// The same shape on two days is one record of the batch.
+	merged := out[:0]
+	at := map[string]int{}
+	for _, r := range out {
+		key := r.Kind + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Rule + "\x00" + r.Where + "\x00" + r.Shape
+		if i, ok := at[key]; ok {
+			merged[i].N = min(merged[i].N+r.N, batch.MaxCount)
+			continue
+		}
+		at[key] = len(merged)
+		merged = append(merged, r)
+	}
+	sortRecords(merged)
+	return merged
+}
+
+// telemetry is the level of the setting in force: the host's value over the
+// pack's, 0 with no pack.
+func (a *Agent) telemetry() int {
+	p := a.store.Current()
+	if p == nil {
+		return frontdoor.TelemetryOff
+	}
+	return min(max(a.setting(p, ThresholdTelemetry, 0), frontdoor.TelemetryOff), frontdoor.TelemetrySend)
+}
+
+// packName is how a batch names the pack in force: its sequence number, and
+// after a "+" that of the rules update laid over it.
+func packName(sequence, rules uint64) string {
+	name := strconv.FormatUint(sequence, 10)
+	if rules > 0 {
+		name += "+" + strconv.FormatUint(rules, 10)
+	}
+	return name
+}
+
+// originKey stands for one front door in the store. It is not its path.
+func originKey(stateDir string) string {
+	return strings.TrimPrefix(hashKey("", stateDir), ":")[:12]
+}
+
+// doorDirs returns the state directories of the front doors, each once,
+// with a site of each.
+func (a *Agent) doorDirs() (dirs []string, sites map[string]Site) {
+	sites = map[string]Site{}
+	for _, site := range a.cfg.Sites {
+		if site.HitQueue == "" {
+			continue
+		}
+		dir := filepath.Dir(site.HitQueue)
+		if _, ok := sites[dir]; !ok {
+			sites[dir] = site
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs, sites
+}
+
+// pollMisses is the agent's pass over section 6.11: the front doors are
+// told the level in force, and with a level above 0 their records are
+// taken.
+func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
+	level := a.telemetry()
+	a.placeTelemetry(ctx, level, slow)
+	if level == frontdoor.TelemetryOff {
+		// Nothing is recorded. What was kept before leaves with its day.
+		if a.misses != nil && a.misses.prune(now) {
+			a.saveMisses()
+		}
+		return
+	}
+	st := a.missStore()
+	changed := st.prune(now)
+	dirs, _ := a.doorDirs()
+	for _, dir := range dirs {
+		// The file is read only when it is another than last time.
+		info, err := os.Lstat(filepath.Join(dir, frontdoor.FileMisses))
+		if err != nil {
+			continue
+		}
+		stamp := fmt.Sprintf("%d/%d", info.Size(), info.ModTime().UnixNano())
+		if a.missSeen[dir] == stamp {
+			continue
+		}
+		f, ok, err := frontdoor.ReadMisses(dir)
+		if err != nil {
+			a.logf("telemetry: %v", err)
+		}
+		if a.missSeen == nil {
+			a.missSeen = map[string]string{}
+		}
+		a.missSeen[dir] = stamp
+		if ok && st.merge(originKey(dir), f, now) {
+			changed = true
+		}
+	}
+	if a.takeWrongOffered(st, now) {
+		changed = true
+	}
+	if a.logMisses(st, now) {
+		changed = true
+	}
+	if changed {
+		a.saveMisses()
+	}
+}
+
+func (a *Agent) missStore() *missStore {
+	if a.misses == nil {
+		st, err := loadMisses(a.dir)
+		if err != nil {
+			a.logf("telemetry: %s was not read and starts empty: %v", FileMisses, err)
+		}
+		a.misses = st
+	}
+	return a.misses
+}
+
+func (a *Agent) saveMisses() {
+	if err := a.misses.save(a.dir); err != nil {
+		a.logf("telemetry: %s not written: %v", FileMisses, err)
+	}
+}
+
+// placeTelemetry writes the level where each front door reads it and tells
+// the front door to read again. A front door with no file runs at level 0,
+// so none is written while the level was never above it. A front door that
+// could not be told is told again on a slow pass.
+func (a *Agent) placeTelemetry(ctx context.Context, level int, slow bool) {
+	want := frontdoor.TelemetryFile(level)
+	dirs, sites := a.doorDirs()
+	for _, dir := range dirs {
+		path := filepath.Join(dir, frontdoor.FileTelemetry)
+		have, err := os.ReadFile(path)
+		same := err == nil && bytes.Equal(have, want)
+		if errors.Is(err, os.ErrNotExist) && level == frontdoor.TelemetryOff {
+			continue
+		}
+		if told, ok := a.telemetryTold[dir]; same && ok && told == level {
+			continue
+		}
+		failed := a.telemetryFailed[dir] == level+1
+		if failed && !slow {
+			continue
+		}
+		site := sites[dir]
+		err = nil
+		if !same {
+			err = placeFile(path, want)
+		}
+		if err == nil {
+			err = a.run(ctx, ReloadCommands(a.env.GOOS, site.Port))
+		}
+		if a.telemetryTold == nil {
+			a.telemetryTold, a.telemetryFailed = map[string]int{}, map[string]int{}
+		}
+		if err != nil {
+			if !failed {
+				a.logf("telemetry: site %s: the front door was not told level %d: %v", site.Name, level, err)
+			}
+			a.telemetryFailed[dir] = level + 1
+			continue
+		}
+		a.telemetryTold[dir] = level
+		delete(a.telemetryFailed, dir)
+		a.logf("telemetry: site %s: the front door runs at level %d", site.Name, level)
+	}
+}
+
+// missLine is one line of the event file for a record of a miss (SPEC.md
+// section 13.2). It names no source and no path.
+type missLine struct {
+	Time    string `json:"@timestamp"`
+	Kind    string `json:"event.kind"`
+	Dataset string `json:"event.dataset"`
+	Product string `json:"observer.product"`
+	Type    string `json:"observer.type"`
+	Host    string `json:"host.name,omitempty"`
+	Tier    string `json:"wafad.miss.tier"`
+	Family  string `json:"wafad.miss.family"`
+	Where   string `json:"wafad.miss.where"`
+	Shape   string `json:"wafad.miss.shape"`
+	Count   int    `json:"wafad.miss.count"`
+}
+
+// logMisses writes a line for each miss of today whose count the event file
+// has not said. It reports whether the store changed.
+func (a *Agent) logMisses(st *missStore, now time.Time) bool {
+	p := a.store.Current()
+	if p == nil || p.Site.Thresholds[ThresholdEventLog] == 0 {
+		return false
+	}
+	changed := false
+	for _, e := range st.Days[missDate(now)] {
+		if e.Kind != batch.KindMiss || e.Logged == e.N {
+			continue
+		}
+		if a.events == nil {
+			a.events = eventlog.Open(filepath.Join(a.dir, FileEvents))
+		}
+		if mb := p.Site.Thresholds[ThresholdEventLogMB]; mb > 0 {
+			a.events.SetMax(int64(mb) << 20)
+		}
+		a.events.Write(missLine{Time: now.UTC().Format("2006-01-02T15:04:05.000Z"), Kind: "event", Dataset: datasetMiss,
+			Product: "WAF.ad", Type: "waf", Host: a.cfg.Host, Tier: e.Tier, Family: e.Family, Where: e.Where, Shape: e.Shape, Count: e.N})
+		e.Logged, changed = e.N, true
+	}
+	return changed
+}
+
+// missProven asks the front doors of a unit to record, as proven misses,
+// the shapes of what passed to the pages the agent ties an event of that
+// unit to: the pages that were sent a command pattern shortly before. The
+// records come back with the front door's file.
+func (a *Agent) missProven(ctx context.Context, s Signal, now time.Time) {
+	if s.Unit == "" || a.env.MissPath == nil || a.telemetry() == frontdoor.TelemetryOff {
+		return
+	}
+	if at, ok := a.provenAt[s.Unit]; ok && now.Sub(at) < provenEvery {
+		return
+	}
+	p := a.store.Current()
+	asked := false
+	for _, site := range a.sitesOfUnit(p, s.Unit) {
+		for _, sp := range a.suspects[site.Name] {
+			family, ok := frontdoor.MissFamily(sp.rule)
+			if !ok || s.At.Sub(sp.at) > suspectWindow {
+				continue
+			}
+			asked = true
+			if err := a.doorAnswered(site, a.env.MissPath(ctx, site, family, sp.path)); err != nil {
+				a.logf("telemetry: site %s: %v", site.Name, err)
+			}
+		}
+	}
+	if asked {
+		if a.provenAt == nil {
+			a.provenAt = map[string]time.Time{}
+		}
+		a.provenAt[s.Unit] = now
+	}
+}
+
+// TakeMisses returns the records no sender has had yet, as a batch holds
+// them, the most counted first, and marks them taken: the next call returns
+// only what came since. It is what the sender of section 6.11 will call;
+// the agent itself sends nothing. With "telemetry" below 2 it returns
+// nothing and marks nothing.
+//
+// The records are those of misses and of refusals marked as wrong. The
+// daily counts of the patterns a rules update brought (batch.Hits) are kept
+// elsewhere and join the batch in hitRecords.
+func (a *Agent) TakeMisses(now time.Time) []batch.Record {
+	if a.telemetry() != frontdoor.TelemetrySend {
+		return nil
+	}
+	st := a.missStore()
+	st.prune(now)
+	recs := append(st.take(), a.hitRecords(now)...)
+	if len(recs) > 0 {
+		a.saveMisses()
+	}
+	return recs
+}
+
+// hitRecords is where the day's counts of the patterns on probation join a
+// batch. Nothing counts them yet.
+func (a *Agent) hitRecords(time.Time) []batch.Record { return nil }
+
+// takeWrongOffered takes the records "agent report -wrong" left.
+func (a *Agent) takeWrongOffered(st *missStore, now time.Time) bool {
+	path := filepath.Join(a.dir, FileWrongOffered)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	os.Remove(path)
+	changed := false
+	if len(data) > maxWrongOffered {
+		a.logf("telemetry: %s is too large and was dropped", FileWrongOffered)
+		return false
+	}
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var w wrongOffer
+		dec := json.NewDecoder(bytes.NewReader(line))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&w) != nil || !st.addWrong(batch.Wrong(w.Rule, w.Where, w.Shape), now) {
+			continue
+		}
+		changed = true
+		a.logf("telemetry: a refusal of rule %s was marked as wrong", cleanText(w.Rule))
+	}
+	return changed
+}
+
+// wrongOffer is one line of FileWrongOffered.
+type wrongOffer struct {
+	Rule  string `json:"rule"`
+	Where string `json:"where"`
+	Shape string `json:"shape"`
+}
+
+// packInForce returns how a batch names the pack in force of dir, or "none".
+func packInForce(dir string) string {
+	var host HostRecord
+	if _, err := readJSON(filepath.Join(dir, FileHost), &host); err != nil || host.Host == "" {
+		return "none"
+	}
+	store, err := openStore(dir, host.Host, cases.NewBook())
+	if err != nil || store.Current() == nil {
+		return "none"
+	}
+	var rules uint64
+	if u, err := RulesInForce(dir); err == nil && u != nil {
+		rules = u.Sequence
+	}
+	return packName(store.Current().Sequence, rules)
+}
+
+// PrintMisses is "agent misses": the records of each day kept, as the plain
+// text of the batches that would hold them. A day whose records do not fit
+// one batch is printed as several.
+func PrintMisses(dir string, w io.Writer) error {
+	st, err := loadMisses(dir)
+	if err != nil {
+		return err
+	}
+	days := make([]string, 0, len(st.Days))
+	for day := range st.Days {
+		days = append(days, day)
+	}
+	sort.Strings(days)
+	pack := packInForce(dir)
+	printed := false
+	for _, day := range days {
+		recs := st.records(day)
+		if len(recs) == 0 {
+			continue
+		}
+		printed = true
+		fmt.Fprintf(w, "%s: %d records\n", day, len(recs))
+		for len(recs) > 0 {
+			text, n, err := batchText(pack, recs)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "%s\n", text)
+			recs = recs[n:]
+		}
+	}
+	if !printed {
+		fmt.Fprintln(w, "no records are kept")
+	}
+	return nil
+}
+
+// batchText returns the plain text of the batch that holds as many of recs
+// as fit, without the padding, and how many it holds.
+func batchText(pack string, recs []batch.Record) (text []byte, n int, err error) {
+	for n = len(recs); n > 0; n-- {
+		b := &batch.Batch{Product: build.Stamp(), Pack: pack, Records: recs[:n]}
+		text, err = b.Encode(nil)
+		if err == nil {
+			return bytes.TrimRight(text, " "), n, nil
+		}
+		if !errors.Is(err, batch.ErrTooLarge) {
+			return nil, 0, err
+		}
+	}
+	return nil, 0, err
+}
+
+// Report is what "agent report" says of one refusal.
+type Report struct {
+	Case    uint64
+	Rule    string
+	Where   string
+	Product string
+	Pack    string
+	// Shape is the shape of the refused value, or "" when none was kept:
+	// "telemetry" was 0 at the refusal, the request was a sign-in, or no
+	// one value was refused by itself.
+	Shape string
+}
+
+// ErrNoShape says a refusal has no shape to mark as wrong.
+var ErrNoShape = errors.New("no shape of the refused value was kept for this case, so there is nothing to keep for a batch; the report above can still be filed")
+
+// ReportCase reads what the directory holds of a refusal case.
+func ReportCase(dir string, id uint64) (*Report, error) {
+	st := &savedState{}
+	if _, err := readJSON(filepath.Join(dir, FileCases), st); err != nil {
+		return nil, err
+	}
+	for _, c := range st.Cases {
+		if c.ID != id {
+			continue
+		}
+		if c.Action != cases.Reject {
+			return nil, fmt.Errorf("case %d is not a refused request (its action is %s)", id, c.Action)
+		}
+		r := &Report{Case: id, Rule: c.Rule, Where: c.Extra.RefusedWhere, Product: build.Stamp(), Pack: packInForce(dir)}
+		if c.Extra.Refused != "" {
+			if misses, err := loadMisses(dir); err == nil {
+				if kept, ok := misses.Refused[c.Extra.Refused]; ok && kept.Rule == c.Rule {
+					r.Where, r.Shape = kept.Where, kept.Shape
+				}
+			}
+		}
+		return r, nil
+	}
+	return nil, fmt.Errorf("no case %d", id)
+}
+
+// Link is the address of a new issue in the public repository with the
+// form filled in. Nothing opens it but the operator.
+func (r *Report) Link() string {
+	q := url.Values{}
+	q.Set("template", IssueTemplate)
+	q.Set("title", "Wrong refusal: "+r.Rule)
+	q.Set("rule", r.Rule)
+	q.Set("where", orDash(r.Where))
+	q.Set("product", r.Product)
+	q.Set("pack", r.Pack)
+	q.Set("shape", orDash(r.Shape))
+	return IssueURL + "?" + q.Encode()
+}
+
+// Print writes the report: the fields of the issue form, then the link.
+func (r *Report) Print(w io.Writer) {
+	fmt.Fprintf(w, "case: %d\n", r.Case)
+	fmt.Fprintf(w, "rule: %s\n", r.Rule)
+	fmt.Fprintf(w, "place: %s\n", orDash(r.Where))
+	fmt.Fprintf(w, "product: %s\n", r.Product)
+	fmt.Fprintf(w, "pack: %s\n", r.Pack)
+	if r.Shape != "" {
+		fmt.Fprintf(w, "shape: %s\n", strconv.Quote(r.Shape))
+	} else {
+		fmt.Fprintln(w, "shape: - (none was kept: \"telemetry\" was 0 when the request was refused, the request was a sign-in, or no one value was refused by itself)")
+	}
+	fmt.Fprintf(w, "\nThe shape holds no part of the request but its punctuation and the words of the public rules.\nTo report the refusal as wrong, open:\n%s\n", r.Link())
+}
+
+// MarkWrong is "agent report -wrong": the record of the refusal is left for
+// the running agent, which keeps it with the day's records.
+func (r *Report) MarkWrong(dir string) error {
+	if r.Shape == "" {
+		return ErrNoShape
+	}
+	rec := batch.Wrong(r.Rule, r.Where, r.Shape)
+	if err := rec.Check(nil); err != nil {
+		return err
+	}
+	line, err := json.Marshal(wrongOffer{Rule: r.Rule, Where: r.Where, Shape: r.Shape})
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, FileWrongOffered)
+	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || info.Size()+int64(len(line)) >= maxWrongOffered) {
+		return fmt.Errorf("%s is full or is not a file; the running agent takes it on its next pass", FileWrongOffered)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	w.Write(append(line, '\n'))
+	if err := w.Flush(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}

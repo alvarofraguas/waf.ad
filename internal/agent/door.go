@@ -108,6 +108,31 @@ func askDoor(ctx context.Context, dial func(ctx context.Context, stateDir string
 	return nil
 }
 
+// missPathThrough is Env.MissPath on a real host: one miss-path request of
+// package operator to the front door of the site.
+func missPathThrough(dial func(ctx context.Context, stateDir string) (io.ReadWriteCloser, error)) func(context.Context, Site, string, string) error {
+	return func(ctx context.Context, site Site, family, template string) error {
+		ctx, cancel := context.WithTimeout(ctx, doorTime)
+		defer cancel()
+		conn, err := dial(ctx, filepath.Dir(site.HitQueue))
+		if err != nil {
+			return fmt.Errorf("site %s: the front door's operator entry: %w", site.Name, err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- operator.AskMissPath(conn, family, template) }()
+		select {
+		case err = <-done:
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+		conn.Close()
+		if err != nil {
+			return fmt.Errorf("site %s: the front door's operator entry: %w", site.Name, err)
+		}
+		return nil
+	}
+}
+
 // fixThrough is Env.EdgeFix on a real host: one edge-fix request of package
 // operator to the front door of the site, through the same root-only entry.
 func fixThrough(dial func(ctx context.Context, stateDir string) (io.ReadWriteCloser, error)) func(context.Context, Site, operator.Verb, string, string, string) error {

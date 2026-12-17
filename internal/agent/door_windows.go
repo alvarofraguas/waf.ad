@@ -27,6 +27,9 @@ var (
 	hostEdgeFix = func(ctx context.Context, site Site, verb operator.Verb, kind, arg, value string) error {
 		return fixThrough(doorDialer(site))(ctx, site, verb, kind, arg, value)
 	}
+	hostMissPath = func(ctx context.Context, site Site, family, template string) error {
+		return missPathThrough(doorDialer(site))(ctx, site, family, template)
+	}
 )
 
 const (
