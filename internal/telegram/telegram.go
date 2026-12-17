@@ -91,6 +91,10 @@ const (
 	// PreapproveReboot sets the host setting that lets the host restart by
 	// itself to finish security updates, from this case on.
 	PreapproveReboot Kind = "preapprove_reboot"
+	// RefusedWrongly marks the refusal a case stands for as wrong: the
+	// shape the host kept of the refused value joins the host's telemetry
+	// records (SPEC.md section 6.11). It changes nothing on the host.
+	RefusedWrongly Kind = "refused_wrongly"
 )
 
 type kindInfo struct {
@@ -119,6 +123,7 @@ var kinds = map[Kind]kindInfo{
 	UndoInstall:       {"Undo install", false},
 	RebootHost:        {"Restart host", false},
 	PreapproveReboot:  {"Restart by itself from now on", false},
+	RefusedWrongly:    {"Refused wrongly", false},
 }
 
 // Kinds returns every decision kind in spec order.
@@ -126,7 +131,7 @@ func Kinds() []Kind {
 	return []Kind{Acknowledge, RemoveRejectAuth, ApproveInstall, ApproveRestart,
 		AcceptSigningKey, RetireSigningKey, RemovePersistence, ReturnHost,
 		RemoveBlockIP, RestoreFile, ReleaseHold,
-		ApplyPlan, UndoPlan, ApplyFix, DiscardFix, UndoFix, QuarantineFile, UndoInstall, RebootHost, PreapproveReboot}
+		ApplyPlan, UndoPlan, ApplyFix, DiscardFix, UndoFix, QuarantineFile, UndoInstall, RebootHost, PreapproveReboot, RefusedWrongly}
 }
 
 // Pending is the exact action a button stands for. Every field is chosen by

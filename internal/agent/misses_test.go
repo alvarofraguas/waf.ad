@@ -9,14 +9,17 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"web-edge-agent/internal/agent/wire"
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/internal/telegram"
 	"web-edge-agent/telemetry/batch"
 	"web-edge-agent/telemetry/shape"
 )
@@ -773,5 +776,83 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 	var out bytes.Buffer
 	if err := PrintMisses(f.dir, &out); err != nil || strings.Contains(out.String(), "fixtureword") {
 		t.Fatalf("printed %q, %v", out.String(), err)
+	}
+}
+
+// A case of a refused request whose shape the host kept offers Refused
+// wrongly, once. The tap keeps the same record "agent report -wrong" keeps,
+// changes nothing else, and is not an approval the operator is reminded of.
+func TestRefusedWronglyButton(t *testing.T) {
+	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> OR TRUE"
+	f, a := newMissAgent(t, 1)
+	id := frontdoor.RefusedID(rule, "query", shape)
+	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
+	a.PollHits(t0)
+	c := onlyCase(t, a, rule)
+	offers := func() []telegram.Kind { c, _ := a.book.Get(c.ID); return a.pending(c) }
+
+	// Until the front door's file with the shape was read there is nothing
+	// to mark, and a tap is refused.
+	if got := offers(); !slices.Equal(got, []telegram.Kind{telegram.Acknowledge}) {
+		t.Fatalf("with no shape kept the case offers %v", got)
+	}
+	tap := wire.Tap{CaseID: c.ID, Button: string(telegram.RefusedWrongly)}
+	if err := a.HandleTap(ctxb, tap, t0); !errors.Is(err, ErrNotPending) {
+		t.Fatalf("a tap with no shape kept: %v", err)
+	}
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Refused: []frontdoor.RefusedShape{{ID: id, Rule: rule, Where: "query", Shape: shape}}})
+	a.pollMisses(ctxb, t0, false)
+	if got := offers(); !slices.Equal(got, []telegram.Kind{telegram.RefusedWrongly, telegram.Acknowledge}) {
+		t.Fatalf("the case offers %v", got)
+	}
+	if needsOperator(c, offers()) {
+		t.Fatal("the button makes the case wait for the operator")
+	}
+
+	if err := a.HandleTap(ctxb, tap, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	recs := a.misses.records(dayOf(t0))
+	if len(recs) != 1 || recs[0] != batch.Wrong(rule, "query", shape) {
+		t.Fatalf("records = %+v", recs)
+	}
+	if after, _ := a.book.Get(c.ID); after.State != c.State {
+		t.Fatalf("the tap moved the case to %s", after.State)
+	}
+	// Offered once: a second tap is refused and keeps nothing more.
+	if got := offers(); !slices.Equal(got, []telegram.Kind{telegram.Acknowledge}) {
+		t.Fatalf("after the tap the case offers %v", got)
+	}
+	if err := a.HandleTap(ctxb, tap, t0.Add(2*time.Minute)); !errors.Is(err, ErrNotPending) {
+		t.Fatalf("a second tap: %v", err)
+	}
+	if len(a.misses.records(dayOf(t0))) != 1 {
+		t.Fatalf("a second tap kept a record: %+v", a.misses.records(dayOf(t0)))
+	}
+	// The mark and the record are on disk.
+	if err := a.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := loadMisses(f.dir); err != nil || len(kept.records(dayOf(t0))) != 1 {
+		t.Fatalf("on disk: %+v, %v", kept, err)
+	}
+	st := &savedState{}
+	if _, err := readJSON(filepath.Join(f.dir, FileCases), st); err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range st.Cases {
+		if sc.ID == c.ID && !sc.Extra.Wrong {
+			t.Fatal("the mark was not saved with the case")
+		}
+	}
+
+	// With the setting at 0 nothing is kept, so nothing is offered.
+	f, a = newMissAgent(t, 0)
+	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
+	a.PollHits(t0)
+	a.missStore().Refused[id] = refusedKept{Rule: rule, Where: "query", Shape: shape}
+	c = onlyCase(t, a, rule)
+	if got := a.pending(c); !slices.Equal(got, []telegram.Kind{telegram.Acknowledge}) {
+		t.Fatalf("with the setting at 0 the case offers %v", got)
 	}
 }

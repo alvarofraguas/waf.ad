@@ -70,6 +70,9 @@ type extra struct {
 	// The value itself is not kept anywhere.
 	RefusedWhere string `json:"refused_where,omitempty"`
 	Refused      string `json:"refused,omitempty"`
+	// Wrong is set when the operator marked the refusal as wrong, so the
+	// case offers that once.
+	Wrong bool `json:"wrong,omitempty"`
 	// Fix is the code fix the case holds.
 	Fix *fixRecord `json:"fix,omitempty"`
 	// PrevVersion is the version that was installed before an auto or

@@ -933,6 +933,11 @@ func (a *Agent) pending(c cases.Case) []telegram.Kind {
 		case c.Action == cases.Quarantine && k.Stored != "" && !k.Restored:
 			return []telegram.Kind{telegram.RestoreFile, telegram.Acknowledge}
 		}
+		// A refused request whose shape the host kept can be marked as
+		// refused wrongly, once.
+		if _, ok := a.refusedRecord(c, x); ok {
+			return []telegram.Kind{telegram.RefusedWrongly, telegram.Acknowledge}
+		}
 		return []telegram.Kind{telegram.Acknowledge}
 	case cases.Held:
 		return []telegram.Kind{telegram.ReleaseHold}
@@ -1142,6 +1147,8 @@ func (a *Agent) HandleTap(ctx context.Context, tap wire.Tap, now time.Time) erro
 		err = a.rebootTapped(c, now)
 	case telegram.PreapproveReboot:
 		err = a.preapproveTapped(c, now)
+	case telegram.RefusedWrongly:
+		err = a.refusedWrongly(c, now)
 	default:
 		err = ErrNotPending
 	}

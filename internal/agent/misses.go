@@ -946,6 +946,45 @@ func (r *Report) Print(w io.Writer) {
 	fmt.Fprintf(w, "\nThe shape holds no part of the request but its punctuation and the words of the public rules.\nTo report the refusal as wrong, open:\n%s\n", r.Link())
 }
 
+// refusedRecord is the record a case of a refused request would leave when
+// the operator marks the refusal as wrong: the rule, and the place and the
+// shape the host kept of the refused value. There is none when nothing was
+// kept, when it was marked before, when the setting is 0, or when the shape
+// is not one this version makes.
+func (a *Agent) refusedRecord(c cases.Case, x *extra) (batch.Record, bool) {
+	if c.Action != cases.Reject || x.Refused == "" || x.Wrong || a.telemetry() == frontdoor.TelemetryOff {
+		return batch.Record{}, false
+	}
+	kept, ok := a.missStore().Refused[x.Refused]
+	if !ok || kept.Rule != c.Rule || kept.Shape == "" {
+		return batch.Record{}, false
+	}
+	rec := batch.Wrong(c.Rule, kept.Where, kept.Shape)
+	if rec.Check(shape.Product()) != nil {
+		return batch.Record{}, false
+	}
+	return rec, true
+}
+
+// refusedWrongly is the operator's Refused wrongly on a case: what "agent
+// report -wrong" does, from the chat. The record is kept with the day's
+// records; the case and the rule stay as they are.
+func (a *Agent) refusedWrongly(c cases.Case, now time.Time) error {
+	x := a.extra(c.ID)
+	rec, ok := a.refusedRecord(c, x)
+	if !ok {
+		return ErrNotPending
+	}
+	st := a.missStore()
+	st.prune(now)
+	if added, dropped := st.addWrong(rec, now); added || dropped {
+		a.saveMisses()
+	}
+	x.Wrong = true
+	a.logf("telemetry: the refusal of case %d (rule %s) was marked as wrong", c.ID, cleanText(c.Rule))
+	return nil
+}
+
 // MarkWrong is "agent report -wrong": the record of the refusal is left for
 // the running agent, which keeps it with the day's records.
 func (r *Report) MarkWrong(dir string) error {

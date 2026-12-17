@@ -73,7 +73,7 @@ func waitsForOperator(m wire.Notice) bool {
 	}
 	for _, id := range m.Offer {
 		switch telegram.Kind(id) {
-		case telegram.Acknowledge, telegram.RemoveRejectAuth, telegram.RemoveBlockIP, telegram.RestoreFile, telegram.UndoInstall:
+		case telegram.Acknowledge, telegram.RemoveRejectAuth, telegram.RemoveBlockIP, telegram.RestoreFile, telegram.UndoInstall, telegram.RefusedWrongly:
 		default:
 			return true
 		}

@@ -72,7 +72,7 @@ var decisionNames = []string{
 	"acknowledge", "removerejectauth", "approveinstall", "approverestart", "acceptsigningkey",
 	"retiresigningkey", "removepersistence", "returnhost", "removeblockip", "restorefile",
 	"releasehold", "applyplan", "undoplan", "applyfix", "discardfix", "undofix",
-	"quarantinefile", "undoinstall",
+	"quarantinefile", "undoinstall", "refusedwrongly",
 }
 
 func wordSet(w ...string) map[string]bool {

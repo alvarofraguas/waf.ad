@@ -190,7 +190,7 @@ func rows(counts map[string]uint64) []wire.Count {
 // help, or it offers a button that approves, accepts or returns something.
 // Acknowledge and the undo of an action that already ran (a reject_auth, a
 // block_ip, a quarantine, an applied posture plan, code fix, or install)
-// are not approvals. A held unit waits for the operator: its release button
+// are not approvals, and neither is marking a refusal as wrong. A held unit waits for the operator: its release button
 // is one.
 func needsOperator(c cases.Case, offer []telegram.Kind) bool {
 	if c.State == cases.NeedsHelp {
@@ -198,7 +198,7 @@ func needsOperator(c cases.Case, offer []telegram.Kind) bool {
 	}
 	for _, k := range offer {
 		if k != telegram.Acknowledge && k != telegram.RemoveRejectAuth && k != telegram.RemoveBlockIP && k != telegram.RestoreFile &&
-			k != telegram.UndoPlan && k != telegram.UndoFix && k != telegram.UndoInstall {
+			k != telegram.UndoPlan && k != telegram.UndoFix && k != telegram.UndoInstall && k != telegram.RefusedWrongly {
 			return true
 		}
 	}
