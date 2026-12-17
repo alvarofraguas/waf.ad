@@ -156,6 +156,15 @@ func (v *validator) arming() {
 			v.add(key, "action %s is in the catalog but not in this build", action)
 			continue
 		}
+		if strings.HasPrefix(rule, AutoPrefix) {
+			// The id of a pattern an automated rules update may bring.
+			// The pack does not hold it, so it cannot be looked up here;
+			// what a site may say of it is that it only alerts there.
+			if action != cases.AlertOnly {
+				v.add(key, "a pattern of an automated rules update can only be set to alert_only, not %s", action)
+			}
+			continue
+		}
 		src, ok := v.ruleSource(rule)
 		if !ok {
 			v.add(key, "%q is not a pattern id of the rule part and not a rule of the front door or the agent; the entry would be ignored", rule)

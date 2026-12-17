@@ -158,15 +158,17 @@ type patternSet struct {
 	ids    []string
 }
 
-// shellPrefix is the category whose patterns are matched on the command
-// line view. A quote means something else to every other category.
-const shellPrefix = "cmdi."
+// shellFamily is the family whose patterns are matched on the command line
+// view. A quote means something else to every other family. The family of a
+// pattern is read from its id (Family), so a pattern an automated
+// rules update brings for this family is matched the same way.
+const shellFamily = "cmdi"
 
 // shellPattern is the folded pattern p for the command line view, or nil
 // when the pattern is not a command pattern or itself holds a byte that view
 // skips: such a pattern matches as written only.
 func shellPattern(p Pattern, folded []byte) []byte {
-	if !strings.HasPrefix(p.ID, shellPrefix) || len(folded) == 0 {
+	if Family(p.ID) != shellFamily || len(folded) == 0 {
 		return nil
 	}
 	for _, b := range folded {
@@ -187,7 +189,7 @@ func buildSet(patterns []Pattern) *patternSet {
 	for _, p := range patterns {
 		set.ids = append(set.ids, p.ID)
 		lits = append(lits, p.Match)
-		f := foldPattern(p.Match)
+		f := FoldPattern(p.Match)
 		folded = append(folded, f)
 		sh := shellPattern(p, f)
 		shell = append(shell, sh)
@@ -232,7 +234,7 @@ func NewMatcher(patterns []Pattern) *Matcher {
 		headers: map[string]*patternSet{},
 	}
 	for _, p := range by["query-end"] {
-		f := foldPattern(p.Match)
+		f := FoldPattern(p.Match)
 		m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
 	}
 	for name, list := range headers {

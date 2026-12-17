@@ -52,7 +52,10 @@
   also when it starts at 0. A refusal marked as wrong is no longer lost
   when the day is full or while the agent takes the file. The agent
   writes into a front door's directory without following a link or
-  waiting on a FIFO. A `wafad.miss` line carries the day and no time of
+  waiting on a FIFO, and reads every file there the same way: the
+  records of the day, the level, the probation record of the automated
+  patterns and the record of the pack in force. A `wafad.miss` line
+  carries the day and no time of
   day (SPEC sections 6.11 and 13.2).
 
 ### Added
@@ -74,13 +77,34 @@
 - **Telemetry: the key comes with the release.** The agent's installer
   and upgrade script, on Linux and Windows, place `telemetry.pub` when
   the signed manifest lists it, and print a short notice when the level
-  in force is 2. The integrity record covers the key.
+  in force is 2. The integrity record covers the key. Both keys a
+  release may ship, this one and `rules-auto.pub`, are checked before
+  either is placed: a key file the manifest does not list, and a
+  manifest that lists a key whose file the bundle lacks, stop the
+  install or the upgrade with nothing changed.
+- **Telemetry: the day's counts of automated patterns.** With
+  `telemetry` 1 or 2 the agent keeps, for each pattern of the automated
+  rules update in force and each day, one `hits` record: the pattern's
+  id, what the host does on its hits (`observe`, `waiting`, `refuse` or
+  `held`) and how many requests it matched over all front doors, also
+  when that is 0. It is taken once, a few minutes after the day ended,
+  and only for a day the level was above 0 from its start. `agent
+  misses` prints the records; at 2 they leave in the day's batches of
+  shapes, under the same rules: each once, the most counted first, at
+  most 12 batches a day. `telemetry/batch` reads and writes the state
+  `waiting`. A match of an automated pattern that does not refuse is
+  not a refusal for the shapes either: it starts no `near` record and
+  keeps no shape, and only a refusal can be marked as wrong. A refusal
+  by an automated pattern is recorded under the family its id names
+  (SPEC sections 6.11 and 11.6).
 - **Refused wrongly.** The notice of a refused request whose shape the
   host kept offers a **Refused wrongly** button: what
   `agent report -wrong` does, from the chat.
 - **Rules updates from the project's own name.** The notifier asks
   `https://in.waf.ad/v1/rules` first and reads the file from the
-  repository when that does not answer. The signature decides, as before.
+  repository when that does not answer, and the same for the automated
+  update at `https://in.waf.ad/v1/rules-auto`. The signature decides, as
+  before.
 - **Telemetry: the shared parts.** The format of what a host records and
   sends when `telemetry` is 1 or 2, as public packages that import nothing
   else of the repository, so that whoever reads a message uses the code
@@ -93,8 +117,10 @@
   `telemetry.pub`, a hybrid of ML-KEM-768 and X25519, and opens one.
   `telemetry/check` loads a rule part and says which patterns a value
   matches, with the front door's own matcher, which is now the public
-  package `rulematch`; the front door matches as before. The setting stays
-  0 unless somebody sets it (SPEC section 6.11).
+  package `rulematch`; the front door matches as before. `rulematch` also
+  holds the one fold of a pattern's bytes and the one reading of a
+  family from an id, which the pack reader uses for the size and the
+  content of an automated pattern (SPEC section 6.11).
 
 - **Telemetry: one vocabulary for a version.** A shape is made and checked
   with a word list fixed for the version of the product, the same on every
@@ -144,6 +170,74 @@
   it off; `agent rules -dir DIR [FILE]` shows the update in force or takes
   a file by hand; `packsign sign-rules` and `verify-rules` write and check
   one (SPEC section 11.6, `docs/release.md`).
+- **Rules updates from a second key that start in observe.** Between two
+  releases a host can now also take patterns signed with a second key, the
+  automation key (`rules-auto.pub`, placed by the installer from a release
+  that ships one; a host without it takes none). The host gives that key
+  less than the release key.
+  - An automated update only adds patterns, under ids of their own (they
+    start with `auto.`, which no pattern of a pack or of a release-key
+    update and no rule of the front door may). A pattern looks for at
+    least 8 bytes as the front door folds them, with the matcher's own
+    fold. An update adds at most 50
+    for each day of the calendar (UTC) since the update in force, by its
+    dates and by the host's own clock, and none on the same date: a host
+    that asks once a day takes each day's update at whatever hour it
+    asks, and one that was away takes the days it missed. The file is 320 KiB
+    at most: about 2500 patterns of an ordinary size, never more than
+    4000. A file that does anything else is refused as a whole in one
+    case, also when it is offered by hand.
+  - What a host has that a new update no longer carries is taken away,
+    named as withdrawn or not, so a host that missed an update takes the
+    next one. An id with other bytes is a new pattern.
+  - The sequence is counted per key, and a key is known by what it is, not
+    by the bytes of its file. It moves up by 1000 at most, a first one is
+    1 000 000 at most, and a host remembers what it took from its last 16
+    keys: a key that comes back takes nothing older.
+  - A pattern starts in observe in each front door. It moves to refuse
+    after a day when every source it matched was refused by a pack rule
+    within ten minutes as well, and after 7 days when it matched nothing.
+    It is held when it matched 3 different sources no other rule refused;
+    or 3 requests from a source many visitors share, whose refusals answer
+    nothing (a source that is no trusted hop and sends a forwarding
+    header, for an hour, or one with more than 30 percent of at least 200
+    requests in an hour); or more than 5 percent of the requests the site
+    served in an hour, at least 20 of them. With one or two such sources
+    it waits in observe, and they lapse after 7 days without another. A
+    proxy in front of the front door is to be named as a trusted hop, for
+    probation as for rate limits; the above is what the front door does
+    when one is not.
+    A hold lasts 7 days and follows the content: the same bytes under
+    another id, in another case, for every header or a named one, a part
+    of them or more around them start held. What was noted of a pattern
+    stays with its content for 7 days when it leaves and comes back. The
+    held patterns of an update are told in one case, which says why they
+    are held.
+  - Only the matches of automated patterns go through probation: every
+    other rule acts as it did. A match that refuses nothing is counted in
+    the probation record and writes nothing to the hit queue, the event
+    log or the reject log.
+  - An automated pattern is treated as its family is (`auto.cmdi-...` is a
+    command pattern) in the matcher's command line view, in notices and
+    in the match to known vulnerabilities. No page is sent for a code fix
+    because of an automated pattern: a change to the site's own code
+    follows only a pattern of the pack or of a release. A site's pack may
+    set an automated pattern to `alert_only` by its id.
+  - The front doors hold the update only while the host has the key: with
+    the file removed, or replaced by another key, the patterns leave on
+    the agent's next pass. An install or upgrade stops, with nothing
+    changed, on a release whose manifest lists the key and does not ship
+    it.
+  - The states survive a restart. `agent rules` and `agent status` show
+    the automated update's sequence and how many patterns are in observe,
+    waiting, in refuse and held; `rule-updates` 0 turns both kinds of
+    update off; `packsign sign-auto-rules` and `verify-auto-rules` write
+    and check one. A front door told to read again takes an automated
+    file that changed, also under the same sequence. The release-key
+    update works as before. A notifier of an earlier version gives the
+    automated question no answer: the agent asks it again once a day,
+    with one log line a day and no case (SPEC section 11.6,
+    `docs/release.md`).
 - **24 more front-door patterns** (1289 in all): a `..` segment with a space
   after it, and a document type whose `SYSTEM` identifier is a local
   path.

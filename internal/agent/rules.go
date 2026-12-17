@@ -2,6 +2,9 @@ package agent
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -43,6 +46,14 @@ const (
 	// RuleRulesUpdate is the rule of the case an update opens.
 	RuleRulesUpdate = "rules.update"
 
+	// FileAutoRulesKey is the automation key: the public key automated
+	// rules updates are verified with. It is optional, and a host without
+	// it takes no automated update. FileAutoRulesUpdate is the automated
+	// update in force and FileAutoRulesOffered one left by "agent rules".
+	FileAutoRulesKey     = "rules-auto.pub"
+	FileAutoRulesUpdate  = "rules-auto.update"
+	FileAutoRulesOffered = "rules-auto.offered"
+
 	// rulesEvery is the time between two questions, rulesRetry the wait
 	// after one that was not answered, and rulesWait how long an answer is
 	// waited for.
@@ -65,56 +76,176 @@ type rulesState struct {
 	// Refused is the hash of the last file that was refused, so one bad
 	// file opens one case.
 	Refused string `json:"refused,omitempty"`
+	// Key names the key the sequence was counted with (keyIdentity), and
+	// TookAt is when the update in force was taken, by this host's clock.
+	// Seen is, per key this host had, the highest sequence it took from
+	// it; the key used last is last. All three are kept for the automated
+	// update only (rulesauto.go).
+	Key    string    `json:"key,omitempty"`
+	TookAt time.Time `json:"took_at,omitzero"`
+	Seen   []keySeen `json:"seen,omitempty"`
+	// Silent is true after a question for the automated update that got
+	// no answer at all: a notifier of an earlier version does not know the
+	// question and says nothing. It is then asked once a day.
+	Silent bool `json:"silent,omitempty"`
+}
+
+// keySeen is the highest sequence taken from one key.
+type keySeen struct {
+	Key      string `json:"key"`
+	Sequence uint64 `json:"sequence"`
+}
+
+// maxKeysSeen is how many keys are remembered.
+const maxKeysSeen = 16
+
+// keyIdentity names the keys of a key file by what they are, not by how
+// the file is written: a line break more or less changes nothing.
+func keyIdentity(keys []ed25519.PublicKey) string {
+	all := make([]string, 0, len(keys))
+	for _, k := range keys {
+		all = append(all, hex.EncodeToString(k))
+	}
+	sort.Strings(all)
+	sum := sha256.Sum256([]byte(strings.Join(all, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// seen returns the highest sequence taken from key.
+func (st *rulesState) seen(key string) uint64 {
+	for _, k := range st.Seen {
+		if k.Key == key {
+			return k.Sequence
+		}
+	}
+	return 0
+}
+
+// note keeps the highest sequence taken from key. It reports a change.
+func (st *rulesState) note(key string, seq uint64) bool {
+	for i, k := range st.Seen {
+		if k.Key != key {
+			continue
+		}
+		if seq <= k.Sequence && i == len(st.Seen)-1 {
+			return false
+		}
+		k.Sequence = max(k.Sequence, seq)
+		st.Seen = append(append(st.Seen[:i:i], st.Seen[i+1:]...), k)
+		return true
+	}
+	st.Seen = append(st.Seen, keySeen{key, seq})
+	if len(st.Seen) > maxKeysSeen {
+		st.Seen = append([]keySeen(nil), st.Seen[len(st.Seen)-maxKeysSeen:]...)
+	}
+	return true
 }
 
 // The bound of an answer is the bound of the file format.
 var _ = [1]struct{}{}[pack.MaxRulesSize-wire.MaxRules]
+
+// rulesLane is one of the two kinds of rules update. They share the daily
+// question, the offered file and the hand-over to the front doors; each has
+// its own key, its own file and its own sequence.
+type rulesLane struct {
+	// auto is true for the automated update.
+	auto                 bool
+	key, update, offered string
+	// doorKey and doorUpdate are the names in a front door's state
+	// directory.
+	doorKey, doorUpdate string
+	st                  *rulesState
+	placed              *bool
+}
+
+func (a *Agent) rulesLanes() [2]rulesLane {
+	return [2]rulesLane{
+		{key: FileRulesKey, update: FileRulesUpdate, offered: FileRulesOffered,
+			doorKey: frontdoor.FileRulesKey, doorUpdate: frontdoor.FileRules, st: &a.st.Rules, placed: &a.rulesPlaced},
+		{auto: true, key: FileAutoRulesKey, update: FileAutoRulesUpdate, offered: FileAutoRulesOffered,
+			doorKey: frontdoor.FileAutoRulesKey, doorUpdate: frontdoor.FileAutoRules, st: &a.st.RulesAuto, placed: &a.autoRulesPlaced},
+	}
+}
+
+// sequenceOf verifies an update of the lane and returns its sequence.
+func (l rulesLane) sequenceOf(raw []byte, keys []ed25519.PublicKey) (uint64, error) {
+	if l.auto {
+		u, err := pack.OpenAutoRules(raw, keys...)
+		if err != nil {
+			return 0, err
+		}
+		return u.Sequence, nil
+	}
+	u, err := pack.OpenRules(raw, keys...)
+	if err != nil {
+		return 0, err
+	}
+	return u.Sequence, nil
+}
 
 func (a *Agent) ruleUpdatesOn() bool {
 	p := a.store.Current()
 	return p != nil && a.setting(p, ThresholdRuleUpdates, 1) != 0
 }
 
-// pollRules places the update in force where the front doors read it, takes
-// an offered file, and asks for the published one when it is time.
+// pollRules places the updates in force where the front doors read them,
+// takes an offered file, and asks for the published ones when it is time.
+// "rule-updates" 0 turns both kinds off.
 func (a *Agent) pollRules(ctx context.Context, now time.Time) {
+	a.tendAutoRules(ctx, now)
 	if !a.ruleUpdatesOn() {
 		return
 	}
-	keys, err := readKeyFile(filepath.Join(a.dir, FileRulesKey))
+	for _, l := range a.rulesLanes() {
+		a.pollRulesLane(ctx, l, now)
+	}
+}
+
+func (a *Agent) pollRulesLane(ctx context.Context, l rulesLane, now time.Time) {
+	keys, err := readKeyFile(filepath.Join(a.dir, l.key))
 	if err != nil || len(keys) == 0 {
 		return
 	}
-	if !a.rulesPlaced {
-		a.rulesPlaced = true
-		if raw, err := os.ReadFile(filepath.Join(a.dir, FileRulesUpdate)); err == nil {
-			if u, err := pack.OpenRules(raw, keys...); err == nil {
-				a.st.Rules.Sequence = max(a.st.Rules.Sequence, u.Sequence)
-				a.placeRules(ctx, raw)
+	if !*l.placed {
+		*l.placed = true
+		if raw, err := os.ReadFile(filepath.Join(a.dir, l.update)); err == nil {
+			if seq, err := l.sequenceOf(raw, keys); err == nil {
+				l.st.Sequence = max(l.st.Sequence, seq)
+				a.placeRules(ctx, l, raw)
 			}
 		}
 	}
-	offered := filepath.Join(a.dir, FileRulesOffered)
+	offered := filepath.Join(a.dir, l.offered)
 	if raw, err := os.ReadFile(offered); err == nil {
 		os.Remove(offered)
-		a.takeRules(ctx, raw, "a file offered on the host", now)
+		a.takeLane(ctx, l, raw, "a file offered on the host", now)
 	}
-	st := &a.st.Rules
+	st := l.st
 	if st.AskID != 0 {
 		if now.Sub(st.AskAt) < rulesWait && !now.Before(st.AskAt) {
 			return
 		}
 		st.AskID, st.FailedAt, a.dirty = 0, now, true
+		if l.auto {
+			// No answer is what a notifier of an earlier version gives
+			// this question: it does not know it and drops the line.
+			st.Silent = true
+			a.logf("automated rules update: the question got no answer. A notifier of an earlier version does not know it; it is asked again in a day")
+		}
 	}
 	due := st.AnsweredAt.IsZero() || now.Before(st.AnsweredAt) || now.Sub(st.AnsweredAt) >= rulesEvery
-	if !st.FailedAt.IsZero() && st.FailedAt.After(st.AnsweredAt) && !now.Before(st.FailedAt) && now.Sub(st.FailedAt) < rulesRetry {
+	retry := rulesRetry
+	if st.Silent {
+		retry = rulesEvery
+	}
+	if !st.FailedAt.IsZero() && st.FailedAt.After(st.AnsweredAt) && !now.Before(st.FailedAt) && now.Sub(st.FailedAt) < retry {
 		due = false
 	}
 	if !due || a.link == nil || !a.greeted {
 		return
 	}
 	id := a.nextRequest()
-	line, err := wire.EncodeRulesGet(id, st.Sequence)
+	line, err := wire.EncodeRulesGet(id, st.Sequence, l.auto)
 	if err != nil {
 		return
 	}
@@ -124,14 +255,27 @@ func (a *Agent) pollRules(ctx context.Context, now time.Time) {
 	st.AskID, st.AskAt, a.dirty = id, now, true
 }
 
+func (a *Agent) takeLane(ctx context.Context, l rulesLane, raw []byte, from string, now time.Time) {
+	if l.auto {
+		a.takeAutoRules(ctx, raw, from, now)
+		return
+	}
+	a.takeRules(ctx, raw, from, now)
+}
+
 // handleRulesGot takes the notifier's answer to the agent's own question.
 func (a *Agent) handleRulesGot(ctx context.Context, m wire.RulesGot, now time.Time) {
-	st := &a.st.Rules
+	lanes := a.rulesLanes()
+	l := lanes[0]
+	if m.ID != 0 && lanes[1].st.AskID == m.ID {
+		l = lanes[1]
+	}
+	st := l.st
 	if st.AskID == 0 || st.AskID != m.ID {
 		a.Dropped++
 		return
 	}
-	st.AskID, a.dirty = 0, true
+	st.AskID, st.Silent, a.dirty = 0, false, true
 	if !m.Read || !a.ruleUpdatesOn() {
 		st.FailedAt = now
 		return
@@ -142,7 +286,7 @@ func (a *Agent) handleRulesGot(ctx context.Context, m wire.RulesGot, now time.Ti
 		return
 	}
 	st.AnsweredAt = now
-	a.takeRules(ctx, raw, "the published file", now)
+	a.takeLane(ctx, l, raw, "the published file", now)
 }
 
 // takeRules verifies an update and puts it in force. A file that is not
@@ -192,7 +336,7 @@ func (a *Agent) takeRules(ctx context.Context, raw []byte, from string, now time
 		return
 	}
 	st.Sequence, st.Refused, a.dirty = u.Sequence, "", true
-	failed := a.placeRules(ctx, raw)
+	failed := a.placeRules(ctx, a.rulesLanes()[0], raw)
 	sort.Strings(fresh)
 	detail := fmt.Sprintf("%d patterns, %d of them not in this host's pack", len(u.Patterns), len(fresh))
 	if len(fresh) > 0 {
@@ -221,8 +365,8 @@ func (a *Agent) takeRules(ctx context.Context, raw []byte, from string, now time
 // placeRules writes the update and the rules key where each front door
 // reads them, and tells the front door to read again. It returns the sites
 // whose front door could not be handed the update.
-func (a *Agent) placeRules(ctx context.Context, raw []byte) (failed []string) {
-	key, err := os.ReadFile(filepath.Join(a.dir, FileRulesKey))
+func (a *Agent) placeRules(ctx context.Context, l rulesLane, raw []byte) (failed []string) {
+	key, err := os.ReadFile(filepath.Join(a.dir, l.key))
 	if err != nil {
 		return nil
 	}
@@ -236,9 +380,9 @@ func (a *Agent) placeRules(ctx context.Context, raw []byte) (failed []string) {
 			continue
 		}
 		done[dir] = true
-		err := placeFile(filepath.Join(dir, frontdoor.FileRulesKey), key)
+		err := placeFile(filepath.Join(dir, l.doorKey), key)
 		if err == nil {
-			err = placeFile(filepath.Join(dir, frontdoor.FileRules), raw)
+			err = placeFile(filepath.Join(dir, l.doorUpdate), raw)
 		}
 		if err == nil {
 			err = a.run(ctx, ReloadCommands(a.env.GOOS, site.Port))

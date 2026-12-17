@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	cases "web-edge-agent/internal/case"
 	"web-edge-agent/telemetry/shape"
 )
 
@@ -151,10 +152,14 @@ type MissFile struct {
 	Refused       []RefusedShape `json:"refused,omitempty"`
 }
 
-// MissFamily is the family of a rule: the part of its id before the first
-// dot. ok is false for an id that gives none a record may hold.
+// MissFamily is the family of a rule, as every reader of an id reads it
+// (cases.Family): the part of its id before the first dot, and for a
+// pattern of an automated rules update the family its id names after the
+// prefix, so a refusal by such a pattern is recorded under the family of
+// the pack patterns it stands beside. ok is false for an id that gives none
+// a record may hold.
 func MissFamily(rule string) (family string, ok bool) {
-	family, _, _ = strings.Cut(rule, ".")
+	family = cases.Family(rule)
 	if family == "" || len(family) > 32 {
 		return "", false
 	}
@@ -418,10 +423,13 @@ func (m *misses) noteRefusal(src netip.Addr, path, family string, now time.Time)
 }
 
 // CommandRule reports whether a rule is a command pattern: the ones the
-// agent ties an operating-system event of a site unit to a page by.
+// agent ties an operating-system event of a site unit to a page by. They
+// are the command patterns of the pack and of a release: the agent ties no
+// page by a pattern of an automated rules update, so none is remembered
+// for one here.
 func CommandRule(rule string) bool {
 	family, ok := MissFamily(rule)
-	return ok && family == commandFamily
+	return ok && family == commandFamily && !strings.HasPrefix(rule, cases.AutoRulePrefix)
 }
 
 // noteSent remembers that src sent a command pattern to path: for

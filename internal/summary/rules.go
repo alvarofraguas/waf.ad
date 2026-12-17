@@ -1,6 +1,6 @@
 package summary
 
-import "strings"
+import cases "web-edge-agent/internal/case"
 
 // Describe says what a rule detects, in the product's own fixed words. The
 // text is written here, not read from a pack or a request, so it is safe to
@@ -9,8 +9,7 @@ func Describe(rule string) string {
 	if d, ok := ruleWords[rule]; ok {
 		return d
 	}
-	family, _, _ := strings.Cut(rule, ".")
-	return familyWords[family]
+	return familyWords[cases.Family(rule)]
 }
 
 // familyWords describe a rule by the part of its id before the first dot.

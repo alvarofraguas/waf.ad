@@ -129,12 +129,12 @@ func FoldBytes(dst, src []byte) []byte {
 	return dst
 }
 
-// foldPattern folds the bytes of a pattern the way the copy is folded, for
+// FoldPattern folds the bytes of a pattern the way the copy is folded, for
 // the normalized pass. A pattern with nothing left but the space of a
 // collapsed run (an empty comment, a line break) is not compiled for that
 // pass, because there it would match any whitespace; it still matches
 // exactly, as sent and decoded.
-func foldPattern(match []byte) []byte {
+func FoldPattern(match []byte) []byte {
 	out := FoldBytes(make([]byte, 0, len(match)), match)
 	for _, c := range out {
 		if c != ' ' {

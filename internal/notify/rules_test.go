@@ -39,6 +39,32 @@ func TestRulesGot(t *testing.T) {
 	if data, err := got.Bytes(); !got.Read || err != nil || !bytes.Equal(data, file) {
 		t.Fatalf("the file: read=%v, %d bytes, %v", got.Read, len(data), err)
 	}
+	// The automated update is another file at another address, handed on
+	// the same way.
+	if !strings.HasPrefix(rulesAutoOwnAddress, "https://") || !strings.HasPrefix(rulesAutoAddress, "https://") ||
+		rulesAutoOwnAddress == rulesOwnAddress || rulesAutoAddress == rulesAddress {
+		t.Fatalf("the published addresses of the automated update are %q and %q", rulesAutoOwnAddress, rulesAutoAddress)
+	}
+	if fresh, err := New(Config{}); err != nil || fresh.advice.rulesAutoOwn != rulesAutoOwnAddress || fresh.advice.rulesAuto != rulesAutoAddress {
+		t.Fatalf("a notifier reads the automated update at %q, then %q", fresh.advice.rulesAutoOwn, fresh.advice.rulesAuto)
+	}
+	auto := []byte(`{"format":"wea-rules-auto/1","body":"Zml4dHVyZQ==","sig":"Zml4dHVyZQ=="}`)
+	s.mu.Lock()
+	s.body["/auto.rules"] = string(auto)
+	s.mu.Unlock()
+	n.advice.rulesAuto = s.srv.URL + "/auto.rules"
+	line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 7, Have: 2, Auto: true})
+	m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
+	if got, ok := m.(wire.RulesGot); err != nil || !ok || got.ID != 7 || !got.Read {
+		t.Fatalf("answer for the automated update: %+v, %v", m, err)
+	} else if data, _ := got.Bytes(); !bytes.Equal(data, auto) {
+		t.Fatalf("the automated update: %d bytes", len(data))
+	}
+	n.advice.rulesAuto = s.srv.URL + "/missing.rules"
+	line = n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 8, Auto: true})
+	if m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line)); err != nil || m.(wire.RulesGot).Read {
+		t.Fatalf("an automated update that is not published: %+v, %v", m, err)
+	}
 	// Not there, too large, or not over https: an answer with nothing.
 	for _, address := range []string{s.srv.URL + "/missing.rules", s.srv.URL + "/large.rules", "http://example.test/core.rules"} {
 		s.mu.Lock()
@@ -61,79 +87,94 @@ func TestRulesGot(t *testing.T) {
 func TestRulesFromTheProjectsOwnNameFirst(t *testing.T) {
 	s, now := newSources(t), t0
 	n, log := adviser(t, s, &now)
-	own, repo := []byte(`{"format":"wea-rules/1","body":"b3du","sig":"b3du"}`), []byte(`{"format":"wea-rules/1","body":"cmVwbw==","sig":"cmVwbw=="}`)
-	read := func() []byte {
-		t.Helper()
-		line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 8, Have: 41})
-		m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
-		got, ok := m.(wire.RulesGot)
-		if err != nil || !ok || got.ID != 8 {
-			t.Fatalf("answer: %+v, %v", m, err)
-		}
-		if !got.Read {
-			return nil
-		}
-		data, err := got.Bytes()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	asked := func() []string {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		out := s.asked
-		s.asked = nil
-		return out
-	}
-	set := func(path, body string) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if body == "" {
-			delete(s.body, path)
-		} else {
-			s.body[path] = body
-		}
-	}
-	set("/v1/rules", string(own))
-	set("/core.rules", string(repo))
-	if got := read(); !bytes.Equal(got, own) {
-		t.Fatalf("read %q", got)
-	}
-	// One request, to the first address, and nothing in it but the path:
-	// not the sequence the agent has, not a version, not a name.
-	if got := asked(); len(got) != 1 || got[0] != "/v1/rules" {
-		t.Fatalf("asked %q", got)
-	}
-	// The own name fails (503 here), is not there, redirects, or gives too
-	// much: the repository is asked.
-	for name, breakIt := range map[string]func(){
-		"down":      func() { s.mu.Lock(); s.down["/v1/rules"] = true; s.mu.Unlock() },
-		"not there": func() { set("/v1/rules", "") },
-		"too large": func() { set("/v1/rules", strings.Repeat("x", wire.MaxRules+1)) },
-		"not https": func() { n.advice.rulesOwn = "http://example.org/v1/rules" },
+	// The release-key update and the automated one are two files, each at
+	// its own two addresses, asked in the same order.
+	for _, f := range []struct {
+		name      string
+		auto      bool
+		own, repo string
+		address   *string
+	}{
+		{"the rules update", false, "/v1/rules", "/core.rules", &n.advice.rulesOwn},
+		{"the automated rules update", true, "/v1/rules-auto", "/auto.rules", &n.advice.rulesAutoOwn},
 	} {
-		breakIt()
-		if got := read(); !bytes.Equal(got, repo) {
-			t.Fatalf("%s: read %q", name, got)
-		}
-		got := asked()
-		if got[len(got)-1] != "/core.rules" || len(got) > 2 {
-			t.Fatalf("%s: asked %q", name, got)
-		}
-		s.mu.Lock()
-		delete(s.down, "/v1/rules")
-		s.mu.Unlock()
-		set("/v1/rules", string(own))
-		n.advice.rulesOwn = s.srv.URL + "/v1/rules"
-	}
-	// Neither gives it: an answer with nothing.
-	set("/v1/rules", "")
-	set("/core.rules", "")
-	if got := read(); got != nil {
-		t.Fatalf("read %q from nowhere", got)
-	}
-	if text := log.String(); strings.Contains(text, "b3du") || strings.Contains(text, "cmVwbw") || strings.Contains(text, s.srv.URL) {
-		t.Fatalf("the log quotes a file or an address:\n%s", text)
+		t.Run(f.name, func(t *testing.T) {
+			own, repo := []byte(`{"format":"wea-rules/1","body":"b3du","sig":"b3du"}`), []byte(`{"format":"wea-rules/1","body":"cmVwbw==","sig":"cmVwbw=="}`)
+			read := func() []byte {
+				t.Helper()
+				line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 8, Have: 41, Auto: f.auto})
+				m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
+				got, ok := m.(wire.RulesGot)
+				if err != nil || !ok || got.ID != 8 {
+					t.Fatalf("answer: %+v, %v", m, err)
+				}
+				if !got.Read {
+					return nil
+				}
+				data, err := got.Bytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return data
+			}
+			asked := func() []string {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				out := s.asked
+				s.asked = nil
+				return out
+			}
+			set := func(path, body string) {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if body == "" {
+					delete(s.body, path)
+				} else {
+					s.body[path] = body
+				}
+			}
+			asked() // what the case before this one asked
+			set(f.own, string(own))
+			set(f.repo, string(repo))
+			if got := read(); !bytes.Equal(got, own) {
+				t.Fatalf("read %q", got)
+			}
+			// One request, to the first address, and nothing in it but the path:
+			// not the sequence the agent has, not a version, not a name.
+			if got := asked(); len(got) != 1 || got[0] != f.own {
+				t.Fatalf("asked %q", got)
+			}
+			// The own name fails (503 here), is not there, redirects, or gives too
+			// much: the repository is asked.
+			for name, breakIt := range map[string]func(){
+				"down":      func() { s.mu.Lock(); s.down[f.own] = true; s.mu.Unlock() },
+				"not there": func() { set(f.own, "") },
+				"too large": func() { set(f.own, strings.Repeat("x", wire.MaxRules+1)) },
+				"not https": func() { *f.address = "http://example.org" + f.own },
+			} {
+				breakIt()
+				if got := read(); !bytes.Equal(got, repo) {
+					t.Fatalf("%s: read %q", name, got)
+				}
+				got := asked()
+				if got[len(got)-1] != f.repo || len(got) > 2 {
+					t.Fatalf("%s: asked %q", name, got)
+				}
+				s.mu.Lock()
+				delete(s.down, f.own)
+				s.mu.Unlock()
+				set(f.own, string(own))
+				*f.address = s.srv.URL + f.own
+			}
+			// Neither gives it: an answer with nothing.
+			set(f.own, "")
+			set(f.repo, "")
+			if got := read(); got != nil {
+				t.Fatalf("read %q from nowhere", got)
+			}
+			if text := log.String(); strings.Contains(text, "b3du") || strings.Contains(text, "cmVwbw") || strings.Contains(text, s.srv.URL) {
+				t.Fatalf("the log quotes a file or an address:\n%s", text)
+			}
+		})
 	}
 }

@@ -125,6 +125,9 @@ function Save-Integrity {
         if (-not $failed -and $script:telemetryPlaced) {
             & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:telemetry.pub | Out-Null
         }
+        if (-not $failed -and $script:autoPlaced) {
+            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules-auto.pub | Out-Null
+        }
     } catch { $failed = $true }
     if ($failed) {
         Write-Output "upgrade-agent.ps1: warning: the integrity record was not updated; until it is, the agent reports binary:agent as drift: & '$agentExe' integrity -dir '$DataDir' -config '$(Join-Path $DataDir 'agent.json')' -accept -only binary:agent"
@@ -223,13 +226,18 @@ if ($Rollback) {
 $want = ''
 $script:rulesPlaced = $false
 $script:telemetryPlaced = $false
+$script:autoPlaced = $false
 if ($Manifest -ne '') {
     $newExe = Join-Path $BinDir 'agent.exe'
     if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Refuse "agent.exe was not found in $BinDir." }
     try {
         $line = Invoke-WeaReleaseVerify -Manifest $Manifest -ReleasePub $ReleasePub -ReleasePubSha256 $ReleasePubSha256 `
             -Packsign $Packsign -SignerThumbprint $SignerThumbprint -BinDir $BinDir -Files @($newExe)
+        # Every key of the release is checked before one is placed: the
+        # key telemetry is sealed to, and the automation key of a release
+        # that has one, for automated rules updates.
         $telemetryPub = Get-WeaTelemetryKey $Manifest $BinDir
+        $rulesAutoPub = Get-WeaRulesAutoKey $Manifest
     } catch { Refuse "$_" }
     Write-Output "upgrade-agent.ps1: $line"
     $want = Get-Sha256 $newExe
@@ -247,6 +255,14 @@ if ($Manifest -ne '') {
         if ($telemetryPub -ne '' -and (-not (Test-Path -LiteralPath $telemetryKey -PathType Leaf) -or (Get-Sha256 $telemetryKey) -ne (Get-Sha256 $telemetryPub))) {
             Copy-Item -LiteralPath $telemetryPub -Destination $telemetryKey -Force
             $script:telemetryPlaced = $true
+        }
+        # A release without an automation key leaves the host's file as it is.
+        if ($rulesAutoPub -ne '') {
+            $autoPub = Join-Path $DataDir 'rules-auto.pub'
+            if (-not (Test-Path -LiteralPath $autoPub -PathType Leaf) -or (Get-Sha256 $autoPub) -ne (Get-Sha256 $rulesAutoPub)) {
+                Copy-Item -LiteralPath $rulesAutoPub -Destination $autoPub -Force
+                $script:autoPlaced = $true
+            }
         }
     }
 } elseif ($ReleasePub -ne '') {

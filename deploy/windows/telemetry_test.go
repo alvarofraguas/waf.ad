@@ -31,9 +31,20 @@ func TestWindowsTelemetryKeyMustBeListed(t *testing.T) {
 	env := "WEA_T_LOG=" + filepath.Join(dir, "icacls.log")
 	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(fixtureKey)))
 
+	// A release without the file and without the line has no key, and
+	// neither has one that lists it for another system or beside the
+	// manifest only.
+	for name, lines := range map[string]string{"nothing listed": "", "another system": sum + "  linux-amd64/telemetry.pub\n", "beside the manifest": sum + "  telemetry.pub\n"} {
+		os.WriteFile(manifest, []byte(strings.Repeat("0", 64)+"  windows-amd64/agent.exe\n"+lines), 0o644)
+		if out, ok := harness(t, snippet, env); !ok || !strings.Contains(out, "KEY []") {
+			t.Fatalf("a release without the file, %s:\n%s", name, out)
+		}
+	}
+	// A manifest that lists the key ships it: without the file the release
+	// is not whole.
 	os.WriteFile(manifest, []byte(sum+"  windows-amd64/telemetry.pub\n"), 0o644)
-	if out, ok := harness(t, snippet, env); !ok || !strings.Contains(out, "KEY []") {
-		t.Fatalf("a release without the file:\n%s", out)
+	if out, ok := harness(t, snippet, env); ok || !strings.Contains(out, "lists windows-amd64/telemetry.pub") || !strings.Contains(out, "The release is not whole. Nothing was changed") {
+		t.Fatalf("listed and no file in the bundle:\n%s", out)
 	}
 	key := filepath.Join(bin, "telemetry.pub")
 	os.WriteFile(key, []byte(fixtureKey), 0o644)

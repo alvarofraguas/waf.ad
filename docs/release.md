@@ -73,6 +73,26 @@ packsign verify-rules -pub release.pub -rules packs/rules/core.rules
 
 `N` is one more than the sequence of the file it replaces (`verify-rules` prints it). The file holds the patterns of `core.json` and nothing else. A host takes it only when the number is higher than the one it has, the signature verifies with the `rules.pub` its installer placed, and its front door can load the patterns. A pattern that needs a front door newer than the host's is refused by that host as a whole, in one case, so a pattern place or a field a release adds goes out with that release, not before it.
 
+## The automated rules update and its key
+
+A second pattern list reaches hosts between two releases: the automated rules update, `packs/rules/auto.rules`, signed with the automation key (SPEC section 11.6). Hosts trust that key with less than the release key: its patterns are only added, a bounded number a day, and each starts in observe on every host.
+
+The automation key is a key of its own, made with `packsign keygen`; it is never the release key. Its private half stays with whatever signs the automated list. Its public half ships with a release: put `rules-auto.pub` beside `SHA256SUMS`, with a line `HASH  rules-auto.pub` in the manifest before the manifest is signed. The agent's install and upgrade scripts place it from there after the release verified, and refuse a `rules-auto.pub` the signed manifest does not list. A release without the file places no key, and a host without the key takes no automated update.
+
+```sh
+packsign sign-auto-rules -key AUTO.key -rule auto.json -sequence N \
+    -previous packs/rules/auto.rules -out auto.rules.new
+packsign verify-auto-rules -pub rules-auto.pub -rules auto.rules.new -previous packs/rules/auto.rules
+```
+
+`auto.json` holds `"patterns"`, the whole automated list, and `"withdrawn"`, ids taken back. Every id starts with `auto.` and names the pattern's family next, up to the first `.` or `-` (`auto.cmdi-...`, `auto.sqli-...`): a host matches and describes the pattern as it does that family. No id of `core.json` or of a pack starts with `auto.`, and `sign-rules` and `sign` refuse one that does. A pattern looks for at least 8 bytes as the front door folds them. The update is dated by its day (UTC). The signer checks what every host checks, and with `-previous` the step over the update before: at most 50 new patterns for each day of the calendar (UTC) since it and none on the same date, a sequence at most 1000 higher (a first update: 1 000 000 at most), and a file of 320 KiB at most, which is about 2500 patterns of an ordinary size and never more than 4000. A file a host would refuse is not written. A host also counts the days of the calendar by its own clock since it took the update before, so sign one update a day: a host that asks once a day then takes each of them, at whatever hour it asks, and a host that was away takes as many days of patterns as it missed.
+
+A pattern leaves when the list no longer carries it. `"withdrawn"` may name it, and nothing needs to stay there: a host that missed an update takes the next one, and what it has that the list no longer carries is taken away. An id carried with other bytes is a new pattern to every host: it counts against the 50 and starts in observe. A pattern that moves into `core.json` gets an id of the release list there and is left out of the automated list.
+
+A host that held a pattern keeps it held for 7 days by its content: the same bytes under another id, in another case, a part of them or more around them start held there. Publishing a held pattern again in another spelling does not change that. A host also holds a pattern that matches more than 5 percent of the requests its site serves in an hour, so a pattern meant for every host looks for what ordinary requests do not carry.
+
+A release that ships another `rules-auto.pub` replaces the key on every host that upgrades: the patterns of the key before it leave that host at once, and the host counts the new key's sequence by itself. A host remembers the highest sequence it took from each key, so do not reuse a key with lower numbers. A release that ships none leaves each host's key as it is. A manifest that lists `rules-auto.pub` must ship the file beside it: the installers stop on a release that lists it and does not have it.
+
 ## Verifying a release
 
 The release public key is `release.pub` (a PEM file from `packsign keygen`). Its SHA-256 is pinned in the install scripts (`deploy/linux/verify-release.sh`, `deploy/windows/wea-common.ps1`):
@@ -95,7 +115,7 @@ The install scripts verify the release by default; `--unverified` (`-Unverified`
 1. `release.pub` must have the pinned SHA-256.
 2. `SHA256SUMS.sig` must verify over `SHA256SUMS`, and the program that checks it never comes from the bundle being installed (a packsign there could say "verified" to anything). On Linux: `--packsign FILE` naming a packsign from elsewhere, else OpenSSL 3 (`openssl pkeyutl -verify -rawin` over `wea-release/1 manifest`, a line feed and the manifest), else a `packsign` on `PATH` outside the bundle; with none of them the install stops. On Windows, which has no Ed25519 of its own: `-Packsign FILE` from elsewhere, else the bundle's `packsign.exe` only when its Authenticode signature is valid.
 3. Each program to install must be listed in `SHA256SUMS`; on Windows it must also carry a valid Authenticode signature, made by `-SignerThumbprint` when that is given.
-4. The agent's installer and upgrade script also take `telemetry.pub`, the public key telemetry is sealed to (SPEC section 6.11), when the bundle holds it beside the programs. `SHA256SUMS` must list it by that name for the system (`linux-ARCH/telemetry.pub`, `windows-amd64/telemetry.pub`); a file that is there and not listed stops the install with nothing changed. It is not a program, so on Windows the signed manifest alone vouches for it. A bundle without the file, and an install no manifest vouches for, place no key, and that host sends nothing.
+4. The agent's installer and upgrade script also take `telemetry.pub`, the public key telemetry is sealed to (SPEC section 6.11), when the bundle holds it beside the programs. `SHA256SUMS` must list it by that name for the system (`linux-ARCH/telemetry.pub`, `windows-amd64/telemetry.pub`); a file that is there and not listed stops the install with nothing changed, and so does a manifest that lists it for this build while the file is not in the bundle: the installers check both keys of a release, this one and `rules-auto.pub`, before they place either. It is not a program, so on Windows the signed manifest alone vouches for it. A bundle without the file, and an install no manifest vouches for, place no key, and that host sends nothing.
 
 ## Checking a file on a host
 

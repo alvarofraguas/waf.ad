@@ -150,6 +150,27 @@ func TestUpgradePlacesTheTelemetryKeyFromAVerifiedRelease(t *testing.T) {
 		h.expect(name, "v1", "")
 	}
 
+	// A manifest that lists the key for this build ships it: without the
+	// file the release is not whole, and the upgrade stops before it places
+	// any key or changes the program.
+	h = newUpgradeHost(t)
+	out, code = h.upgrade(h.signedRelease("v2", nil, map[string]string{"linux-amd64/telemetry.pub": fixtureKey})...)
+	if code == 0 || !strings.Contains(out, "lists linux-amd64/telemetry.pub") || !strings.Contains(out, "The release is not whole. Nothing was changed") {
+		t.Fatalf("listed and not shipped: exit %d: %s", code, out)
+	}
+	if h.data("telemetry.pub") != "" || h.data("rules.pub") != "" {
+		t.Fatal("listed and not shipped: a key was placed")
+	}
+	h.expect("listed and not shipped", "v1", "")
+	// Listed for another build or another system only, it is not a file of
+	// this bundle: the release has no key for this host and places none.
+	for name, line := range map[string]string{"another build": "linux-arm64/telemetry.pub", "another system": "windows-amd64/telemetry.pub", "beside the manifest": "telemetry.pub"} {
+		h = newUpgradeHost(t)
+		if out, code := h.upgrade(h.signedRelease("v2", nil, map[string]string{line: fixtureKey})...); code != 0 || h.data("telemetry.pub") != "" {
+			t.Fatalf("listed for %s: exit %d, key %q: %s", name, code, h.data("telemetry.pub"), out)
+		}
+	}
+
 	// A release without the file places none, and so does an upgrade that
 	// no manifest vouches for, even with the file beside the program.
 	h = newUpgradeHost(t)
@@ -202,10 +223,13 @@ func TestInstallerPlacesTheTelemetryKeyAndSaysTheSame(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(data)
-		check := strings.Index(text, `vr_listed "$manifest" "$(vr_hash "$bin/telemetry.pub")" telemetry.pub`)
+		// The check is one function both scripts call (verify-release.sh),
+		// before a key of the release is placed.
+		check := strings.Index(text, `vr_telemetry_key "$bin" `)
 		place := strings.Index(text, `"$telemetry_pub" "$dir/telemetry.pub"`)
-		if check < 0 || place < check {
-			t.Fatalf("%s: the key is not placed after the manifest listed it", name)
+		rules := strings.Index(text, `"$release_pub" "$dir/rules.pub"`)
+		if check < 0 || place < check || rules < check {
+			t.Fatalf("%s: a key is placed before the manifest listed the telemetry key", name)
 		}
 		if strings.Count(text, `"$dir/telemetry.pub"`) != strings.Count(text, `"$telemetry_pub" "$dir/telemetry.pub"`) {
 			t.Fatalf("%s: the key is written from somewhere else too", name)
@@ -216,6 +240,15 @@ func TestInstallerPlacesTheTelemetryKeyAndSaysTheSame(t *testing.T) {
 			t.Fatalf("%s: no show_status", name)
 		}
 		return strings.ReplaceAll(text[from:from+to], name, "NAME")
+	}
+	lib, err := os.ReadFile(filepath.Join("..", "verify-release.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"vr_telemetry_key() {", `vr_listed "$manifest" "$got" telemetry.pub`, `telemetry_pub="$file"`, "The release is not whole. Nothing was changed."} {
+		if !strings.Contains(string(lib), want) {
+			t.Fatalf("verify-release.sh: the check of the key lacks %q", want)
+		}
 	}
 	install, upgrade := notice("install-agent.sh"), notice("upgrade-agent.sh")
 	if install != upgrade {

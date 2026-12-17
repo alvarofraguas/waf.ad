@@ -335,7 +335,9 @@ if ($Manifest -ne '') {
     $line = Invoke-WeaReleaseVerify -Manifest $Manifest -ReleasePub $ReleasePub -ReleasePubSha256 $ReleasePubSha256 `
         -Packsign $Packsign -SignerThumbprint $SignerThumbprint -BinDir $BinDir -Files @(Join-Path $BinDir 'agent.exe')
     Write-Output "install-agent.ps1: $line"
+    # Every key of the release is checked before anything is placed.
     $telemetryPub = Get-WeaTelemetryKey $Manifest $BinDir
+    $rulesAutoPub = Get-WeaRulesAutoKey $Manifest
 } elseif ($Unverified) {
     if ($ReleasePub -ne '') { throw '-ReleasePub requires -Manifest' }
     Write-Warning "-Unverified: $(Join-Path $BinDir 'agent.exe') is installed without a signed release manifest"
@@ -404,6 +406,11 @@ Copy-Item -LiteralPath $Pub -Destination (Join-Path $DataDir 'signing.pub') -For
 if ($Manifest -ne '') { Copy-Item -LiteralPath $ReleasePub -Destination (Join-Path $DataDir 'rules.pub') -Force }
 # The same for the key telemetry is sealed to: without it nothing is sent.
 if ($telemetryPub -ne '') { Copy-Item -LiteralPath $telemetryPub -Destination (Join-Path $DataDir 'telemetry.pub') -Force }
+# The automation key of a release that has one (rules-auto.pub beside the
+# manifest, listed in it): the key automated rules updates are verified
+# with. A release without one places none, and the host takes no automated
+# update.
+if ($Manifest -ne '' -and $rulesAutoPub -ne '') { Copy-Item -LiteralPath $rulesAutoPub -Destination (Join-Path $DataDir 'rules-auto.pub') -Force }
 # Update packages for the "msu" installer kind: the operator puts the
 # downloaded package of a KB the snapshot names here as <KB>.msu. The agent
 # downloads nothing. The directory inherits the data directory's access list.

@@ -14,8 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -368,8 +366,22 @@ type Config struct {
 	// from the pack: the host's own setting stands over the pack's, and
 	// the agent decides between them.
 	Telemetry int
-	Arming    map[string]cases.Action
-	Patterns  []pack.Pattern
+	// AutoSequence is the sequence of the automated rules update whose
+	// patterns were added, or 0 for none, and Auto those patterns: id and
+	// the sum of what each looks for. They are on probation (probation.go).
+	AutoSequence uint64
+	Auto         map[string]string
+	// AutoDigest is the SHA-256 of the automated update file that was
+	// read, loaded or left out; empty for none.
+	AutoDigest string
+	// AutoLeftOut is the sequence of an automated update that verified
+	// and could not be loaded over this pack, with the reason; 0 for none.
+	AutoLeftOut uint64
+	// autoContent is what each pattern of Auto looks for (SetAuto).
+	autoContent    map[string]autoContent
+	AutoLeftOutWhy string
+	Arming         map[string]cases.Action
+	Patterns       []pack.Pattern
 
 	// HTTPS is true when the public listener serves TLS. ForwardHeader is
 	// true where the web server cannot be given the client address as the
@@ -1038,6 +1050,11 @@ const (
 	// front door by a rules update before its pack carried them. They
 	// keep acting at once when a later pack carries them too.
 	FileRulesArrived = "rules-arrived.json"
+	// FileAutoRules is the automated rules update the agent placed in the
+	// state directory, and FileAutoRulesKey the automation key it is
+	// signed with.
+	FileAutoRules    = "rules-auto.update"
+	FileAutoRulesKey = "rules-auto.pub"
 	// FileInForce is the record the front door writes after each pack it
 	// put in force: the sequence number and the hash of the pack file. The
 	// agent reads it to learn what the front door enforces, and the front
@@ -1115,23 +1132,9 @@ func WriteInForce(dir string, sequence uint64, raw []byte, now time.Time) error 
 // nothing in it is acted on beyond the comparison of two numbers and a hash.
 func ReadInForce(dir string) (rec InForce, ok bool, err error) {
 	path := filepath.Join(dir, FileInForce)
-	f, err := OpenState(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return InForce{}, false, nil
-	}
-	if err != nil {
+	data, ok, err := ReadState(path, maxInForce)
+	if err != nil || !ok {
 		return InForce{}, false, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return InForce{}, false, fmt.Errorf("%s is not a regular file", path)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxInForce+1))
-	if err != nil {
-		return InForce{}, false, err
-	}
-	if len(data) > maxInForce {
-		return InForce{}, false, fmt.Errorf("%s is too large", path)
 	}
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return InForce{}, false, fmt.Errorf("%s is not a pack-in-force record", path)

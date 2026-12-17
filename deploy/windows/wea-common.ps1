@@ -106,15 +106,46 @@ function Invoke-WeaReleaseVerify {
     return "release manifest signature verified ($verifier, key $pin)"
 }
 
+# The automation key of the release, the key automated rules updates are
+# verified with (SPEC section 11.6). A release that has one ships it beside
+# the manifest as rules-auto.pub, and the signed manifest lists it on a line
+# "HASH  rules-auto.pub". Call it after Invoke-WeaReleaseVerify: it returns
+# the file, or '' for a release without one. A file that is there and that
+# the manifest does not list is not the release's.
+function Get-WeaRulesAutoKey([string] $Manifest) {
+    $file = Join-Path (Split-Path -Parent $Manifest) 'rules-auto.pub'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        # A manifest that lists the key ships it: without the file the
+        # release is not whole.
+        if (@(Get-Content -LiteralPath $Manifest) -cmatch '^[0-9a-f]{64}  rules-auto\.pub$') {
+            throw "$Manifest lists rules-auto.pub and $file is not there. The release is not whole. Nothing was changed."
+        }
+        return ''
+    }
+    $sum = Get-WeaSha256 $file
+    if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  rules-auto.pub")) {
+        throw "$file SHA-256 $sum is not in $Manifest as rules-auto.pub. The release is not authentic. Nothing was changed."
+    }
+    return $file
+}
+
 # The key telemetry is sealed to (SPEC section 6.11) comes with a release:
 # telemetry.pub beside the programs, listed in the manifest by its name. It
 # is not a program, so it carries no Authenticode signature; the signed
 # manifest alone vouches for it. Call this after Invoke-WeaReleaseVerify.
 # Returns the file, or '' when the release has none. Throws, with nothing
-# changed, when the file is there and the manifest does not list it.
+# changed, when the file is there and the manifest does not list it, and
+# when the manifest lists it and the file is not there.
 function Get-WeaTelemetryKey([string] $Manifest, [string] $BinDir) {
     $file = Join-Path $BinDir 'telemetry.pub'
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        # A manifest that lists the key ships it: without the file the
+        # release is not whole.
+        if (@(Get-Content -LiteralPath $Manifest) -cmatch '^[0-9a-f]{64}  windows-amd64/telemetry\.pub$') {
+            throw "$Manifest lists windows-amd64/telemetry.pub and $file is not there. The release is not whole. Nothing was changed."
+        }
+        return ''
+    }
     $sum = Get-WeaSha256 $file
     if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  windows-amd64/telemetry.pub")) {
         throw "$file SHA-256 $sum is not in $Manifest as windows-amd64/telemetry.pub. The release is not authentic. Nothing was changed."
@@ -129,10 +160,12 @@ function Show-WeaAgentStatus([string] $AgentExe, [string] $DataDir) {
     $lines
     if (@($lines | Where-Object { $_ -clike 'telemetry: 2 *' }).Count -eq 0) { return }
     'telemetry is on (level 2). Once a day, and never in the first 24 hours,'
-    '  this host sends the project two things, sealed: the shapes of request'
+    '  this host sends the project three things, sealed: the shapes of request'
     '  values (punctuation and keywords only: no request, no path, no'
-    '  address, no name), and a usage record of five words (operating system,'
-    '  version, rules update, kind of web server, age range of the install).'
+    '  address, no name), the day''s count for each pattern of an automated'
+    '  rules update (its id, what the host does on its hits, and a number),'
+    '  and a usage record of five words (operating system, version, rules'
+    '  update, kind of web server, age range of the install).'
     "    what would be sent:     & '$AgentExe' misses -dir '$DataDir'"
     "    keep it on this host:   & '$AgentExe' settings -dir '$DataDir' telemetry 1"
     "    turn it off:            & '$AgentExe' settings -dir '$DataDir' telemetry 0"

@@ -66,8 +66,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -386,7 +388,29 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 				over.Promoted[id] = true
 			}
 			over.RulesSequence = u.Sequence
+			cfg, p = over, with
+		}
+	}
+	// The patterns of an automated rules update are added after those:
+	// only ids neither the pack nor the release-key update carries, so
+	// nothing of either is replaced or removed, whatever the file says.
+	// They start on probation (the front door's probation). An update
+	// that does not verify with the automation key is left out as a whole.
+	if u, digest := readAutoRules(o.stateDir); u != nil {
+		with, added := pack.WithAutoRules(p, u)
+		cfg.AutoDigest = digest
+		if over, oerr := frontdoor.FromPack(with); oerr == nil {
+			over.RulesSequence = cfg.RulesSequence
+			for id := range cfg.Promoted {
+				over.Promoted[id] = true
+			}
+			over.SetAuto(u.Sequence, added)
+			over.AutoDigest = digest
 			cfg = over
+		} else {
+			// The agent reads this in the probation record and tells
+			// the operator.
+			cfg.AutoLeftOut, cfg.AutoLeftOutWhy = u.Sequence, oerr.Error()
 		}
 	}
 	cfg.HTTPS = o.servesTLS()
@@ -422,6 +446,44 @@ func readRulesUpdate(stateDir string) *pack.RulesUpdate {
 		return nil
 	}
 	return u
+}
+
+// readAutoRules reads the automated rules update of the state directory,
+// verified with the automation key beside it. It returns nil when there is
+// none, or when it does not verify. With the update it returns the
+// SHA-256 of the file, in hex.
+func readAutoRules(stateDir string) (*pack.AutoRules, string) {
+	if stateDir == "" {
+		return nil, ""
+	}
+	keys, err := readPublicKeysFromFile(filepath.Join(stateDir, frontdoor.FileAutoRulesKey))
+	if err != nil {
+		return nil, ""
+	}
+	f, err := os.Open(filepath.Join(stateDir, frontdoor.FileAutoRules))
+	if err != nil {
+		return nil, ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, pack.MaxRulesSize+1))
+	f.Close()
+	if err != nil {
+		return nil, ""
+	}
+	u, err := pack.OpenAutoRules(raw, keys...)
+	if err != nil {
+		return nil, ""
+	}
+	sum := sha256.Sum256(raw)
+	return u, hex.EncodeToString(sum[:])
+}
+
+// sameRules reports whether two configurations of one pack carry the same
+// rules updates and the same level of "telemetry": the release update by
+// its sequence, the automated one by its sequence, by the file itself, and
+// by whether it was loaded or left out.
+func sameRules(cur, next *frontdoor.Config) bool {
+	return cur != nil && cur.Telemetry == next.Telemetry && cur.RulesSequence == next.RulesSequence && cur.AutoSequence == next.AutoSequence &&
+		cur.AutoLeftOut == next.AutoLeftOut && cur.AutoLeftOutWhy == next.AutoLeftOutWhy && cur.AutoDigest == next.AutoDigest
 }
 
 // rulesArrived returns the ids of the update that reached this front door
@@ -900,10 +962,10 @@ func run(args []string, stderr io.Writer) error {
 				next, seq, raw, err := openPackFile(o, o.packPath, sequence)
 				if err == nil && seq == sequence {
 					if frontdoor.PackHash(raw) == inForceHash {
-						// The same pack with another rules update
-						// over it, or another level of "telemetry",
-						// is put in force.
-						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence || cur.Telemetry != next.Telemetry {
+						// The same pack with another rules update of
+						// either kind over it, or another level of
+						// "telemetry", is put in force.
+						if !sameRules(inForce.Load(), next) {
 							srv.SetConfig(next)
 							inForce.Store(next)
 						}

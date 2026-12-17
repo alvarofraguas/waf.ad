@@ -132,6 +132,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = signRules(args[1:], stdout, stderr, time.Now())
 	case "verify-rules":
 		err = verifyRules(args[1:], stdout, stderr)
+	case "sign-auto-rules":
+		err = signAutoRules(args[1:], stdout, stderr, time.Now())
+	case "verify-auto-rules":
+		err = verifyAutoRules(args[1:], stdout, stderr, time.Now())
 	case "verify-release":
 		err = verifyRelease(args[1:], stdout, stderr)
 	case "sign-manifest":

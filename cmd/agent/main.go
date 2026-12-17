@@ -101,9 +101,12 @@
 // "agent rules" prints the rules update in force (SPEC.md section 11.6).
 // With a file it verifies that file with the host's rules key and leaves
 // it for the running agent, for a host whose notifier reaches no network.
+// The automated update is printed beside it with the states of its
+// patterns, and a file of that kind is verified with the automation key.
 //
 // "agent misses" prints the shapes the host kept of requests that passed
-// after a refusal (SPEC.md section 6.11), for each day kept, as the plain
+// after a refusal and the day's counts of the patterns an automated rules
+// update brought (SPEC.md section 6.11), for each day kept, as the plain
 // text of the batches that would hold them. "agent report CASE" prints what
 // a report of a wrong refusal holds (the rule, the place, the versions and
 // the shape of the refused value, never the value) and the address of the
@@ -556,6 +559,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			if err != nil {
 				return err
 			}
+			if agent.IsAutoRules(raw) {
+				u, err := agent.OfferAutoRules(*dir, raw)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(stdout, "automated rules update %d of %s (%d patterns) verified; the running agent checks what it adds and takes it on its next pass\n",
+					u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
+				return nil
+			}
 			u, err := agent.OfferRules(*dir, raw)
 			if err != nil {
 				return err
@@ -564,16 +576,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 				u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
 			return nil
 		}
-		u, err := agent.RulesInForce(*dir)
-		switch {
-		case err != nil:
-			return err
-		case u == nil:
-			fmt.Fprintln(stdout, "no rules update is in force")
-		default:
-			fmt.Fprintf(stdout, "rules update %d of %s (%d patterns) is in force\n", u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
-		}
-		return nil
+		return agent.PrintRules(*dir, stdout)
 	case "egress":
 		remove := fs.Bool("remove", false, "remove the agent's egress table instead of loading it")
 		print := fs.Bool("print", false, "print the commands and run nothing")

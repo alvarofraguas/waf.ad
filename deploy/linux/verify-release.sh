@@ -87,6 +87,66 @@ vr_listed() {
     END { exit !found }' "$1" 2>/dev/null
 }
 
+# vr_telemetry_key DIR PROGRAM: the key telemetry is sealed to (SPEC section
+# 6.11). A release that has one ships it beside the programs as
+# telemetry.pub, and the signed manifest lists it by that name for the same
+# build as the program, "HASH  linux-ARCH/telemetry.pub". Call it after
+# verify_release, with the bundle directory and the program that was
+# verified: it sets telemetry_pub to the file, or to nothing for a release
+# without one. A file that is there and that the manifest does not list is
+# not the release's, and a manifest that lists one for this build that is
+# not there is not the whole release: either way the install stops. Call it
+# before anything is placed, so that nothing was changed when it stops.
+vr_telemetry_key() {
+  local file="$1/telemetry.pub" program="$2" build got
+  # shellcheck disable=SC2034 # read by the caller
+  telemetry_pub=""
+  if [ ! -f "$file" ]; then
+    # The build is the one the manifest lists the program under.
+    build="$(awk -v hash="$(vr_hash "$program")" -v name="$(basename "$program")" '
+      NF == 2 && $1 == hash && $2 ~ /^linux-[a-z0-9]+\/[^\/]+$/ {
+        split($2, part, "/")
+        if (part[2] == name) { print part[1]; exit }
+      }' "$manifest" 2>/dev/null)"
+    if [ -n "$build" ] && awk -v want="$build/telemetry.pub" 'NF == 2 && $2 == want { found = 1 } END { exit !found }' "$manifest" 2>/dev/null; then
+      die "$manifest lists $build/telemetry.pub and $file is not there. The release is not whole. Nothing was changed."
+    fi
+    return 0
+  fi
+  got="$(vr_hash "$file")"
+  vr_listed "$manifest" "$got" telemetry.pub \
+    || die "$file is not in $manifest as telemetry.pub. The release is not authentic. Nothing was changed."
+  # shellcheck disable=SC2034
+  telemetry_pub="$file"
+}
+
+# vr_auto_key: the automation key of the release, the key automated rules
+# updates are verified with (SPEC section 11.6). A release that has one
+# ships it beside the manifest as rules-auto.pub, and the signed manifest
+# lists it on a line "HASH  rules-auto.pub". Call it after verify_release:
+# it sets rules_auto_pub to the file, or to nothing for a release without
+# one. A file that is there and that the manifest does not list is not the
+# release's, and a manifest that lists one that is not there is not the
+# whole release: either way the install stops. Call it before anything is
+# placed, so that nothing was changed when it stops.
+vr_auto_key() {
+  local file got
+  # shellcheck disable=SC2034 # read by the caller
+  rules_auto_pub=""
+  file="$(dirname "$manifest")/rules-auto.pub"
+  if [ ! -f "$file" ]; then
+    if awk 'NF == 2 && $2 == "rules-auto.pub" { found = 1 } END { exit !found }' "$manifest" 2>/dev/null; then
+      die "$manifest lists rules-auto.pub and $file is not there. The release is not whole. Nothing was changed."
+    fi
+    return 0
+  fi
+  got="$(vr_hash "$file")"
+  awk -v hash="$got" 'NF == 2 && $1 == hash && $2 == "rules-auto.pub" { found = 1 } END { exit !found }' "$manifest" 2>/dev/null \
+    || die "$file SHA-256 $got is not in $manifest as rules-auto.pub. The release is not authentic. Nothing was changed."
+  # shellcheck disable=SC2034
+  rules_auto_pub="$file"
+}
+
 verify_release() {
   local dirs=() files=() pin got sig cand verifier="" f
   while [ $# -gt 0 ]; do

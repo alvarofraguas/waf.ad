@@ -125,13 +125,17 @@ type Server struct {
 	auth     *Auth
 	sessions *Sessions
 	observe  *Observe
-	volume   *volume
-	once     *onceSet
-	share    *concentration
-	misses   *misses // shapes of what passed (misses.go)
-	fixes    atomic.Pointer[edgeSet]
-	fixMu    sync.Mutex
-	Stats    Stats
+	// probation holds the states of the patterns an automated rules
+	// update brought (probation.go).
+	probation *probation
+	cfgMu     sync.Mutex
+	volume    *volume
+	once      *onceSet
+	share     *concentration
+	misses    *misses // shapes of what passed (misses.go)
+	fixes     atomic.Pointer[edgeSet]
+	fixMu     sync.Mutex
+	Stats     Stats
 
 	mu       sync.Mutex
 	dedupe   map[string]dedupeEntry
@@ -218,7 +222,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		opt.WriteTimeout = min(opt.BackendTimeout, 60*time.Second)
 	}
 	s := &Server{
-		opt: opt, caps: NewCaps(), observe: newObserve(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
+		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
 		dedupe: map[string]dedupeEntry{}, inflight: map[string]bool{}, conns: map[net.Conn]bool{},
 		busy: make(chan struct{}, busySlots), rejectBuckets: map[string]*rejectBucket{},
 	}
@@ -267,6 +271,11 @@ func New(cfg *Config, opt Options) (*Server, error) {
 	}
 	s.fixes.Store(newEdgeSet(fixes))
 	if opt.StateDir != "" {
+		// A record that cannot be read is no record: every automated
+		// pattern then starts in observe again.
+		if rec, err := ReadProbation(opt.StateDir); err == nil {
+			s.probation.restore(rec)
+		}
 		if cfg.Telemetry == TelemetryOff {
 			// Nothing is kept at level 0, also not from a run before.
 			os.Remove(filepath.Join(opt.StateDir, FileMisses))
@@ -283,6 +292,10 @@ func New(cfg *Config, opt Options) (*Server, error) {
 // SetConfig puts a new pack's configuration in force. The buffers keep the
 // shape they were given at start.
 func (s *Server) SetConfig(cfg *Config) {
+	// One configuration at a time: probation takes the automated patterns
+	// of a configuration before any request is judged with it.
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	rt := &inForce{
 		cfg: cfg, matcher: NewMatcher(cfg.Patterns),
 		limits: Limits{Hosts: cfg.Hosts, MaxBody: cfg.MaxBody},
@@ -302,6 +315,7 @@ func (s *Server) SetConfig(cfg *Config) {
 		s.misses.clear()
 	}
 	s.observe.Sync(cfg, s.opt.Now())
+	s.probation.Sync(cfg, s.opt.Now())
 	s.hold.SetShare(cfg.HoldShare)
 	s.rt.Store(rt)
 }
@@ -344,7 +358,11 @@ func (s *Server) SaveState() error {
 		}
 	}
 	s.observe.mu.Unlock()
-	return writeState(s.opt.StateDir, st)
+	perr := s.probation.save(s.opt.StateDir)
+	if err := writeState(s.opt.StateDir, st); err != nil {
+		return err
+	}
+	return perr
 }
 
 const statsEvery = 60 * time.Second
@@ -378,6 +396,7 @@ func (s *Server) Tick() {
 	if err := s.saveMisses(now); err != nil && s.opt.Log != nil {
 		fmt.Fprintln(s.opt.Log, "frontdoor: the day's shapes were not written:", err)
 	}
+	s.probation.Tick(now)
 }
 
 // emit copies a hit into the reserved queue. An identical hit inside the
@@ -1014,6 +1033,32 @@ func source(cfg *Config, peer netip.Addr, req *Request) netip.Addr {
 	return peer
 }
 
+// relayed reports whether the request came through its source from
+// somebody else: the source is the peer, no trusted hop, and the request
+// carries a forwarding header; or the source is an address a trusted hop
+// named, and the hop's list has more addresses before it.
+func relayed(cfg *Config, peer netip.Addr, req *Request) bool {
+	if !inPrefixes(cfg.TrustedHops, peer) {
+		for _, h := range req.Headers {
+			if relayHeader(headerKey(h.Name)) {
+				return true
+			}
+		}
+		return false
+	}
+	hops := headerTokens(req.Values("X-Forwarded-For"))
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			return false
+		}
+		if !inPrefixes(cfg.TrustedHops, a) {
+			return i > 0
+		}
+	}
+	return false
+}
+
 // txn is one request on its way through the front door.
 type txn struct {
 	s       *Server
@@ -1033,6 +1078,9 @@ type txn struct {
 	// or judged this request; the reject log uses them.
 	lastRule   string
 	lastAction cases.Action
+	// autoSeen are the automated patterns that matched this request and
+	// did not refuse it (probation.go).
+	autoSeen []string
 	// reflect holds the markup this request carries, for the response to
 	// be searched for (reflect.go). Nil when it carries none.
 	reflect *reflection
@@ -1048,10 +1096,34 @@ type txn struct {
 // refused. A rule that would reject does nothing but count while it is in
 // observe mode (section 6.9).
 func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail string) bool {
+	return tx.judged(rule, def, from, detail, "")
+}
+
+// judgeHit judges a match of a signed pattern. Only here is probation
+// asked: a pattern that the request's configuration has from the automated
+// rules update refuses only once this front door moved it out of observe
+// (probation.go). A rule of the front door itself goes through judge and
+// is never on probation, whatever an update names its patterns.
+func (tx *txn) judgeHit(h Hit) bool {
+	return tx.judged(h.ID, cases.Reject, cases.SourcePackPattern, h.Where, tx.cfg.Auto[h.ID])
+}
+
+// judged is judge; autoSum is the sum of an automated pattern that matched,
+// and empty for every other rule.
+func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, autoSum string) bool {
 	act := tx.cfg.action(rule, def, from)
 	observed := false
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
+	auto := autoSum != ""
+	if auto && !tx.s.probation.Match(rule, autoSum, tx.src, tx.now) {
+		// A pattern on probation that does not refuse yet is counted in
+		// the probation record, per day, and nowhere else: its match is
+		// no record of the hit queue, no line of the event log and not
+		// the rule the reject log names for this request.
+		tx.autoSeen = append(tx.autoSeen, rule)
+		return false
+	}
 	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
 		observed = true
 		tx.s.observe.Count(rule, tx.canon)
@@ -1082,7 +1154,13 @@ func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail st
 		Time: tx.now, Rule: rule, Action: act, Observed: observed, Source: tx.src,
 		Method: tx.req.Method, Path: tx.req.Path, Account: tx.account, Detail: detail,
 	})
-	return act == cases.Reject && !observed
+	if act != cases.Reject || observed {
+		return false
+	}
+	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) {
+		tx.s.probation.Refused(tx.src, tx.now)
+	}
+	return true
 }
 
 // respRule judges a response condition. It is reported once per change of
@@ -1242,6 +1320,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	tx := &txn{s: s, rt: rt, cfg: cfg, now: s.opt.Now(), req: req}
 	tx.src = source(cfg, cs.peer.Addr(), req)
 	s.Stats.Requests.Add(1)
+	s.probation.Request(tx.src, tx.now, relayed(cfg, cs.peer.Addr(), req))
 	if tx.src != cs.peer.Addr() && s.opt.Refused != nil && s.opt.Refused(tx.src) {
 		// A refused source is closed as it connects. One that comes
 		// through a trusted hop shares the hop's connection, so it is
@@ -1307,6 +1386,9 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	status := 0
 	defer func() {
 		s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped))
+		if tx.flags&FlagRejected == 0 {
+			s.probation.Done(tx.now, tx.autoSeen)
+		}
 		s.logRequest(cfg, tx.now, tx.src, req.Method, path, status, tx.flags)
 	}()
 
@@ -1379,7 +1461,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	refused := false
 	for _, h := range rt.matcher.MatchHead(req) {
-		if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
+		if tx.judgeHit(h) {
 			refused = true
 		}
 	}
@@ -1575,7 +1657,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	bodyHits := func() bool {
 		hit := false
 		for _, h := range scan.New() {
-			if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
+			if tx.judgeHit(h) {
 				hit = true
 			}
 		}

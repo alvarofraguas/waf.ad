@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	cases "web-edge-agent/internal/case"
 )
 
 // From what the front door refuses to the known vulnerabilities of what the
@@ -59,7 +60,7 @@ var ruleClasses = map[string]string{
 func ClassOf(rule string) (Class, bool) {
 	name, found := ruleClasses[rule]
 	if !found {
-		name, _, _ = strings.Cut(rule, ".")
+		name = cases.Family(rule)
 	}
 	c, ok := classes[name]
 	return c, ok

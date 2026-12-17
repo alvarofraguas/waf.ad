@@ -6,8 +6,12 @@
 package agentdeploy
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +19,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"web-edge-agent/internal/pack"
 )
 
 func bash(t *testing.T) string {
@@ -708,5 +714,159 @@ func TestRefreshAuditRulesNeedsTheInstallRecord(t *testing.T) {
 	}
 	if !strings.Contains(string(upgrade), `install-agent.sh" --refresh-audit-rules`) {
 		t.Fatal("the upgrade does not write the audit rules again")
+	}
+}
+
+// signedAgentRelease is a release of the fake agent v2 in dir: the bundle
+// directory, the manifest that lists the agent and extra lines, its
+// signature made with a key of the test, and the public key with its hash.
+func signedAgentRelease(t *testing.T, h *upgradeHost, extra string) (bin, manifest, pub, pubSum, packsign string) {
+	t.Helper()
+	rel := filepath.Join(h.dir, "release")
+	bin = filepath.Join(rel, "linux-amd64")
+	sum := h.write(filepath.Join(bin, "agent"), "GOOD", "v2", 0)
+	lines := sum + "  linux-amd64/agent\n" + extra
+	manifest = filepath.Join(rel, "SHA256SUMS")
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	pub = filepath.Join(rel, "release.pub")
+	for path, data := range map[string][]byte{
+		manifest:                             []byte(lines),
+		filepath.Join(rel, "SHA256SUMS.sig"): ed25519.Sign(key, pack.ManifestMessage([]byte(lines))),
+		pub:                                  pubPEM,
+	} {
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pin := sha256.Sum256(pubPEM)
+	// A packsign from outside the bundle checks the signature.
+	packsign = filepath.Join(h.dir, "outside", "packsign")
+	if out, err := exec.Command("go", "build", "-o", packsign, "web-edge-agent/cmd/packsign").CombinedOutput(); err != nil {
+		t.Fatalf("go build packsign: %v: %s", err, out)
+	}
+	return bin, manifest, pub, hex.EncodeToString(pin[:]), packsign
+}
+
+// An upgrade from a verified release places the automation key the release
+// ships beside its manifest, the way it places the release key as
+// rules.pub, and records it in the integrity record by itself. A file
+// beside the manifest that the signed manifest does not list is not the
+// release's and stops the upgrade; a release without one leaves the host
+// as it is.
+func TestUpgradePlacesTheAutomationKey(t *testing.T) {
+	autoKey := []byte("-----BEGIN PUBLIC KEY-----\nZml4dHVyZSBhdXRvbWF0aW9uIGtleQ==\n-----END PUBLIC KEY-----\n")
+	autoSum := sha256.Sum256(autoKey)
+	listed := hex.EncodeToString(autoSum[:]) + "  rules-auto.pub\n"
+	upgrade := func(h *upgradeHost, extra string, key []byte) (string, int) {
+		bin, manifest, pub, pin, packsign := signedAgentRelease(t, h, extra)
+		if key != nil {
+			if err := os.WriteFile(filepath.Join(filepath.Dir(manifest), "rules-auto.pub"), key, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(h.dir, "data", "integrity.json"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return h.upgrade("--bin", bin, "--manifest", manifest, "--release-pub", pub, "--release-pub-sha256", pin, "--packsign", packsign)
+	}
+
+	h := newUpgradeHost(t)
+	out, code := upgrade(h, listed, autoKey)
+	if code != 0 {
+		t.Fatalf("upgrade: exit %d: %s", code, out)
+	}
+	placed, err := os.ReadFile(filepath.Join(h.dir, "data", "rules-auto.pub"))
+	if err != nil || string(placed) != string(autoKey) {
+		t.Fatalf("the automation key was not placed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, "data", "rules.pub")); err != nil {
+		t.Fatalf("the release key was not placed as rules.pub: %v", err)
+	}
+	agentLog, _ := os.ReadFile(filepath.Join(h.dir, "agent.log"))
+	for _, want := range []string{"-accept -only binary:agent\n", "-accept -only key:rules.pub\n", "-accept -only key:rules-auto.pub\n"} {
+		if !strings.Contains(string(agentLog), want) {
+			t.Errorf("the integrity record was not updated with %q; agent log:\n%s", strings.TrimSpace(want), agentLog)
+		}
+	}
+
+	// Not listed in the signed manifest, or listed for another file.
+	for name, extra := range map[string]string{
+		"not listed":          "",
+		"listed as a program": hex.EncodeToString(autoSum[:]) + "  linux-amd64/rules-auto.pub\n",
+		"another hash":        strings.Repeat("1", 64) + "  rules-auto.pub\n",
+	} {
+		h := newUpgradeHost(t)
+		out, code := upgrade(h, extra, autoKey)
+		if code == 0 || !strings.Contains(out, "is not in") || !strings.Contains(out, "as rules-auto.pub") {
+			t.Errorf("%s: exit %d: %s", name, code, out)
+		}
+		if _, err := os.Stat(filepath.Join(h.dir, "data", "rules-auto.pub")); err == nil {
+			t.Errorf("%s: the key was placed", name)
+		}
+		h.expect(name, "v1", "")
+	}
+
+	// Listed in the signed manifest and not in the bundle: the release is
+	// not whole. The upgrade stops before it places any key.
+	h = newUpgradeHost(t)
+	out, code = upgrade(h, listed, nil)
+	if code == 0 || !strings.Contains(out, "lists rules-auto.pub") || !strings.Contains(out, "Nothing was changed") {
+		t.Errorf("listed and not there: exit %d: %s", code, out)
+	}
+	for _, name := range []string{"rules.pub", "rules-auto.pub"} {
+		if _, err := os.Stat(filepath.Join(h.dir, "data", name)); err == nil {
+			t.Errorf("listed and not there: %s was placed", name)
+		}
+	}
+	h.expect("listed and not there", "v1", "")
+	script, err := os.ReadFile("upgrade-agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read, place := strings.Index(string(script), "\n  vr_auto_key\n"), strings.Index(string(script), `"$release_pub" "$dir/rules.pub"`); read < 0 || place < read {
+		t.Errorf("upgrade-agent.sh: the automation key is read at %d, the release key placed at %d", read, place)
+	}
+
+	// A release without an automation key: the upgrade goes through, and
+	// the key the host has stays.
+	h = newUpgradeHost(t)
+	if err := os.WriteFile(filepath.Join(h.dir, "data", "rules-auto.pub"), autoKey, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := upgrade(h, "", nil); code != 0 {
+		t.Fatalf("a release without the key: exit %d: %s", code, out)
+	}
+	if kept, _ := os.ReadFile(filepath.Join(h.dir, "data", "rules-auto.pub")); string(kept) != string(autoKey) {
+		t.Fatal("the host's automation key was removed")
+	}
+	if agentLog, _ := os.ReadFile(filepath.Join(h.dir, "agent.log")); strings.Contains(string(agentLog), "key:rules-auto.pub") {
+		t.Errorf("a key that was not placed was recorded:\n%s", agentLog)
+	}
+}
+
+// The install script places the automation key of a verified release, and
+// only of a verified one.
+func TestInstallPlacesTheAutomationKey(t *testing.T) {
+	data, err := os.ReadFile("install-agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	verify := strings.Index(text, "verify_release \"$bin\"")
+	auto := strings.Index(text, "vr_auto_key")
+	place := strings.Index(text, `"$rules_auto_pub" "$dir/rules-auto.pub"`)
+	if verify < 0 || auto < verify || place < auto {
+		t.Fatalf("install-agent.sh: verify at %d, the automation key read at %d and placed at %d", verify, auto, place)
+	}
+	if strings.Count(text, "vr_auto_key") != 1 {
+		t.Fatal("install-agent.sh reads the automation key outside the verified branch")
 	}
 }

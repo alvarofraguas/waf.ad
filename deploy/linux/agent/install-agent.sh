@@ -81,10 +81,12 @@ show_status() {
     *$'\n'"telemetry: 2 "*)
       cat <<EOF
 install-agent.sh: telemetry is on (level 2). Once a day, and never in the first 24
-  hours, this host sends the project two things, sealed: the shapes of
+  hours, this host sends the project three things, sealed: the shapes of
   request values (punctuation and keywords only: no request, no path,
-  no address, no name), and a usage record of five words (operating system,
-  version, rules update, kind of web server, age range of the install).
+  no address, no name), the day's count for each pattern of an automated
+  rules update (its id, what the host does on its hits, and a number), and
+  a usage record of five words (operating system, version, rules update,
+  kind of web server, age range of the install).
     what would be sent:     $1 misses -dir $dir
     keep it on this host:   $1 settings -dir $dir telemetry 1
     turn it off:            $1 settings -dir $dir telemetry 0
@@ -421,13 +423,11 @@ if [ -n "$manifest" ]; then
   # shellcheck disable=SC2034 # read by verify_release
   vr_name=install-agent.sh
   verify_release "$bin" "$here" -- "$bin/agent"
-  # The key telemetry is sealed to comes with the release, and the manifest
-  # vouches for it by name like it does for the program (SPEC section 6.11).
-  if [ -f "$bin/telemetry.pub" ]; then
-    vr_listed "$manifest" "$(vr_hash "$bin/telemetry.pub")" telemetry.pub \
-      || die "$bin/telemetry.pub is not in $manifest as telemetry.pub. The release is not authentic. Nothing was changed."
-    telemetry_pub="$bin/telemetry.pub"
-  fi
+  # Every key of the release is checked before anything is placed: the key
+  # telemetry is sealed to (SPEC section 6.11) and the automation key of a
+  # release that has one (SPEC section 11.6).
+  vr_telemetry_key "$bin" "$bin/agent"
+  vr_auto_key
 elif [ "$unverified" -eq 1 ]; then
   [ -z "$release_pub" ] || die "--release-pub requires --manifest"
   echo "install-agent.sh: WARNING: --unverified: $bin/agent is installed without a signed release manifest"
@@ -465,6 +465,11 @@ install -d -m 0750 -o root -g wea-notify "$etc"
 [ -z "$manifest" ] || install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
 # The same for the key telemetry is sealed to: without it nothing is sent.
 [ -z "$telemetry_pub" ] || install -m 0644 -o root -g root "$telemetry_pub" "$dir/telemetry.pub"
+# The automation key of a release that has one (rules-auto.pub beside the
+# manifest, listed in it): the key automated rules updates are verified
+# with. A release without one places none, and the host takes no automated
+# update.
+[ -z "${rules_auto_pub:-}" ] || install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
 
 front_door_pack="" front_door_group=""
 if [ -d /etc/wea-frontdoor ]; then
