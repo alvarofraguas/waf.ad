@@ -233,7 +233,7 @@ func TestHitToTelegramAndBack(t *testing.T) {
 	}
 }
 
-// The live finding, replayed. Hits that were there before the notifier first
+// Hits that were there before the notifier first
 // connected are one backlog summary; a needs_help case has its own message.
 // Then a burst of 100 rejected hits from one source is the first case and,
 // when the digest window ends, one digest. Telegram's recorded 429 reply to

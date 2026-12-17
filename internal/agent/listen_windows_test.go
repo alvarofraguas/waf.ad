@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Live finding 2026-12-07: a notifier that opened the notices pipe
+// A notifier that opened the notices pipe
 // and then gave up before opening taps left the agent waiting on taps with
 // notices connected to nobody; with one instance per pipe every later
 // notifier was told "all pipe instances are busy" until the agent restarted.

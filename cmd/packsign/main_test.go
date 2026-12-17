@@ -225,10 +225,10 @@ func TestPrivateKeyReadableByOthersIsRefused(t *testing.T) {
 	}
 }
 
-// labSite is the lab mistake of 2026-12-06: a statement name with a hyphen.
-// packsign signed it, the agent refused the entry, and the case did not say
+// hyphenSite is a site part with a statement name that has a hyphen. The
+// agent takes only [a-z0-9_] there, so packsign refuses to sign it and says
 // why.
-const labSite = `{
+const hyphenSite = `{
   "host": "web-fixture-01",
   "unit_map": {"fixture-site": ["fixture.service", "fixture-db.service"]},
   "allowlists": {"db-audit:mysql:fixture-db.service": ["/var/log/mysql/audit.log", "drop-table|app|drop table"]}
@@ -239,7 +239,7 @@ func TestSignRefusesAPackWithProblems(t *testing.T) {
 	key, _ := newKeyPair(t, dir, "signing")
 	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	sitePath := filepath.Join(dir, "site.json")
-	if err := os.WriteFile(sitePath, []byte(labSite), 0o644); err != nil {
+	if err := os.WriteFile(sitePath, []byte(hyphenSite), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "host.pack")
@@ -286,7 +286,7 @@ func TestVerifyPrintsProblems(t *testing.T) {
 		t.Fatal(err)
 	}
 	var site pack.SitePart
-	if err := json.Unmarshal([]byte(labSite), &site); err != nil {
+	if err := json.Unmarshal([]byte(hyphenSite), &site); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := signer.Seal(private, rule, site, 3, time.Now().Add(time.Hour))

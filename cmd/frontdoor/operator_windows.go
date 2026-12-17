@@ -76,9 +76,9 @@ func (l *pipeOperator) Accept() (io.ReadWriteCloser, error) {
 }
 
 // Close ends a pending Accept first: CloseHandle on a pipe handle another
-// thread waits on in ConnectNamedPipe blocks, and the front door then never
-// stops when the service manager asks (live finding, 2026-12-07:
-// "the program did not end in time after the stop request").
+// thread waits on in ConnectNamedPipe blocks, and the front door would not
+// stop when the service manager asks ("the program did not end in time
+// after the stop request").
 func (l *pipeOperator) Close() error {
 	l.once.Do(func() {
 		procCancelIoEx.Call(uintptr(l.h), 0)

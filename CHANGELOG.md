@@ -1019,7 +1019,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   only that end. `service.Faults` names a log file that could not be opened
   under the service manager and resource caps that are not in force, for a
   program to report.
-- **The integrity record after an upgrade** (rc.17 rollout):
+- **The integrity record after an upgrade**:
   `upgrade-frontdoor.sh` and `upgrade-frontdoor.ps1` did not record the
   programs they replaced, so the agent reported the front door and attach
   programs as drift until `integrity -accept`. They now run
@@ -1278,7 +1278,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   signed `SHA256SUMS`. The `.deb`/`.rpm` files are now named with `.` (the
   version inside keeps `~`), and `SHA256SUMS.archives` covers the packages
   as well as the archives.
-- **Found by the package lab test (2026-12-09)**:
+- **Packages and upgrade scripts (2026-12-09)**:
   - `upgrade-agent.ps1 -Sha256 HEX` (no `-Manifest`) always stopped under
     strict mode: `$want` was set only in the manifest branch.
     `setup.ps1 -Upgrade` now also hands the signed manifest to it.
@@ -1435,9 +1435,9 @@ First public beta release of WAF.ad (GNU AGPLv3).
   The scan reads lists on a handle too, and by name only for a file another
   program holds open without sharing.
 
-## 1.0.0-lab (2026-12-06)
+## First deployment (2026-12-06)
 
-Initial lab deployment across five hosts.
+Initial deployment across five test hosts.
 
 ### Components
 
@@ -1467,7 +1467,7 @@ Initial lab deployment across five hosts.
 - Linux: Debian 12, Ubuntu 24.04, Alma 9 (x86-64 and aarch64).
 - Windows Server: 2019, 2022 (IIS, Apache).
 
-### Upgrade notes from 1.0.0-lab
+### Upgrade notes from the first deployment
 
 - Re-run install scripts on each host to pick up unit and configuration
   changes. The install arguments are stored in `/etc/wea-agent/install.args`

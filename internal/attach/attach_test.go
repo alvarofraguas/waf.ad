@@ -399,7 +399,7 @@ func TestSupervisorPutsBackAFlushedRedirect(t *testing.T) {
 }
 
 // Down means three consecutive missed probes at one per second. One or two
-// misses, the review finding's "one missed accept", change nothing.
+// misses, such as one missed accept, change nothing.
 func TestBypassNeedsThreeMisses(t *testing.T) {
 	b := newBench(t, false)
 	b.run(true, 30)

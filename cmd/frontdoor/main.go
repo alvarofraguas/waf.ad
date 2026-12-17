@@ -765,8 +765,8 @@ func (l *faultLog) Write(p []byte) (int, error) {
 		fmt.Fprintf(l.stderr, "%s; the stack is in %s\n", line, l.path)
 	}
 	// Not O_APPEND: on Windows a file opened for append only cannot be
-	// truncated ("Access is denied"), and the log could not be started over
-	// at its bound (CI finding 2026-12-07). One writer, under l.mu.
+	// truncated ("Access is denied"), and the log is started over at its
+	// bound. One writer, under l.mu.
 	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		return 0, err

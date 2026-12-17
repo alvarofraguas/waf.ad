@@ -277,9 +277,9 @@ func TestWindowsScriptsUseTheCommonChecks(t *testing.T) {
 	}
 }
 
-// The rc.17 rollout: after an upgrade of the front door programs the agent
-// reported them as drift. upgrade-frontdoor.ps1 records the programs it
-// replaced, and only those, after the upgrade and after -Rollback.
+// An upgrade of the front door programs is no drift: upgrade-frontdoor.ps1
+// records the programs it replaced, and only those, after the upgrade and
+// after -Rollback.
 func TestWindowsUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 	text := code(read(t, "upgrade-frontdoor.ps1"))
 	for _, want := range []string{

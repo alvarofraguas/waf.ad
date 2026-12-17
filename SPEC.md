@@ -13,7 +13,7 @@ These are facts the design depends on. Ticket 0 (section 17) checks them. Neithe
 
 - **V1.** On Debian 12, once for nginx and once for Apache, with that server's own files untouched, the server sees the real client address. Removing the agent puts that server back on its own port. Those two prove the one Linux rule. The rule names the port and does not name the program, so every other Linux web server uses it.
 - **V2.** On Windows Server, with one IIS site, removal restores both the site binding and the HTTP.sys SSL certificate binding.
-- **V3.** Which audit log PostgreSQL, MySQL, MariaDB, SQL Server, and SQLite already write on the lab host. The agent does not turn a log on, and it does not install an engine. A missing log is recorded as blind. Oracle is recorded the same way when an engine is already on the host.
+- **V3.** Which audit log PostgreSQL, MySQL, MariaDB, SQL Server, and SQLite already write on a test host. The agent does not turn a log on, and it does not install an engine. A missing log is recorded as blind. Oracle is recorded the same way when an engine is already on the host.
 
 ## 1. What it is
 
@@ -443,7 +443,7 @@ A product with no fixed version in the snapshot stays a case. Containment is wha
 
 **Auto mode (per-site).** The pack's site part may list site names in the `auto-sites` allowlist. Each name must be a key of the unit map. A site in `auto-sites` is in auto mode: package installs, code fixes, and approve-tier posture plans are applied without waiting for the operator's tap. A host-level action (a package install) runs automatically only when every site whose units it touches is in auto mode; when the package's restart unit cannot be attributed to a site, all sites in the pack must be in auto mode. After an auto install (and its restart, when the pack names one) the agent sends the site's health probe; a failure rolls back to the previous version. Every auto-applied action carries an Undo button. The notifier does not send reminders for auto-applied cases.
 
-### 11.1 Code fixes (operator decisions 2026-12-06, revised after review)
+### 11.1 Code fixes (operator decisions 2026-12-06)
 
 A code mistake that a case points at (the page a signed pattern matched, the script under a held service, a file a posture finding names) may be fixed by a model-drafted patch. The model call is made by the notifier process, not by the root agent, which still makes no outbound call. One file is sent, with secret values masked (keys, passwords, tokens, connection strings replaced by placeholders and restored locally), plus the typed case fields, to the configured Ollama model. Source code of that one file therefore leaves the host; nothing else does.
 

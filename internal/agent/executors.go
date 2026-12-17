@@ -346,7 +346,7 @@ func quarantineFile(dir, root, path string, id uint64) (*containment, error) {
 	// (not Windows) the descriptor stays open until the end: a file that is
 	// still open keeps its inode, so a file put in its place cannot get the
 	// same inode number and pass os.SameFile (ext4 reuses a freed inode at
-	// once; CI finding 2026-12-07).
+	// once).
 	f, opened, err := regularIn(site.in, name)
 	if err != nil {
 		return nil, err

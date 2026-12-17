@@ -380,7 +380,7 @@ func TestScriptScannerNonUTF8(t *testing.T) {
 			}
 		})
 	}
-	// The page of the finding, which names no foreign host.
+	// The recorded page, which names no foreign host.
 	for cut := 0; cut <= len(latin1Page); cut++ {
 		if got := scanHosts([]byte(latin1Page), cut); len(got) != 0 {
 			t.Fatalf("cut at %d: hosts %q from a page with a local script", cut, got)

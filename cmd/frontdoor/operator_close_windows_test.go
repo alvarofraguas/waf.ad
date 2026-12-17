@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// Live finding (2026-12-07): the front door did not stop when the
-// service manager asked, because closing the operator pipe waited on the
-// pending ConnectNamedPipe. Close must end a pending Accept.
+// The front door stops when the service manager asks: closing the operator
+// pipe does not wait on the pending ConnectNamedPipe. Close ends a pending
+// Accept.
 func TestOperatorCloseEndsAPendingAccept(t *testing.T) {
 	l, err := listenOperator(t.TempDir())
 	if err != nil {

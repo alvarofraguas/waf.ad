@@ -353,7 +353,7 @@ if ($Manifest -ne '') {
 foreach ($dir in $InstallDir, $DataDir) { Initialize-WeaDirectory $dir }
 Set-Dacl $InstallDir 'D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
 # A reinstall: the previous agent and notifier may still hold agent.exe. Stop
-# their services and processes before the copy (live finding 2026-12-06).
+# their services and processes before the copy.
 # The scheduled tasks of an older install are removed: the services take
 # their place.
 foreach ($name in 'wea-notify', 'wea-agent') {

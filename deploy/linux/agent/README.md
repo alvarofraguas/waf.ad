@@ -103,7 +103,7 @@ case. None is expected among the web-facing packages a snapshot names; a
 kernel package is not something this agent installs (`SPEC.md`, "general OS
 upgrade").
 
-Finding a missing exception in the lab: a refused system call is silent, the
+To find a missing exception on a test host: a refused system call is silent, the
 program only sees "operation not permitted". To see which call it was, kill
 instead of refuse for one run, and read the audit log or the journal:
 
@@ -308,8 +308,8 @@ Why each part is the way it is:
   filter would drop the web server, the application server and the database:
   the units the feed is for.
 - **No `exe` filter.** auditctl 3.0.9 on Debian 12 stores `-F exe!=X` as
-  `-F exe=X`: the rule would record only the agent, and on the lab it made the
-  whole rule set fail to load (live finding, 2026-12-06). The agent's own
+  `-F exe=X`: the rule would record only the agent, and it makes the
+  whole rule set fail to load. The agent's own
   programs (`ps`, `nft`, `systemctl`) and the notifier's connects are recorded
   too; they belong to `wea-agent.service` and `wea-notify.service`, which are
   no site units, and the reader passes over them.
@@ -331,10 +331,10 @@ rules load at the next boot, and the script says so. `upgrade-agent.sh` loads
 the rules again after it replaces the program, because a rule that names an
 executable is tied to the file that was there when the rule was loaded.
 
-**These rules were loaded on the lab hosts (2026-12-06)**: `auditctl -l`
-lists `wea_exec`, `wea_net` and `wea_site` on all three Linux guests. The
-`exe!=` bug (auditctl 3.0.9 on Debian 12 stores the filter inverted) was
-found during that rollout and the rules no longer use an exe filter. One
+**These rules were loaded on test hosts (2026-12-06)**: `auditctl -l`
+lists `wea_exec`, `wea_net` and `wea_site` on all three Linux hosts.
+auditctl 3.0.9 on Debian 12 stores an `exe!=` filter inverted, so the
+rules use no exe filter. One
 thing is still open in the agent: `internal/agent/execfeed.go` drops an
 audit event whose call did not succeed before it looks at what the event is,
 so an unfinished connect is now in the log but is not yet a signal.

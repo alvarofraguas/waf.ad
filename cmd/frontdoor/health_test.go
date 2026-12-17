@@ -73,8 +73,8 @@ func TestHealthOtherRequestsGetNothing(t *testing.T) {
 	}
 }
 
-// The review finding: a listener that only accepts is not up. The probe
-// needs the completed response.
+// A listener that only accepts is not up. The probe needs the completed
+// response.
 func TestProbeNeedsTheResponse(t *testing.T) {
 	answers := map[string]string{
 		"accepts and closes":     "",

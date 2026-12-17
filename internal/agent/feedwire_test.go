@@ -21,7 +21,7 @@ import (
 )
 
 // The tests in this file run the exec-feed wiring against the captures taken
-// on the lab hosts (internal/execfeed/testdata/live). Nothing is run and no
+// on test hosts (internal/execfeed/testdata/live). Nothing is run and no
 // host is contacted: the captures are answered from memory the way wevtutil
 // and the audit log would.
 
@@ -997,9 +997,8 @@ func TestEgressCommandsWindowsPools(t *testing.T) {
 		t.Fatalf("services %v", set.Services)
 	}
 
-	// The lab's own form: unit names without ".service", and a named SQL
-	// Server instance the pack does not describe. The plan used to be
-	// refused as a whole for these names.
+	// Unit names without ".service", and a named SQL Server instance the
+	// pack does not describe: the plan is taken with these names.
 	raw = seal(t, f.key, 6, func(_ *pack.RulePart, s *pack.SitePart) {
 		s.UnitMap = map[string][]string{"fixture-site": {"Apache2.4", "MSSQL$SQLEXPRESS"}}
 		s.Allowlists = map[string][]string{KeyHoldKind + "Apache2.4": {"service"}}

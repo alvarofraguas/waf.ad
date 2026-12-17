@@ -349,9 +349,9 @@ func readLog(t *testing.T, path string) string {
 	return string(data)
 }
 
-// The rc.17 rollout: after upgrade-frontdoor.sh the agent reported the two
-// programs as drift until "integrity -accept". The script now records the
-// programs it replaced, and only those.
+// After upgrade-frontdoor.sh the integrity record holds the two programs as
+// they are now: the script records the programs it replaced, and only
+// those, so the agent reports no drift for the upgrade.
 func TestUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 	h := newUpgradeHost(t)
 	agentArgs, log := h.withAgent()

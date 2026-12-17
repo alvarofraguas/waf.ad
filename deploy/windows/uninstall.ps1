@@ -173,13 +173,12 @@ if (Test-Path -LiteralPath $fileGrants -PathType Leaf) {
     Remove-Item -LiteralPath $fileGrants -Force
 }
 # A process may outlive its service or task for a moment: wait for it, and
-# stop what is left, before the removal (live finding 2026-12-06).
+# stop what is left, before the removal.
 foreach ($name in 'frontdoor.exe', 'attach.exe') {
     $path = Join-Path $InstallDir $name
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $path } | Stop-Process -Force -ErrorAction SilentlyContinue
     for ($i = 0; $i -lt 50 -and (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $path }); $i++) { Start-Sleep -Milliseconds 200 }
-    # The copies upgrade-frontdoor.ps1 keeps for a rollback go too
-    # (left behind before; live finding 2026-12-09).
+    # The copies upgrade-frontdoor.ps1 keeps for a rollback go too.
     foreach ($file in $path, "$path.prev", "$path.prev.old") {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     }

@@ -641,9 +641,9 @@ func TestRollbackWithoutKeptProgram(t *testing.T) {
 	h.expect("rollback with nothing kept", "v1", "")
 }
 
-// Rollout bug 1: installers did not re-record the integrity baseline after the
-// operator's own change. The upgrade script records the program it replaced
-// so the integrity check compares against the new program, not the old one.
+// The upgrade script records the program it replaced, so the integrity
+// check compares against the new program, not the old one: an upgrade is
+// the operator's own change.
 //
 // It records that program and nothing else ("-accept -only
 // binary:agent"), so a change nobody made on purpose stays drift.

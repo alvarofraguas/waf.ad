@@ -388,9 +388,9 @@ func TestFrontDoorWaitsForBackendPort(t *testing.T) {
 	}
 }
 
-// Rollout bug 3: Windows installers and uninstaller could not replace or remove
-// a running program. Every installer that swaps a binary must stop the service
-// first and handle a process that outlives the service stop.
+// Windows does not replace or remove a program that runs. Every installer
+// that swaps a binary stops the service first and handles a process that
+// outlives the service stop.
 func TestInstallersStopBeforeReplace(t *testing.T) {
 	for name, text := range map[string]string{
 		"uninstall.ps1": code(read(t, "uninstall.ps1")),
@@ -412,9 +412,9 @@ func TestInstallersStopBeforeReplace(t *testing.T) {
 	}
 }
 
-// Rollout bug 5: PowerShell 5.1 killed the notifier at its first stderr line
-// under Stop, so there was no log and no enrollment. The notifier must be
-// started directly by the service manager, not through a PowerShell wrapper.
+// PowerShell 5.1 ends a program at its first stderr line under Stop, which
+// leaves no log and no enrollment. The notifier is started directly by the
+// service manager, not through a PowerShell wrapper.
 func TestNotifierStartsWithoutPowerShellWrapper(t *testing.T) {
 	agent := code(read(t, filepath.Join("agent", "install-agent.ps1")))
 	if strings.Contains(agent, "powershell.exe") || strings.Contains(agent, "$starterText") {
@@ -422,11 +422,11 @@ func TestNotifierStartsWithoutPowerShellWrapper(t *testing.T) {
 	}
 }
 
-// Live finding 2026-12-07: icacls resolves "*SID" to an account name
-// and refuses the SID of NT SERVICE\NAME before that service exists, so the
-// first install of the per-port front door accounts stopped half way. Grants
-// and removals for a service account's SID go through Set-SidAccess (the
-// access list API), never icacls.
+// icacls resolves "*SID" to an account name and refuses the SID of
+// NT SERVICE\NAME before that service exists, as on the first install of
+// the per-port front door accounts. Grants and removals for a service
+// account's SID go through Set-SidAccess (the access list API), never
+// icacls.
 func TestServiceSidsAreNotGrantedWithIcacls(t *testing.T) {
 	re := regexp.MustCompile(`icacls\.exe[^\n]*\*\$(\(\$door\.Sid\)|\{?sid\}?)`)
 	for _, name := range []string{"install.ps1", "uninstall.ps1", filepath.Join("agent", "install-agent.ps1"), filepath.Join("agent", "uninstall-agent.ps1")} {
@@ -440,7 +440,7 @@ func TestServiceSidsAreNotGrantedWithIcacls(t *testing.T) {
 	}
 }
 
-// Live finding 2026-12-07: the front door withholds its health
+// The front door withholds its health
 // answer while it waits for the public port, and the site leaves the
 // port only at the move, so an installer that waits for health before the
 // move never moves. Before the move it waits for the health listener to
@@ -533,7 +533,7 @@ func TestUninstallRemovesRollbackCopies(t *testing.T) {
 
 // The default probes go to the web server's loopback port. The public port
 // is the front door after the attach, and it refuses Host 127.0.0.1 when the
-// pack lists site hosts (live finding 2026-12-09: setup stopped there).
+// pack lists site hosts, so a probe there would stop setup.
 func TestSetupProbesTheWebServer(t *testing.T) {
 	text := code(read(t, "setup.ps1"))
 	if !strings.Contains(text, `$Probes += "http://127.0.0.1:$($pair.Loopback)/"`) {

@@ -485,8 +485,8 @@ foreach ($dataFile in 'host.pack', 'signing.pub') {
 }
 
 # A reinstall: the services of the previous install may still hold the
-# programs. Stop them, and their processes, before the copy (live finding
-# 2026-12-06). The supervisor first, so it does not act on a stopped front
+# programs. Stop them, and their processes, before the copy. The supervisor
+# first, so it does not act on a stopped front
 # door. The scheduled tasks of an older install are removed: the services
 # take their place.
 Stop-OwnService $supervisorService

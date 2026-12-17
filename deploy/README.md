@@ -452,7 +452,7 @@ manager starts it again after one second. Check on a host:
 
 The supervisor has no cap on Windows. **The job object has been compiled and
 vetted for Windows and its arithmetic tested; it has not run on a Windows
-host.** The lab check (a front door forced past 512 MiB is ended and
+host.** The check on a host (a front door forced past 512 MiB is ended and
 restarted) is still to be done.
 
 Logs. A service has no console and Windows has no journal for it, so every
@@ -485,7 +485,7 @@ names for the notifier (`WEA_NOTIFY_STATE_DIR`, `WEA_WATCH_CA`) to the new
 account. `upgrade-agent.ps1` alone is not enough for that step and says so.
 
 `deploy\windows\test\Test-Services.ps1` is the acceptance test of this
-layout, for a lab host or a Windows runner after both install scripts. It
+layout, for a test host or a Windows runner after both install scripts. It
 starts a process as the front door's account and as the notifier's (through
 the service manager, by replacing the service's command line for one start)
 and checks what each is denied; checks that `install-agent.ps1` refuses the
@@ -599,9 +599,9 @@ The script, in order:
 kept programs over at a later time, for a fault that shows only after the
 settle time. A second `--rollback` changes them back.
 
-## Signing-key rotation drill (lab)
+## Signing-key rotation drill
 
-Run this in the lab before a real key has to change. It shows that a host
+Run this on test hosts before a real key has to change. It shows that a host
 refuses a pack signed by a key it does not know, that one tap accepts the new
 key, and where this build stops. The private keys stay on the workstation the
 whole time; only `.pub` files go to a host. `N` is the sequence number in
@@ -664,7 +664,7 @@ force (`wea-agent status`).
      once it exists), but a reinstall with `--purge` starts from that file.
 
 7. **Negative check.** Sign sequence `N+2` with the old key and offer it to a
-   lab host. Expected: the agent refuses it (`ErrRetiredKey`) and the front
+   test host. Expected: the agent refuses it (`ErrRetiredKey`) and the front
    door refuses it at reload because the old pub file was removed. Sign
    `N+3` with the new key to verify the full path works end to end.
 
@@ -737,7 +737,7 @@ procedures.
 
   **The `PORT-v6` instance and its `ReloadPropagatedFrom` drop-in passed
   `systemd-analyze verify` (systemd 252) but have not been started by a real
-  systemd, and no lab host has been installed with IPv6 yet.**
+  systemd, and no host has been installed with IPv6 yet.**
 - `install.ps1` and `uninstall.ps1` pass the PowerShell parser and have been
   exercised on Windows Server hosts with services registered, accounts
   created, certificate-store TLS on 443, and supervisor fail-open bypass
@@ -758,14 +758,14 @@ procedures.
   `deploy/linux/agent/README.md`. `install-agent.sh`, `upgrade-agent.sh`
   (good, wrong hash, failing program, `--rollback`) and
   `uninstall-agent.sh --purge` were run there too. The audit rules were loaded
-  by `auditctl -R` on the lab hosts (Debian 12, 2026-12-06); one loader bug
-  was found and fixed (the `exe!=` exclusion stored as `exe=` by auditctl
-  3.0.9). `auditctl -l` confirmed `wea_exec`, `wea_net` and `wea_site` keys
+  by `auditctl -R` on test hosts (Debian 12, 2026-12-06); they use no
+  `exe!=` exclusion, which auditctl 3.0.9 stores as `exe=`. `auditctl -l`
+  confirmed `wea_exec`, `wea_net` and `wea_site` keys
   on each host.
   `upgrade-agent.ps1` and `install-agent.ps1` pass the PowerShell parser and
-  were run on the lab's Windows hosts during the 2026-12-06 rollout.
+  were run on Windows test hosts on 2026-12-06.
 
-The 2026-12-06 lab rollout tested the units, the PowerShell scripts, the
+The 2026-12-06 deployment tested the units, the PowerShell scripts, the
 audit rules, and the Windows parsers against real output on all five hosts.
 
 ## Fleet watcher (SPEC 13.1)

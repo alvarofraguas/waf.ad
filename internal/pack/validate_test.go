@@ -105,12 +105,11 @@ func TestValidateAcceptsTheReadersFixtures(t *testing.T) {
 	}
 }
 
-// The lab mistake of 2026-12-06: packsign signed a db-audit statement whose
-// name had a hyphen. The agent accepts only [a-z0-9_], dropped the entry, and
-// the needs_help case did not say why.
+// A db-audit statement whose name has a hyphen is refused when the pack is
+// validated, with the reason: the agent accepts only [a-z0-9_] there.
 func TestValidateRefusesHyphenatedStatementName(t *testing.T) {
 	site := siteJSON(t, `{
-	  "host": "db-lab-210",
+	  "host": "db-fixture-01",
 	  "unit_map": {"shop": ["mysql.service"]},
 	  "allowlists": {"db-audit:mysql:mysql.service": ["/var/log/mysql/audit.log", "drop-table|shop|drop table"]}
 	}`)

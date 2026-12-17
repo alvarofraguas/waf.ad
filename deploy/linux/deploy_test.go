@@ -251,7 +251,7 @@ func TestInstallFailClosedBoot(t *testing.T) {
 		"WantedBy":              "sysinit.target",
 		"CapabilityBoundingSet": "CAP_NET_ADMIN",
 		"ConditionPathExists":   "/etc/wea-frontdoor/boot-guard.nft",
-		// The systemd hardening the install review found missing.
+		// The rest of the systemd hardening.
 		"PrivateTmp":       "yes",
 		"PrivateDevices":   "yes",
 		"SystemCallFilter": "@system-service",

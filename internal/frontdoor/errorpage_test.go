@@ -13,7 +13,7 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// The pages were recorded through the front door of the lab IIS host:
+// The pages were recorded through the front door of an IIS test host:
 // IIS 10 with its default errorMode (DetailedLocalOnly) and an ASP.NET 4.8
 // site with customErrors RemoteOnly.
 func errorFixture(t *testing.T, name string) string {

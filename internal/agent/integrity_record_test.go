@@ -17,8 +17,8 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// The rc.17 rollout: upgrade-frontdoor.sh replaced the front door and attach
-// programs and the integrity record kept the old hashes. "integrity -accept
+// upgrade-frontdoor.sh replaces the front door and attach programs, and
+// the integrity record is to hold their new hashes. "integrity -accept
 // -only NAMES" records the named items as they are now and nothing else, so
 // the upgrade scripts can record what they replaced without also accepting
 // a change nobody made on purpose.

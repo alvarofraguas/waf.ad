@@ -142,8 +142,8 @@ audit_rules() {
     *) archs="b64" ;;
   esac
   # No exe!= exclusion: auditctl 3.0.9 on Debian 12 stores "-F exe!=X" as
-  # "-F exe=X" (live finding 2026-12-06), which would record only the agent
-  # and made the whole rule set fail to load. The agent's own programs are
+  # "-F exe=X", which would record only the agent and makes the whole rule
+  # set fail to load. The agent's own programs are
   # recorded too; the classifier flags only processes of site units.
   echo "# web_agent exec feed. Written by install-agent.sh and"
   echo "# removed by uninstall-agent.sh. The agent reads the audit log and never"
