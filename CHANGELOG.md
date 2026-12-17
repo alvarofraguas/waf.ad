@@ -24,9 +24,9 @@
     pack pins the host settings every notice names the setting of the
     pack, because the command changes nothing there.
   - **When a shape is recorded.** In two cases. *Near:* a source was
-    refused by a pattern on a path, and within 10 minutes the same source
-    gets a request through to the same path with a value whose shape is
-    dense. *Proven:* a shell or a new file of the site is tied to a page,
+    refused by a pattern on a path, with the match in a place that is
+    read, and within 10 minutes the same source gets a request through to
+    the same path with a value whose shape is dense. *Proven:* a shell or a new file of the site is tied to a page,
     and the source that sent that page a command pattern had requests
     forwarded to it in the 5 minutes before. The same shape in the same
     place is one record with a count. One source gives at most 32 new
@@ -34,13 +34,20 @@
     proven tier and to refusals marked as wrong; the agent keeps 7 days.
   - **What is never read.** A path that takes credentials; a field whose
     name says it holds a secret, in the languages forms are written in
-    (a password, a card, an account or a session by its word; `key`
-    beside another part of the name; `code` beside the word that says
-    what it is for), and every value under such a key of a JSON body; the content of an
-    uploaded file; the value of `Cookie`, `Set-Cookie`, `Authorization`,
+    (a password, a card, an account or a session by its word; a short
+    name such as `pass`, `pin`, `pan` or `session` as a whole part of the
+    name or beside the part that says what it is of, so `user_pass` and
+    `card_pin` are not read and `passenger` and `pin_color` are; `key`
+    beside a part that is not an ordinary companion of one, so `ssh_key`
+    is not read and `sort_key` is; `code` beside the word that says what
+    it is for), and every value under such a key of a JSON body; the
+    content of an uploaded file; the value of `Cookie`, `Set-Cookie`, `Authorization`,
     `Proxy-Authorization` and of a header named as a secret. Of a refused
     path or header value the shape covers what the rule matched and 16
-    bytes on each side.
+    bytes on each side. The record of a request in the ring is redacted
+    by a wider reading of a name: the values it hides include those of
+    every name above and of names that only hold such a word
+    (`passenger`, `sort_key`).
   - **What a shape is.** The punctuation of one value, with `W` for each
     word and `9` for each number. A word is kept only as syntax: a
     reviewed keyword where its language has it (a function before a
@@ -48,9 +55,14 @@
     before `://`, a system directory in lower case from the root of a
     path that goes on and a known file under it, a command after `;` with
     its argument, the words of a query in a value written as one). A word
-    of a query is never kept inside a quoted string or directly after
-    `=`: `'Else' or 'Maria'` is `'W' or 'W'`, and a value that breaks out
-    of a quote keeps its words (`x' or 'a'='a`). A keyword that is also an
+    of a query is never kept inside a quoted string (between `'`, `"` or
+    backquotes), after `=`, or written as a name is, with a capital
+    letter and small letters after it: `'Else' or 'Maria'` is
+    `'W' or 'W'`, `Else is not Null` is `W W W W`, and a value that
+    breaks out of a quote keeps its words (`x' or 'a'='a`). Of the
+    letters of a value a shape holds only words of a fixed public list of
+    language keywords, printed in SPEC section 6.11; a word somebody
+    typed that is on that list stays where such a language has it. A keyword that is also an
     ordinary word, a field of a form or the name of a product has a
     narrower place: `version()` and `count(*)` are kept and `Version(2)`
     is `W(9)`; `order by 9` is kept and `order = 5` is `W = 9`; `/etc/shadow`
@@ -65,8 +77,8 @@
     (`telemetry/shape/keywords.go`) and 16 names of functions from the
     published rule part (`telemetry/shape/words.txt`, generated, with the
     reviewed list of what it leaves out in `excluded.txt`) are the same on
-    every host of a version. A pattern of the operator's own pack adds no
-    word.
+    every host of a version, and SPEC section 6.11 prints them. A pattern
+    of the operator's own pack adds no word.
   - **The records.** `miss`: tier, rule family, place, shape and count.
     `wrong`: a refusal the operator marked as wrong, as the id of the
     pattern, the place and the shape of the refused value. `hits`: for
@@ -94,8 +106,8 @@
     The 24 hours before the first send begin when the level reads 2, the
     key is there and the operator was told; the first messages leave on
     the first day (UTC) that begins after them, at least 24 hours and
-    under 72 hours after they began, and no miss or count of a day that had begun before they
-    did leaves the host. A level that left 2 and came back, a key that
+    under 72 hours after they began, and no miss or count of a day that
+    had begun before they did leaves the host. A level that left 2 and came back, a key that
     went and came back and a clock set back behind their start begin
     them again, with a new case and with nothing sealed or taken before
     still waiting. The three kinds
@@ -120,7 +132,8 @@
     last message taken) and no case names a kept shape. A front door's
     `rules-probation.json` keeps the states of the rules and drops the
     counts of each day and the states told in `hits` records, which it
-    keeps at 1 and 2 only.
+    keeps at 1 and 2 only; the agent takes them out of the record of a
+    front door that does not run.
   - **On the host.** The agent tells each front door the level
     (`telemetry.json` in its state directory) and reads and writes there
     without following a link or waiting on a FIFO. Each record is also a
