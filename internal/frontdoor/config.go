@@ -67,6 +67,9 @@ const (
 	// to hold and so to decode (review S-09).
 	RuleCharset      = "request.charset"
 	RuleSingleFlight = "request.single-flight"
+	// RuleFieldName: a field name with white space at an end or a control
+	// byte in it (fieldname.go).
+	RuleFieldName = "request.field-name"
 	// The shape of the request path (pathshape.go).
 	RulePathDots       = "request.path-dots"
 	RulePathCookieless = "request.path-cookieless"

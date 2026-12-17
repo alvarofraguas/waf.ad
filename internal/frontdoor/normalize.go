@@ -185,6 +185,11 @@ func jsonUnescape(dst, src []byte, final bool) ([]byte, int) {
 type Field struct {
 	Name  string
 	Value []byte
+	// Key marks the entry jsonFields makes for the key of a JSON member:
+	// it has no value of its own, the member's values follow as entries
+	// of the same name. Bare marks a JSON value written without quotes: a
+	// number, true, false or null.
+	Key, Bare bool
 }
 
 const maxFields = 1024
@@ -325,7 +330,7 @@ func jsonFields(data []byte) []Field {
 			}
 			if k < len(data) && data[k] == ':' {
 				key = string(s)
-				out = append(out, Field{Name: key})
+				out = append(out, Field{Name: key, Key: true})
 				i = k + 1
 			} else {
 				out = append(out, Field{Name: key, Value: s})
@@ -335,7 +340,7 @@ func jsonFields(data []byte) []Field {
 			for j < len(data) && strings.IndexByte(",]} \t\r\n\"", data[j]) < 0 {
 				j++
 			}
-			out = append(out, Field{Name: key, Value: data[i:j]})
+			out = append(out, Field{Name: key, Value: data[i:j], Bare: true})
 			i = j
 		default:
 			i++

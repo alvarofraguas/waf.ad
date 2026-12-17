@@ -1120,22 +1120,46 @@ func fieldValue(fields []Field, names []string) string {
 
 // emptyPassword reports a sign-in that names an account and carries a
 // password field with nothing in it, or only white space. A form that has
-// another password field with a value is not one.
+// another password field with a value is not one. A password field sent
+// twice under one name, once empty and once with a value, is one: web
+// servers do not agree on which of the two the page is handed. Names are
+// compared without regard to case, as some servers read them.
 func emptyPassword(fields []Field, accounts []string) bool {
 	if fieldValue(fields, accounts) == "" {
 		return false
 	}
-	empty := false
+	type state struct{ empty, filled bool }
+	var names []string
+	seen := map[string]*state{}
 	for _, f := range fields {
 		if !passwordField(f.Name) {
 			continue
 		}
-		if len(bytes.TrimSpace(f.Value)) > 0 {
-			return false
+		name := strings.ToLower(f.Name)
+		st := seen[name]
+		if st == nil {
+			st = &state{}
+			seen[name] = st
+			names = append(names, name)
 		}
-		empty = true
+		switch {
+		case f.Key:
+			// The key of a JSON member: its value is the next entry.
+		case len(bytes.TrimSpace(f.Value)) == 0, f.Bare && string(f.Value) == "null":
+			st.empty = true
+		default:
+			st.filled = true
+		}
 	}
-	return empty
+	filled := false
+	for _, name := range names {
+		st := seen[name]
+		if st.empty && st.filled {
+			return true
+		}
+		filled = filled || st.filled
+	}
+	return len(names) > 0 && !filled
 }
 
 // patternAccount reports a sign-in whose account is a search pattern and
@@ -1163,8 +1187,15 @@ func noPassword(fields, query []Field, accounts []string) bool {
 
 // passwordField reports whether a field is named as a password. Only the
 // last part of a name a framework builds from several is read:
-// "ctl00$Main$Password" and "user[password]" are "password".
+// "ctl00$Main$Password" and "user[password]" are "password". The name is
+// read exactly as it was sent. One with white space at an end, a control
+// byte, or a percent escape still in it after decoding is another name to
+// the page behind the front door, which finds no password under it; it is
+// not a password field here either.
 func passwordField(name string) bool {
+	if oddFieldName(name) || escapeLeft(name) {
+		return false
+	}
 	name = strings.ToLower(strings.TrimRight(name, "]"))
 	if i := strings.LastIndexAny(name, "$.[:"); i >= 0 {
 		name = name[i+1:]
@@ -1330,6 +1361,16 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	for _, sh := range pathShapes(req.Path, req.RawQuery, cfg.PathMax, quotes) {
 		if tx.judge(sh.rule, cases.AlertOnly, cases.SourceFrontDoor, sh.detail) {
 			refused = true
+		}
+	}
+
+	// The shape of a field name (fieldname.go).
+	for _, f := range queryFields {
+		if oddFieldName(f.Name) {
+			if tx.judge(RuleFieldName, cases.AlertOnly, cases.SourceFrontDoor, "query") {
+				refused = true
+			}
+			break
 		}
 	}
 
@@ -1780,6 +1821,19 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			for _, rule := range bodyShapes {
 				if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "body") {
 					refused = true
+				}
+			}
+			// The name of a field of a form or of a multipart body. The
+			// key of a JSON member is data.
+			for _, f := range fields {
+				if f.Key {
+					break
+				}
+				if oddFieldName(f.Name) {
+					if tx.judge(RuleFieldName, cases.AlertOnly, cases.SourceFrontDoor, "body") {
+						refused = true
+					}
+					break
 				}
 			}
 			for _, f := range fields {
