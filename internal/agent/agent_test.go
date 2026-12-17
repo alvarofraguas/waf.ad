@@ -415,7 +415,7 @@ func casesByRule(a *Agent) map[string][]cases.Case {
 }
 
 // The recorded hit queue opens exactly one case per site, rule, action and
-// source while that case is not resolved (WEA-041: a hit after the duplicate
+// source while that case is not resolved (a hit after the duplicate
 // window raises the count of the case, it opens no second one), and a
 // restart keeps the cases, the position in the queue and the windows.
 func TestHitQueueOneCasePerWindowAndRestart(t *testing.T) {
@@ -990,7 +990,7 @@ func TestUndoInstall(t *testing.T) {
 	}
 	f.host.ran = nil
 	f.host.outputs["dpkg-query -W -f=${Version} fixture-runtime"] = "1.2.0-1"
-	// The rollback's own simulation changes the one package (S-24).
+	// The rollback's own simulation changes the one package.
 	f.host.outputs[askDowngrade] = downgradeClean
 	err := a.HandleTap(ctx, wire.Tap{CaseID: list[0].ID, Button: string(telegram.UndoInstall)}, t0.Add(time.Minute))
 	if err != nil {

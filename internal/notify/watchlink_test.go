@@ -353,7 +353,7 @@ func TestClearEnvTokenAfterEnrollment(t *testing.T) {
 	}
 }
 
-// S-46: a spent enrollment token is not kept for use. The notifier forgets
+// A spent enrollment token is not kept for use. The notifier forgets
 // it once it enrolled, marks it spent in its state directory, and a
 // notifier that starts with the same token still in its environment (the
 // env file is root's and stays as it was) ignores it and says to remove it.
@@ -383,7 +383,7 @@ func TestSpentEnrollmentTokenIsNotKept(t *testing.T) {
 	}
 }
 
-// S-46: the client key and the state directory are the notifier's alone. A
+// The client key and the state directory are the notifier's alone. A
 // key file or a directory others can read is tightened before use, and a
 // key that is a link is refused.
 func TestSecretFileModesAreChecked(t *testing.T) {
@@ -430,7 +430,7 @@ func TestSecretFileModesAreChecked(t *testing.T) {
 	}
 }
 
-// S-46: an env file every account can read is reported at start.
+// An env file every account can read is reported at start.
 func TestWorldReadableEnvFileIsReported(t *testing.T) {
 	if os.PathSeparator != '/' {
 		t.Skip("file modes are unix")
@@ -451,7 +451,7 @@ func TestWorldReadableEnvFileIsReported(t *testing.T) {
 	}
 }
 
-// S-46: the notifier's own HTTP client sends no plain-http request through a
+// The notifier's own HTTP client sends no plain-http request through a
 // proxy named in the environment: an Ollama endpoint on http would hand the
 // key to it. An https request may still go through one (as a tunnel).
 func TestDefaultClientSendsNoPlainHTTPThroughAProxy(t *testing.T) {

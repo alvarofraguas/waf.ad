@@ -12,7 +12,7 @@ import (
 // An ACL plan reaches its path as every plan does: through the site root,
 // on a handle. A directory of the site swapped for a link out of it stops
 // the plan before any list is read or written, and the list is never read
-// or written by name (S-28). Lists exist on Windows only; here the plan
+// or written by name. Lists exist on Windows only; here the plan
 // stops at the open, where by name it went on to the list.
 func TestPostureACLDoesNotFollow(t *testing.T) {
 	root, out := t.TempDir(), t.TempDir()

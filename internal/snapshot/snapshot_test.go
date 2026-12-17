@@ -218,7 +218,7 @@ func TestUbuntuSnapshot(t *testing.T) {
 	}
 }
 
-// S-34: a fix for a package of a module stream carries its release as
+// A fix for a package of a module stream carries its release as
 // "<n>.module+el9.2.0+<build>+<hash>" (Red Hat) or ".module_el9..." (Rocky).
 // It is a build for el9 and is kept; a build for el8 or el90 is not.
 func TestCSAFModuleStreamBuilds(t *testing.T) {

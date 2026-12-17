@@ -483,7 +483,7 @@ func TestEncryptedKeyWrongPassphrase(t *testing.T) {
 	}
 }
 
-// S-36: a new key is encrypted with a work factor of today, a key written
+// A new key is encrypted with a work factor of today, a key written
 // with the earlier one still opens, and a key file that names an absurd
 // count is refused before any work is done.
 func TestEncryptedKeyWorkFactor(t *testing.T) {

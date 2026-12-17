@@ -279,7 +279,7 @@ func TestRaisingTheThresholdKeepsThePackInForce(t *testing.T) {
 	}
 }
 
-// The threshold covers the site part too (S-30): the first signer alone
+// The threshold covers the site part too: the first signer alone
 // cannot swap in another site part (arming, trusted networks, auto-sites)
 // under a rule part the second operator co-signed.
 func TestThresholdCoversTheSitePart(t *testing.T) {
@@ -338,7 +338,7 @@ func TestRuleOnlyCosignatureStillReadsAtThresholdOne(t *testing.T) {
 	inForce(t, s, 1)
 }
 
-// S-31: a restore merges pack states. The higher sequence and every
+// A restore merges pack states. The higher sequence and every
 // retirement survive, whichever file holds them.
 func TestMergeState(t *testing.T) {
 	pubA, keyA := newKey(t)

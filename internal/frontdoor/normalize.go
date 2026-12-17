@@ -91,7 +91,7 @@ func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 		name, filename := "", ""
 		// The head is read line by line in place: no copy of it is made, so
 		// a part with no blank line costs nothing beyond the held body
-		// (review S-14).
+		//.
 		for rest := head; len(rest) > 0; {
 			var line []byte
 			line, rest, _ = bytes.Cut(rest, []byte("\n"))
@@ -255,7 +255,7 @@ func inflate(body []byte, encoding string, limit int64) ([]byte, bool) {
 }
 
 // mediaType is the media type of a Content-Type value, lower case, without
-// its parameters: what a web server dispatches on (review S-09).
+// its parameters: what a web server dispatches on.
 func mediaType(contentType string) string {
 	mt, _, _ := strings.Cut(contentType, ";")
 	return strings.ToLower(strings.TrimSpace(mt))
@@ -269,7 +269,7 @@ func jsonMedia(mt string) bool {
 
 // inflateEach decodes a gzip or deflate request body, up to limit bytes, and
 // hands each decoded window to fn as it is decoded: the decoded body is never
-// held whole (review S-14). It reports false when the coding is not one it
+// held whole. It reports false when the coding is not one it
 // reads or the body does not start as one.
 func inflateEach(body []byte, encoding string, limit int64, fn func([]byte)) bool {
 	var r io.Reader
@@ -353,7 +353,7 @@ func fieldUnread(fields []Field, up []int32, i int) bool {
 }
 
 // How the front door reads a body in the character set its Content-Type
-// names (review S-09).
+// names.
 const (
 	// charsetASCII: an ASCII byte is that character, and no other bytes
 	// decode to one, so the body is read as it was sent.
@@ -469,8 +469,7 @@ func decodeUnits(body []byte, width int, little bool) []byte {
 	return out
 }
 
-// fieldKeys are the names a web server may read a field name as (review
-// S-09): in lower case (ASP.NET reads names without regard to case), and as
+// fieldKeys are the names a web server may read a field name as: in lower case (ASP.NET reads names without regard to case), and as
 // PHP names its variable, with leading spaces dropped, an array suffix
 // "[...]" dropped, and a space, a dot or an unmatched "[" turned to "_".
 func fieldKeys(name string) (lower, php string) {

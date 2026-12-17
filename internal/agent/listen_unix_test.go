@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// S-43: who may talk to the agent on its socket is decided by the peer's
+// Who may talk to the agent on its socket is decided by the peer's
 // credentials as the kernel reports them, not by the file mode alone: root,
 // the agent's own account, or a member of the socket's group.
 func TestPeerAllowed(t *testing.T) {
@@ -69,7 +69,7 @@ func TestListenerChecksThePeer(t *testing.T) {
 	}
 }
 
-// S-43: lines from the notifier are metered. A burst is taken at once;
+// Lines from the notifier are metered. A burst is taken at once;
 // past it the reader waits, the longer the lines the longer the wait.
 func TestLineMeter(t *testing.T) {
 	now := time.Unix(1000, 0)

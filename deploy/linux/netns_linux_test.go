@@ -2,7 +2,7 @@
 
 package frontdeploy
 
-// The installed front door over IPv6, in a network namespace (P-O5).
+// The installed front door over IPv6, in a network namespace.
 //
 // Two namespaces joined by one veth pair stand for the host and a remote
 // client, as in internal/attach. In the host namespace a fixture web server

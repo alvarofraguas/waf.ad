@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// S-74: "setup.sh --upgrade" records in the agent's integrity record what
+// "setup.sh --upgrade" records in the agent's integrity record what
 // the upgrade put in place, the programs and unit files that are now the
 // release's, and nothing else: a file that differs from the release stays
 // drift for the agent to report.

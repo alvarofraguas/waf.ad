@@ -366,7 +366,7 @@ func constants(t *testing.T, src, prefix string, atLeast int) []string {
 	return out
 }
 
-// WEA-038: a site may name one session cookie per application, up to the
+// A site may name one session cookie per application, up to the
 // front door's bound.
 func TestValidateAcceptsSeveralSessionCookies(t *testing.T) {
 	names := []string{"sid", "PHPSESSID", "JSESSIONID", "ASP.NET_SessionId", ".AspNetCore.Session", "connect.sid", "session"}

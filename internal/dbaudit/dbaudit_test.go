@@ -293,7 +293,7 @@ func TestPhraseMatching(t *testing.T) {
 	}
 }
 
-// S-23: a forbidden phrase that appears only inside a quoted string (text a
+// A forbidden phrase that appears only inside a quoted string (text a
 // visitor typed and the application stored) is still a match, for the alert,
 // but it is not in the statement's code, so it cannot drive hold_service.
 // The quoting is read the way each engine reads it; where an engine's

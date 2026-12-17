@@ -15,7 +15,7 @@ import (
 
 // code_fixed hashes the files the pack names. The site's account can put a
 // FIFO in a named file's place; the release check must not wait on it, and
-// must say false rather than hash it (S-22).
+// must say false rather than hash it.
 func TestCodeFixedSkipsFIFO(t *testing.T) {
 	const fixed = "the page, fixed"
 	for _, named := range []string{"relative", "absolute"} {
@@ -50,7 +50,7 @@ func TestCodeFixedSkipsFIFO(t *testing.T) {
 }
 
 // The read behind code_fixed is bounded: a file longer than the bound is
-// not hashed and does not satisfy the release (S-22).
+// not hashed and does not satisfy the release.
 func TestCodeFixedBoundedRead(t *testing.T) {
 	old := maxHashed
 	maxHashed = 8

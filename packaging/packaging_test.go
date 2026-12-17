@@ -289,7 +289,7 @@ func TestNfpmConfig(t *testing.T) {
 
 }
 
-// S-57: package-linux.sh fetches the pinned nFPM with "go run". A setting
+// Package-linux.sh fetches the pinned nFPM with "go run". A setting
 // that keeps the go command from checking it against the checksum database
 // stops the build before anything is fetched.
 func TestPackageLinuxRefusesUncheckedNfpm(t *testing.T) {
@@ -319,7 +319,7 @@ func TestPackageLinuxRefusesUncheckedNfpm(t *testing.T) {
 	}
 }
 
-// S-51: after a package upgrade the services run the old programs until
+// After a package upgrade the services run the old programs until
 // they restart; the package tells the operator the command that restarts
 // them, with the release verification it needs.
 func TestPostinstNamesTheUpgradeCommand(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// S-69: a host or origin entry is stored in the form the front door looks
+// A host or origin entry is stored in the form the front door looks
 // up, so an entry written with a port, a trailing dot, capitals, a scheme or
 // in another script matches; and a port that is not the web's own is part
 // of what is compared.

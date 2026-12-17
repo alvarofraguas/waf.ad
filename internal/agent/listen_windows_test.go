@@ -125,7 +125,7 @@ func TestPipeCloseEndsAPendingAccept(t *testing.T) {
 	}
 }
 
-// S-43: with no notifier_sid the pipes are not opened for a default account
+// With no notifier_sid the pipes are not opened for a default account
 // (LOCAL SERVICE is shared by other services); the error says what to set.
 func TestEmptyNotifierSIDIsRefused(t *testing.T) {
 	name := fmt.Sprintf(`\\.\pipe\wea-test-nosid-%d`, os.Getpid())

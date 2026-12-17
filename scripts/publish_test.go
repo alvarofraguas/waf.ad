@@ -155,7 +155,7 @@ func (f *publishFixture) published() bool {
 	return strings.Contains(string(data), "edit") || strings.Contains(string(data), "upload")
 }
 
-// S-50: the archives people download are covered by a release signature
+// The archives people download are covered by a release signature
 // (SHA256SUMS.archives.sig), and the archives the CI job left in the draft
 // are checked file by file against the operator's signed build before
 // anything is published.
@@ -233,7 +233,7 @@ func TestPublishSignsTheArchivesAndChecksTheDraft(t *testing.T) {
 	})
 }
 
-// S-57: "release.sh --sign" signs with the packsign of the build or one
+// "release.sh --sign" signs with the packsign of the build or one
 // built from the tree, never with a packsign found on PATH.
 func TestReleaseSignsWithItsOwnPacksign(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release.sh"))

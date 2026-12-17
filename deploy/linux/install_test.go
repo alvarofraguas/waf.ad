@@ -317,7 +317,7 @@ func TestScriptsParse(t *testing.T) {
 	}
 }
 
-// Acceptance (P-O5): a web server that holds the public port on IPv6 gets a
+// A web server that holds the public port on IPv6 gets a
 // front door on [::1] and the redirect gets -ipv6.
 func TestInstallSetsUpIPv6ForAnIPv6Listener(t *testing.T) {
 	h := newHost(t, allStubs...)

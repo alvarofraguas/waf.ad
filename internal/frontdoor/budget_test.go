@@ -26,7 +26,7 @@ func allocated(fn func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// Review S-14: matching a decoded or decompressed copy of a body takes a few
+// Matching a decoded or decompressed copy of a body takes a few
 // windows of memory, not copies of the whole; splitting a multipart body
 // copies nothing of a part's head. The copies here are 4 MiB; the bound is
 // what the windows take, whatever the size.
@@ -123,7 +123,7 @@ func (b *scriptedBackend) methods() []string {
 	return append([]string(nil), b.got...)
 }
 
-// Review S-14: a request that is not idempotent is never sent to the web
+// A request that is not idempotent is never sent to the web
 // server twice. An idempotent one still is, once, when a kept connection
 // turns out closed; and a kept connection the web server already closed is
 // not used for a POST.
@@ -158,7 +158,7 @@ func TestNonIdempotentNotResent(t *testing.T) {
 	}
 }
 
-// Review S-14: a WebSocket tunnel on which neither side sends anything for
+// A WebSocket tunnel on which neither side sends anything for
 // websocket-idle-seconds is closed; one with traffic in either direction
 // stays.
 func TestWebSocketIdleDeadline(t *testing.T) {

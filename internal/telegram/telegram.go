@@ -38,7 +38,7 @@ const maxPending = 4096
 
 // MaxField bounds one text field of a message, and MaxItemBytes the item a
 // button names. They are the bounds of the local protocol (internal/agent/
-// wire), so a notice the agent may send can always be composed (S-44).
+// wire), so a notice the agent may send can always be composed.
 const (
 	MaxField     = 253
 	MaxItemBytes = MaxField
@@ -47,7 +47,7 @@ const (
 const (
 	// recentUpdates is how many update ids are remembered to refuse a
 	// replayed update. Ids are not ordered: Telegram picks the next one at
-	// random after a week with none (S-41).
+	// random after a week with none.
 	recentUpdates = 1024
 	// updatesKept is how long Telegram keeps an update that was not
 	// fetched. After that long with no update handled, every update this
@@ -266,7 +266,7 @@ func Plain(s string) bool {
 // override or isolate, a zero-width or invisible format rune, a byte order
 // mark, an interlinear annotation, or the replacement character (which is
 // also what a byte that is not UTF-8 decodes to). A name with one of them
-// can break a line, reorder its text, or hide part of itself (S-25).
+// can break a line, reorder its text, or hide part of itself.
 func Hidden(c rune) bool {
 	switch {
 	case c < 0x20, c >= 0x7f && c <= 0x9f:
@@ -412,7 +412,7 @@ func (r *Registry) Waiting() int {
 // update handled, which confirms it and everything Telegram sent before it.
 // It is zero, the earliest update Telegram still holds, before any update
 // was handled and when none was for longer than Telegram keeps one: the
-// next id may then be lower than the last (S-41), and an offset above it
+// next id may then be lower than the last, and an offset above it
 // would confirm it unread.
 func (r *Registry) Offset(now time.Time) int64 {
 	r.mu.Lock()

@@ -28,7 +28,7 @@ func recordRule(ctx context.Context, e *env, path string) error {
 }
 
 // checkedLinux is the Linux redirect as the supervisor drives it: it can
-// also tell whether its table is in place (S-55). The table as the host
+// also tell whether its table is in place. The table as the host
 // lists it is compared with the record "attach attach" wrote, the same
 // comparison as the agent's drift check; with no record, the table must at
 // least be listed. A table that is gone or changed is put back by the

@@ -19,7 +19,7 @@ func (s *site) capDetail(detail, src string) bool {
 	return false
 }
 
-// S-15: one source's streams are capped across all its connections, not
+// One source's streams are capped across all its connections, not
 // only per connection. A stream over the source's cap is refused; another
 // source is still served, and a slot comes back when a stream ends.
 func TestH2StreamsPerSource(t *testing.T) {
@@ -61,7 +61,7 @@ func TestH2StreamsPerSource(t *testing.T) {
 	wantH2(t, over.reply(3), 200)
 }
 
-// S-15: all sources' streams together are capped too.
+// All sources' streams together are capped too.
 func TestH2StreamsTotal(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
 		p.Site.Thresholds["connections-total"] = 4
@@ -95,7 +95,7 @@ func TestH2StreamsTotal(t *testing.T) {
 	wantH2(t, b.reply(3), 200)
 }
 
-// S-15: a stream whose body has not begun holds no goroutine and no
+// A stream whose body has not begun holds no goroutine and no
 // buffers. Once its body comes, it is served as before.
 func TestH2StreamWaitingForItsBodyIsLazy(t *testing.T) {
 	s := newSite(t, nil, withH2C)
@@ -127,7 +127,7 @@ func TestH2StreamWaitingForItsBodyIsLazy(t *testing.T) {
 	wantH2(t, c.reply(2*n+3), 200)
 }
 
-// S-15: a body that comes slower than the minimum rate, after the grace of
+// A body that comes slower than the minimum rate, after the grace of
 // the header timeout, is refused with 408; a body that never begins is too.
 func TestH2BodyMinimumRate(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) { p.Site.Thresholds["header-timeout-seconds"] = 1 }, withH2C)
@@ -158,7 +158,7 @@ func TestH2BodyMinimumRate(t *testing.T) {
 	wantH2(t, c.reply(5), 200)
 }
 
-// S-17: WINDOW_UPDATE frames that give credit the front door has not used
+// WINDOW_UPDATE frames that give credit the front door has not used
 // are counted against the frame budget; credit for what it sent is not.
 func TestH2WindowUpdateBudget(t *testing.T) {
 	s := newSite(t, nil, withH2C)
@@ -207,7 +207,7 @@ func TestH2WindowUpdateBudget(t *testing.T) {
 	}
 }
 
-// S-17: a connection WINDOW_UPDATE wakes only the streams waiting for the
+// A connection WINDOW_UPDATE wakes only the streams waiting for the
 // connection's window, not every stream on the connection.
 func TestH2WindowUpdateWakesOnlyWaiters(t *testing.T) {
 	s := newSite(t, nil, withH2C)

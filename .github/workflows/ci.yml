@@ -24,7 +24,7 @@
 # that build release files (build, release) do not: those bytes come from a
 # clean checkout and an empty build cache every time.
 #
-# Supply chain (S-57): the shellcheck download is checked against its pinned
+# Supply chain: the shellcheck download is checked against its pinned
 # SHA-256 before it is unpacked; PSScriptAnalyzer is installed at a pinned
 # version; no checkout keeps the job token in .git/config
 # (persist-credentials: false), and in the release job the write token
@@ -332,7 +332,7 @@ jobs:
           cmp "dist/$GITHUB_REF_NAME/SHA256SUMS" built/dist-macos-latest/SHA256SUMS
       # The draft archives are checked again on the operator's machine by
       # scripts/publish-windows.sh, file by file against the operator's own
-      # build, and SHA256SUMS.archives is signed there (S-50).
+      # build, and SHA256SUMS.archives is signed there.
       # The Windows programs ship only Authenticode-signed, and the signing
       # key is a hardware token this job does not have. The job publishes a
       # draft with the Linux archives and a manifest without the Windows

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// S-56: the supervisor runs nft and ip as root. A program of that name in a
+// The supervisor runs nft and ip as root. A program of that name in a
 // directory of PATH is not what runs: only the system directories are
 // searched.
 func TestExecDoesNotSearchPath(t *testing.T) {

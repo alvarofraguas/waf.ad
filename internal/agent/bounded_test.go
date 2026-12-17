@@ -18,7 +18,7 @@ import (
 	"web-edge-agent/internal/frontdoor"
 )
 
-// Tests of the bounded case store (WEA-041, audit finding P-C3). Every source
+// Tests of the bounded case store. Every source
 // address is a documentation or a made-up address; nothing is sent anywhere.
 
 func hitFrom(source netip.Addr, rule, action string, at time.Time) *frontdoor.Record {

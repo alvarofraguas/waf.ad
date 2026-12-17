@@ -1340,11 +1340,11 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	}
 	changing := stateChanging(req.Method)
 	for _, o := range methodOverrides(req) {
-		// Judged as the method the application serves it as (review S-13).
+		// Judged as the method the application serves it as.
 		changing = changing || stateChanging(o)
 	}
 	// A wrong second-step code is a failed attempt like a wrong password
-	// (review S-11).
+	//.
 	failureCounted := marks[MarkLogin] || marks[MarkPayment] || marks[MarkSecondStep]
 	attemptCounted := marks[MarkReset] || marks[MarkCreate]
 	authPath := failureCounted || attemptCounted
@@ -1354,7 +1354,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// An attempt is what the login counters count and reject_auth refuses:
 	// a state-changing request, and also any other that carries
 	// credentials, in an Authorization header or an account field in the
-	// query (review S-11). A plain view of a login page is not one.
+	// query. A plain view of a login page is not one.
 	attempt := authPath && (changing || len(req.Values("Authorization")) > 0 || fieldValue(queryFields, cfg.AccountFields) != "")
 	volumePath := "/" + strings.Join(cands[0], "/")
 	tx.cands, tx.canon = cands, volumePath
@@ -1664,7 +1664,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		return hit
 	}
 	// The hold is taken as the body arrives, from the source's share of it
-	// (review S-08): a Content-Length is a claim, not bytes.
+	//: a Content-Length is a claim, not bytes.
 	var held []byte
 	var reserved int64
 	release := func() {
@@ -1692,7 +1692,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	refuseUnheld := (marks[MarkRefuseUnheld] || cfg.RefuseUnheld || (cfg.RefuseUnheldChecked && checkedPath)) && !marks[MarkUpload]
 	// A body in a character set whose bytes are not its text is read
 	// decoded, so it must be held; one in a set the front door does not
-	// read is refused (review S-09).
+	// read is refused.
 	charset, charsetLabel := charsetASCII, ""
 	// passedFields are the fields of a held body once it was split. A
 	// value a pattern refuses before that is looked for in what is held.
@@ -1812,7 +1812,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 				if holding && cfg.HoldTimeout > 0 && !s.opt.Now().Before(holdUntil) {
 					// A body that is still arriving after hold-seconds
-					// gives its hold back (review S-08).
+					// gives its hold back.
 					holding = false
 					if no, code, text := unheld("slow"); no {
 						return refuse(code, text)
@@ -1896,7 +1896,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			}
 		} else if !s.analysisHold(tx.src, int64(len(held)), charset, &reserved) {
 			// The copies the fields are read into do not fit the hold
-			// (review S-14): the body goes on unread, as one that could
+			//: the body goes on unread, as one that could
 			// not be held, or is refused where such a body is.
 			if no, code, text := unheld("hold-full"); no {
 				return refuse(code, text)
@@ -1968,7 +1968,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			}
 			if enc := req.Get("Content-Encoding"); enc != "" {
 				// Decompressed window by window: no copy of the
-				// whole decompressed body is made (review S-14).
+				// whole decompressed body is made.
 				view := scan.NewView()
 				if inflateEach(held, enc, cfg.HoldLimit, view.Write) {
 					view.Finish()
@@ -2040,7 +2040,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	// What the response means for the counters (section 8). It is counted
 	// however the relay ends: a client that closes once it has the status,
-	// a response cut short, a refused one (review S-10). A login response
+	// a response cut short, a refused one. A login response
 	// not relayed to its end may have held the failure marker past the
 	// point reached, so it counts as a failure.
 	var sent uint64
@@ -2325,7 +2325,7 @@ func (s *Server) countAttempt(tx *txn, resp *Response, marks map[string]bool, ca
 	}
 	if marks[MarkSecondStep] && resp.Status < 400 {
 		// Only a second step that went through ends the wait for it: a
-		// view of its page or a wrong code does not (review S-11).
+		// view of its page or a wrong code does not.
 		s.auth.SecondStep(tx.src)
 	}
 	if !marks[MarkLogin] || resp.Status >= 400 {
@@ -2357,7 +2357,7 @@ func (s *Server) countAttempt(tx *txn, resp *Response, marks map[string]bool, ca
 		}
 		// Nothing says which carried cookie this login kept. Only a value
 		// the web server itself set can be one: a value only the client
-		// ever sent is not made a session (review S-02). One that is
+		// ever sent is not made a session. One that is
 		// already a session was issued by an earlier login, most likely
 		// another application's; the first that is not is taken.
 		var kept []sessionCookie
@@ -2401,7 +2401,7 @@ func (s *Server) countAttempt(tx *txn, resp *Response, marks map[string]bool, ca
 
 // analysisHold takes from the hold the memory a held body's fields are read
 // into: about the body's size again, and four times it for a UTF-16 or
-// UTF-32 body, which is decoded in both byte orders first (review S-14). It
+// UTF-32 body, which is decoded in both byte orders first. It
 // reports false when that does not fit.
 func (s *Server) analysisHold(src netip.Addr, n int64, charset int, reserved *int64) bool {
 	if n == 0 {
@@ -2448,7 +2448,7 @@ func (s *Server) readResponseHead(cs *connState, req *Request) (*Response, error
 // sendHeld writes a whole request and reads the response head. A connection
 // to the web server that was idle may have been closed by it; when nothing
 // came back on such a connection an idempotent request is sent once more on
-// a new one. Another request is never sent twice (review S-14): the web
+// a new one. Another request is never sent twice: the web
 // server may have acted on it before it closed. It is sent on a reused
 // connection only after the connection is seen to be open.
 func (s *Server) sendHeld(cs *connState, payload []byte, req *Request) (*Response, error) {
@@ -2573,8 +2573,7 @@ func appendResponseHead(dst []byte, resp *Response, length int64, chunked bool, 
 
 // tunnel passes an accepted WebSocket upgrade through. The upgrade request
 // was matched like any other; frames are not inspected (section 6.1). A
-// tunnel on which neither side sent anything for idle is closed (review
-// S-14); a side that stops reading is dropped one WriteTimeout later.
+// tunnel on which neither side sent anything for idle is closed; a side that stops reading is dropped one WriteTimeout later.
 func (s *Server) tunnel(cs *connState, resp *Response, idle time.Duration) bool {
 	cs.bw.Write(appendResponseHead(nil, resp, -1, false, "", nil, nil))
 	if cs.bw.Flush() != nil {

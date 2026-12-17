@@ -30,7 +30,7 @@ func shopSuccess(t testing.TB, sid string) []byte {
 	return fixture(t, "responses/login-success-shop.http", "{sid}", sid)
 }
 
-// WEA-038: a site served from one port hosts two applications, each with
+// A site served from one port hosts two applications, each with
 // its own session cookie. Both cookies get the session rules.
 func TestTwoApplicationsTwoCookies(t *testing.T) {
 	s := newSite(t, twoApplications)

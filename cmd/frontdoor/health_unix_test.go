@@ -26,7 +26,7 @@ func socketDir(t *testing.T) string {
 	return dir
 }
 
-// S-16: the health listener as a unix socket. Its mode lets only the front
+// The health listener as a unix socket. Its mode lets only the front
 // door's account and group connect, and on Linux a connection of any other
 // account than the supervisor's is closed at once: however many such
 // connections are held open, they take none of the listener's slots, and

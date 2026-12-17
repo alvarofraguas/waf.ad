@@ -30,7 +30,7 @@ not an answer.
 
 | Platform | The supervisor probes | Why |
 | --- | --- | --- |
-| Linux | the unix socket `-health /run/wea-frontdoor/INSTANCE/health.sock` | The socket is in the front door's runtime directory (mode 0750); the supervisor reaches it through the `wea-frontdoor` group, and the front door serves only root on it. No other local account can hold its connection slots and have the host bypassed (review S-16). An install of an earlier release keeps its loopback health port until `install.sh` runs again. |
+| Linux | the unix socket `-health /run/wea-frontdoor/INSTANCE/health.sock` | The socket is in the front door's runtime directory (mode 0750); the supervisor reaches it through the `wea-frontdoor` group, and the front door serves only root on it. No other local account can hold its connection slots and have the host bypassed. An install of an earlier release keeps its loopback health port until `install.sh` runs again. |
 | Windows | the front door's `-health 127.0.0.1:PORT` listener | While the host is bypassed the site itself answers on the public port, so a connection there would say "up" for the wrong program. |
 
 All are local only: `frontdoor` refuses a `-health` or transparent `-listen`

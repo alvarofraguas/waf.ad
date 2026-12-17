@@ -425,7 +425,7 @@ $supervisorService = 'wea-attach-supervise'
 
 # --- release manifest verification ---------------------------------------------------
 
-# Verification is the default (S-49).
+# Verification is the default.
 if ($Manifest -ne '') {
     if ($Unverified) { throw '-Manifest and -Unverified do not go together' }
     $line = Invoke-WeaReleaseVerify -Manifest $Manifest -ReleasePub $ReleasePub -ReleasePubSha256 $ReleasePubSha256 `
@@ -445,13 +445,13 @@ function Get-FileSha256([string] $Path) { (Get-FileHash -LiteralPath $Path -Algo
 $stateDir = Join-Path $DataDir 'state'
 $logDir = Join-Path $DataDir 'logs'
 # A directory already there may have been made by anyone (every user may
-# create one in ProgramData; S-47): it must hold no link, and Administrators
+# create one in ProgramData): it must hold no link, and Administrators
 # own it and what is in it before its access list is replaced below.
 foreach ($dir in $InstallDir, $DataDir, $stateDir, $logDir) { Initialize-WeaDirectory $dir }
 # The programs' directory, whole: Administrators and SYSTEM in full, users
 # (the front door accounts among them) read and execute, as Program Files
 # gives. An -InstallDir elsewhere would otherwise keep what its parent
-# allows, such as any user creating files in C:\ (S-54).
+# allows, such as any user creating files in C:\.
 Set-Dacl $InstallDir 'D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
 
 # Verify the pack BEFORE stopping services or copying files. A pack that

@@ -233,7 +233,7 @@ fi
 
 # --- release manifest verification ---------------------------------------------------
 
-# With --manifest the signed manifest vouches for the hash (S-49): the
+# With --manifest the signed manifest vouches for the hash: the
 # release key's hash is pinned and the verifier is not the bundle's packsign.
 if [ -n "$manifest" ]; then
   new="$bin/agent"
@@ -287,7 +287,7 @@ if [ "$old" = "$want" ]; then
     exit 0
   fi
   # A package upgrade replaced the file; the services still run the program
-  # they started with until they restart (S-51).
+  # they started with until they restart.
   say "$target already has that SHA-256; restarting wea-agent.service, then wea-notify.service (--restart)"
   if restart_both && healthy; then
     reload_audit

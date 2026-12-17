@@ -59,7 +59,7 @@ func siteHandshake(t *testing.T, server *tls.Config, max uint16) error {
 	return err
 }
 
-// S-18: the lowest TLS version is the one of the pack in force at each
+// The lowest TLS version is the one of the pack in force at each
 // handshake, so a reload that arms or disarms tls.old changes it. With
 // tls.old not armed, a handshake below TLS 1.2 is refused; a pack that arms
 // tls.old as alert_only keeps old clients and reports them.

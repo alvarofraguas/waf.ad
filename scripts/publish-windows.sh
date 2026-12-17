@@ -87,7 +87,7 @@ while read -r line; do
 done <"$work/draft/SHA256SUMS"
 echo "draft's $(wc -l <"$work/draft/SHA256SUMS" | tr -d ' ') manifest lines match this build"
 
-# The draft's archives (S-50): each must hold exactly the files of its
+# The draft's archives: each must hold exactly the files of its
 # target in DIR, by the signed SHA256SUMS, with RELEASE, sbom.cdx.json and
 # the draft's SHA256SUMS, and nothing else.
 drafts=("$work/draft"/*.tar.gz)

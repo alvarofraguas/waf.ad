@@ -325,7 +325,7 @@ func (n *Notifier) remindOne(ctx context.Context, w *waiting, now time.Time) boo
 		return true
 	}
 	// The copy has no button; it names the item the buttons in the host's
-	// chat act on all the same (S-40).
+	// chat act on all the same.
 	offer := make([]telegram.Kind, len(m.Offer))
 	for i, id := range m.Offer {
 		offer[i] = telegram.Kind(id)

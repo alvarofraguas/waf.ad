@@ -548,7 +548,7 @@ func loadAtStart(o *options, stderr io.Writer) (cfg *frontdoor.Config, sequence 
 		floor = prevSeq
 	}
 	// The pack at the floor is a known file: one with that sequence number
-	// and other contents is refused at start as it is on a reload (S-19).
+	// and other contents is refused at start as it is on a reload.
 	var floorHash string
 	switch {
 	case ok && rec.Sequence == floor && rec.PackSHA256 != "":
@@ -658,7 +658,7 @@ func sameCertificate(cert certSource) func([][]byte, [][]*x509.Certificate) erro
 	}
 }
 
-// tlsMinimum is the lowest handshake version the pack admits (S-18). It is
+// tlsMinimum is the lowest handshake version the pack admits. It is
 // TLS 1.2 unless the pack arms tls.old as alert_only: that pack keeps
 // clients that need an older handshake, and each such handshake is
 // reported.

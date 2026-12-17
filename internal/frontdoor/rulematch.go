@@ -49,7 +49,7 @@ func (m *Matcher) MatchHead(req *Request) []Hit {
 	s := m.Head()
 	s.Method(req.Method)
 	// A method override header names the method a framework serves the
-	// request as (review S-13).
+	// request as.
 	for _, o := range methodOverrides(req) {
 		s.MethodOverride(o)
 	}

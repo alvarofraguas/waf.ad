@@ -17,7 +17,7 @@ import (
 // front door's account and group reach it, and the supervisor joins that
 // group. On Linux each connection's account is also asked of the kernel and
 // only root, the supervisor, is served; any other is closed before it takes
-// one of the listener's slots (S-16). A loopback address is the listener of
+// one of the listener's slots. A loopback address is the listener of
 // earlier installs and of Windows: any local account can reach it.
 func listenHealth(addr string) (net.Listener, func(net.Conn) bool, error) {
 	return listenHealthFor(addr, 0)

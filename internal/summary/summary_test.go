@@ -230,7 +230,7 @@ func TestScreen(t *testing.T) {
 	}
 }
 
-// S-45: SPEC.md section 5 discards a reply that names an action or a
+// SPEC.md section 5 discards a reply that names an action or a
 // package, not only the actions of the catalog and the names the caller
 // passes. The operator's decisions are actions too, and a package is named
 // by its name whether or not the case is about it.

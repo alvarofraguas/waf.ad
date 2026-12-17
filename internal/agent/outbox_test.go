@@ -337,7 +337,7 @@ func TestHeartbeatCarriesTheOpenList(t *testing.T) {
 	}
 }
 
-// S-25: a case whose path or detail holds a control byte, a bidi override
+// A case whose path or detail holds a control byte, a bidi override
 // or a line separator still reaches the notifier, with those runes written
 // out visibly, so a file cannot silence its own alert or disguise its name.
 func TestNoticeShowsUnprintableFileNameVisibly(t *testing.T) {

@@ -438,7 +438,7 @@ const (
 
 func feedCases(a *Agent) []cases.Case { return casesByRule(a)[checks.RuleExecFeed] }
 
-// Review B2: a daemon that runs with a rule missing is one needs_help case
+// A daemon that runs with a rule missing is one needs_help case
 // that names the missing key. When the rule is loaded again the case ends by
 // itself with a history entry, and the next time it is missing a new case
 // opens.
@@ -607,7 +607,7 @@ func TestSysmonConfigForTheHost(t *testing.T) {
 
 const profileDropIn = "etc/systemd/system/fixture.service.d/50-wea-profile.conf"
 
-// Review B4: with an action armed for the shell rule and a shell-deny
+// With an action armed for the shell rule and a shell-deny
 // profile in the pack for the unit, the profile is written when the pack
 // takes force, before any shell and without waiting for the feed.
 func TestProfileAppliedInAdvance(t *testing.T) {
@@ -741,7 +741,7 @@ func TestForbiddenStatementHold(t *testing.T) {
 		"armed alert_only":           {cases.AlertOnly, withRole, statement},
 		"the rule names no role":     {cases.HoldService, noRole, statement},
 		"armed, another role's rule": {cases.HoldService, noRole + "\x00read_secrets|reports|pg_shadow", statement},
-		// S-23: text a visitor wrote, stored in a string, is evidence.
+		// Text a visitor wrote, stored in a string, is evidence.
 		"armed, the phrase only inside a string": {cases.HoldService, withRole, pgLine("app", "INSERT INTO notes VALUES ('see pg_shadow')")},
 	} {
 		d, log := newStatements(t, tc.arming, strings.Split(tc.rule, "\x00")...)

@@ -127,7 +127,7 @@ fi
 
 # --- release manifest verification ---------------------------------------------------
 
-# Verification is the default (S-49): a signed manifest, checked with a key
+# Verification is the default: a signed manifest, checked with a key
 # whose hash is pinned and a verifier that is not in the bundle.
 if [ -n "$manifest" ]; then
   [ "$unverified" -eq 0 ] || die "--manifest and --unverified do not go together"
@@ -400,7 +400,7 @@ fi
 # One front door per public port on 127.0.0.1, and one more on [::1] for each
 # port the web server holds on IPv6. Each answers the supervisor's health
 # request on a unix socket in its runtime directory, which only the
-# supervisor reaches (review S-16). --health-port is kept for the arguments
+# supervisor reaches. --health-port is kept for the arguments
 # of earlier installs and is not used.
 probes="" instances=() stale=()
 door_env() { # INSTANCE PUBLIC LISTEN BACKEND HEALTH-PORT

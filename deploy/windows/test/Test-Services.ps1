@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
 Acceptance test of the Windows services on a lab host or a Windows runner
-where install.ps1 and install-agent.ps1 have run (findings P-O6, P-O7 and
-P-O17 of the production-readiness audit of 2026-12-06).
+where install.ps1 and install-agent.ps1 have run.
 
 .DESCRIPTION
 Run it on a test host, elevated. It does not contact any site and sends no
@@ -258,7 +257,7 @@ try {
         # What it may do: the access list is what answers.
         Add-Check "identity: $($door.Name) can read its pack" ((Get-ProbeOutcome $lines 'read' $packPath) -eq 'ALLOWED') (Get-ProbeOutcome $lines 'read' $packPath)
         Add-Check "identity: $($door.Name) can write its own state directory" ((Get-ProbeOutcome $lines 'write' $state) -eq 'ALLOWED') (Get-ProbeOutcome $lines 'write' $state)
-        # What it must not do (finding P-O6).
+        # What it must not do.
         Add-Check "identity: $($door.Name) is denied notify.env" ((Get-ProbeOutcome $lines 'read' $envPath) -eq 'DENIED') (Get-ProbeOutcome $lines 'read' $envPath)
         foreach ($pipe in 'wea-agent-notices', 'wea-agent-taps') {
             Add-Check "identity: $($door.Name) is denied the pipe $pipe" ((Get-ProbeOutcome $lines 'pipe' $pipe) -eq 'DENIED') (Get-ProbeOutcome $lines 'pipe' $pipe)

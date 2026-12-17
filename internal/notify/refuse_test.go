@@ -117,7 +117,7 @@ func TestPermanentRefusalDoesNotBlockQueue(t *testing.T) {
 	}
 }
 
-// S-44: a notice the wire accepts but the composer cannot turn into a
+// A notice the wire accepts but the composer cannot turn into a
 // message (here an install button with no package named) does not hold up
 // the queue: it is logged, the short notice stands in for it, it is
 // acknowledged, and the notice behind it goes out. It does not wait for a

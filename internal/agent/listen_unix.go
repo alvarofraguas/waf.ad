@@ -25,7 +25,7 @@ type peerCred struct {
 // notifier's service runs with it as its group). The file mode of the
 // socket says the same; this is checked on the connection itself, so a
 // descriptor passed on to another process, or a mode changed by hand, does
-// not let anyone else in (S-43).
+// not let anyone else in.
 func peerAllowed(p peerCred, self, group uint32) bool {
 	if p.uid == 0 || p.uid == self {
 		return true

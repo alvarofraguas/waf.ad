@@ -796,7 +796,7 @@ resolve_bin_dir() {
 }
 
 # verify_bundle: the programs in bin_dir are the release's, by the signed
-# manifest, before anything on the host changes (S-49). Verification is the
+# manifest, before anything on the host changes. Verification is the
 # default; --unverified is the operator saying they install their own build.
 verify_bundle() {
   if [ -n "$manifest" ]; then
@@ -902,7 +902,7 @@ if [ "$action" = "upgrade" ]; then
     fd_sum="$(hash_of "$bin_dir/frontdoor")"
     at_sum="$(hash_of "$bin_dir/attach")"
     # --restart: after a package upgrade the programs are in place already
-    # and the services still run the old ones (S-51).
+    # and the services still run the old ones.
     bash "$here/upgrade-frontdoor.sh" --restart \
       --sha256-frontdoor "$fd_sum" --sha256-attach "$at_sum" --bin "$bin_dir"
   fi
@@ -1254,7 +1254,7 @@ fi
 # set_env_kv FILE KEY VALUE: set one line of an environment file and keep the
 # others. Only shell builtins see VALUE: a bot token or an API key on the
 # command line of awk or sed would be in the audit log, since the execve rule
-# install-agent.sh loads records every argv (S-48). The temporary file is made
+# install-agent.sh loads records every argv. The temporary file is made
 # by mktemp, mode 0600.
 set_env_kv() {
   local file="$1" key="$2" val="$3" tmp line seen=0

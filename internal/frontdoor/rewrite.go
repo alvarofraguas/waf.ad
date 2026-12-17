@@ -18,7 +18,7 @@ var hopHeaders = map[string]bool{
 }
 
 // Headers a client may send to claim another source address, host or
-// scheme: the ones web servers, proxies and frameworks read (review S-13).
+// scheme: the ones web servers, proxies and frameworks read.
 // Names are compared folded by headerKey.
 var forwardingHeaders = map[string]bool{
 	"forwarded": true, "x-forwarded": true, "forwarded-for": true,
@@ -40,7 +40,7 @@ func relayHeader(key string) bool { return forwardingHeaders[key] || key == "via
 
 // pathOverrideHeaders tell IIS URL Rewrite, ASP.NET or a framework (Symfony,
 // Zend) to serve another path than the request line names. The front door
-// judges the request line, so they are never forwarded (review S-13).
+// judges the request line, so they are never forwarded.
 var pathOverrideHeaders = map[string]bool{
 	"x-original-url": true, "x-rewrite-url": true,
 }

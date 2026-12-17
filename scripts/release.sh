@@ -388,7 +388,7 @@ mv "$stage/SHA256SUMS.tmp" "$stage/SHA256SUMS"
 if [[ -n "$sign_key" ]]; then
   # The packsign of this build, or one built from this tree: never one
   # found on PATH, which could be any program that writes a signature file
-  # (S-57).
+  #.
   packsign_cmd="$stage/$host_os-$host_arch/packsign"
   if [[ ! -x "$packsign_cmd" ]]; then
     # The build host is not a release target (a Mac, say): build packsign for

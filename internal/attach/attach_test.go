@@ -110,7 +110,7 @@ table inet wea_attach_bypass {
 // the per-source meter comes. The meter counts new connections only (a SYN),
 // per source address, from outside the host, on the web ports.
 //
-// S-52: a source the meter's full set cannot take is not let through
+// A source the meter's full set cannot take is not let through
 // unlimited. The rule behind each meter drops a new connection from a
 // source that is not in the set (the add failed: the set is full) over one
 // shared overflow rate, so filling the set with many addresses does not
@@ -358,7 +358,7 @@ func (c *checkedRedirect) RedirectInPlace(context.Context) (bool, error) {
 	return c.in, nil
 }
 
-// S-55: a redirect taken out by something else while the host is filtering
+// A redirect taken out by something else while the host is filtering
 // (a flushed nftables ruleset) is noticed within CheckEvery probes and put
 // back, with a notice; fail closed included, where the missing rule would
 // otherwise leave the port open and unfiltered.
@@ -1137,7 +1137,7 @@ func manySources(base string, n, port int) []Conn {
 	return out
 }
 
-// S-52: when the limiter tracks as many sources as it may, a new source is
+// When the limiter tracks as many sources as it may, a new source is
 // still limited: the sources quiet the longest are forgotten to make room.
 // When as many sources are blocked as there may be rules, a new one going
 // over the limit is still blocked: the block that ends first is ended now.

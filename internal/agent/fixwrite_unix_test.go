@@ -18,7 +18,7 @@ import (
 // The writer of a fix reads the owner of the file, and writes it, through
 // the site root. A directory of the site swapped for a link out of the site
 // is not followed: the owner of a file elsewhere is never read, and nothing
-// is written there (S-21).
+// is written there.
 func TestFixWriterStaysUnderTheSiteRoot(t *testing.T) {
 	w := newWired(t, "linux", ordersSite, fixSites())
 	outside := filepath.Join(t.TempDir(), "outside")
@@ -51,7 +51,7 @@ func TestFixWriterStaysUnderTheSiteRoot(t *testing.T) {
 }
 
 // The rollback record of a fix is saved before the first byte is written,
-// and a write that fails part way leaves the original in place (S-35).
+// and a write that fails part way leaves the original in place.
 func TestFailedFixWriteIsRestored(t *testing.T) {
 	w := newWired(t, "linux", ordersSite, fixSites())
 	path := filepath.Join(w.root, "orders.php")

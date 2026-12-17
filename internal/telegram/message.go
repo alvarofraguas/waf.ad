@@ -55,7 +55,7 @@ type Notice struct {
 
 // itemLabels names, for each kind whose button acts on one item, what the
 // item is in the message: the operator compares it with what the host
-// printed before tapping (deploy/README.md, S-40).
+// printed before tapping (deploy/README.md).
 var itemLabels = []struct {
 	kind  Kind
 	label string

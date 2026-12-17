@@ -11,7 +11,7 @@ import (
 	"web-edge-agent/internal/service"
 )
 
-// Finding P-O17: a front door started with a pack that does not verify
+// A front door started with a pack that does not verify
 // leaves a readable reason. A Windows service has no standard error, so the
 // installer starts it with -log-file; the reason is a timed line in that
 // capped file. This is the same path the service takes: package service,

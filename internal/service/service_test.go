@@ -31,7 +31,7 @@ func dirSize(t *testing.T, dir string) (total int64, names []string) {
 }
 
 // Writing ten times the cap leaves the directory under the cap, and the
-// newest lines are the ones kept (finding P-O17).
+// newest lines are the ones kept.
 func TestLogStaysUnderCap(t *testing.T) {
 	const limit = 64 << 10
 	dir := t.TempDir()

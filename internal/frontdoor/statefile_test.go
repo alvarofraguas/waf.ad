@@ -18,7 +18,7 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// Production-readiness audit P-C7 and P-C8 (WEA-049).
+// The state files the front door keeps across a restart.
 
 func noWebServer(netip.AddrPort) (net.Conn, error) {
 	return nil, errors.New("no web server in this test")

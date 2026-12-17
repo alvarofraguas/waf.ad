@@ -29,7 +29,7 @@ func diffOf(name string, marked []string) (File, []byte) {
 }
 
 // A diff that takes a check away is found in every supported language; a
-// fix that rewrites a check in place, or keeps it, is not (S-33).
+// fix that rewrites a check in place, or keeps it, is not.
 func TestRemovedCheck(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

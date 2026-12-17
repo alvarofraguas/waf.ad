@@ -25,7 +25,7 @@ type notifierListener interface {
 }
 
 // errPeerRefused is the error Accept returns for a connection whose peer is
-// not one the socket is for (S-43). The connection is closed; the listener
+// not one the socket is for. The connection is closed; the listener
 // goes on, and Run logs the refusal.
 var errPeerRefused = errors.New("notifier socket: connection refused")
 
@@ -129,7 +129,7 @@ type lineFrom struct {
 	eof  bool
 }
 
-// The lines a notifier sends are metered (S-43): each costs one unit, and a
+// The lines a notifier sends are metered: each costs one unit, and a
 // line longer than wire.MaxLine one more per MaxLine it holds. meterBurst
 // units are taken at once, then meterRate a second. A notifier sends a few
 // lines a minute (acks, taps, drafts); one that sends more is read more

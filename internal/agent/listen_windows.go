@@ -196,7 +196,7 @@ func listenNotifier(dir string, cfg *Config) (notifierListener, error) {
 	if sid == "" {
 		// No default account (it was LOCAL SERVICE, which every service
 		// that runs as it shares): the pipes are for the notifier's own
-		// account only, and agent.json must name it (S-43).
+		// account only, and agent.json must name it.
 		return nil, errors.New("notifier_sid is not set in agent.json: the notifier pipes are not opened; set it to the SID of the notifier's service account (install-agent.ps1 writes it)")
 	}
 	if !sidRE.MatchString(sid) {

@@ -62,7 +62,7 @@ type Config struct {
 	NotifierGroup string `json:"notifier_group,omitempty"`
 	// NotifierSID is the Windows account allowed on the pipe besides SYSTEM,
 	// as a SID or an SDDL alias. It is required on Windows: with none the
-	// agent does not open the pipes (S-43).
+	// agent does not open the pipes.
 	NotifierSID string `json:"notifier_sid,omitempty"`
 	// Pipe is the Windows pipe name. Empty means DefaultPipe.
 	Pipe  string `json:"pipe,omitempty"`

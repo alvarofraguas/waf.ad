@@ -2,7 +2,7 @@ package pack
 
 import "regexp"
 
-// The Windows installer kinds (SPEC.md section 11, review A3). Like apt and
+// The Windows installer kinds (SPEC.md section 11). Like apt and
 // dnf each is one fixed argument template inside the agent; the pack names
 // only the package and the version.
 const (

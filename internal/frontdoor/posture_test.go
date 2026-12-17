@@ -43,7 +43,7 @@ func (s *site) eventsOf(rule string) []Event {
 
 func markerBody() []byte { return append([]byte("note="), marker...) }
 
-// Review C2: a signed per-path exception. The rule is counted as observed
+// A signed per-path exception. The rule is counted as observed
 // on the excepted paths and still refuses everywhere else.
 func TestPathException(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
@@ -239,7 +239,7 @@ func TestObservePathsAreBounded(t *testing.T) {
 	}
 }
 
-// Review B6: on a path marked refuse-unheld a body over the hold limit is
+// On a path marked refuse-unheld a body over the hold limit is
 // refused with 413 instead of streamed, and the web server receives nothing.
 func TestRefuseUnheldPath(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) { p.Site.PathMarks["/api/*"] = []string{MarkRefuseUnheld} })
@@ -442,7 +442,7 @@ func mustFix(t *testing.T, kind, arg, value string) EdgeFix {
 	return f
 }
 
-// Review A1: a denied path is refused before the web server sees it, in
+// A denied path is refused before the web server sees it, in
 // every spelling, and stops being refused when the fix is removed.
 func TestEdgeFixDenyPath(t *testing.T) {
 	s := newSite(t, nil)
@@ -700,7 +700,7 @@ func TestEdgeFixNotSavedIsNotInForce(t *testing.T) {
 	want(t, s.do(srcA, get("/admin")), 200)
 }
 
-// Review B7: one source sending most of the requests is reported once, as a
+// One source sending most of the requests is reported once, as a
 // hint that a proxy in front of the site is not named as a trusted hop.
 func TestSourceConcentration(t *testing.T) {
 	cfg, err := FromPack(fixturePack(t))

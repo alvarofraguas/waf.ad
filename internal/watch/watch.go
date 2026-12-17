@@ -41,7 +41,7 @@ const (
 	maxRoster = 16384
 
 	// alertBurst is how many alerts one host may cause in a row, and
-	// alertRefill how long it takes to earn one more (S-42). A host that
+	// alertRefill how long it takes to earn one more. A host that
 	// flips a condition on every report is held to that; the changes in
 	// between fold into its latest state, which is told when it may.
 	alertBurst  = 8

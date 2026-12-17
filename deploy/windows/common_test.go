@@ -63,7 +63,7 @@ try {
 	return text, strings.Contains(text, "RESULT ok")
 }
 
-// S-47: a directory in ProgramData that is already there may have been made
+// A directory in ProgramData that is already there may have been made
 // by any user. Initialize-WeaDirectory refuses one that is, or holds, a link
 // to another place, and makes Administrators the owner of it and of what it
 // holds.
@@ -173,7 +173,7 @@ func (r *winRelease) verify(t *testing.T, extra string, signed map[string]string
 	return harness(t, snippet, "WEA_T_SIGNED="+strings.Join(spec, ";"), "WEA_T_LOG="+filepath.Join(t.TempDir(), "icacls.log"))
 }
 
-// S-49 on Windows: the release key is pinned, the bundle's packsign.exe is
+// On Windows: the release key is pinned, the bundle's packsign.exe is
 // run only when its Authenticode signature is valid, and every program must
 // be signed and listed.
 func TestWindowsReleaseVerification(t *testing.T) {

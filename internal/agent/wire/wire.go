@@ -67,7 +67,7 @@ type Notice struct {
 	// id. The agent chose it; a tap never carries it back.
 	Item string `json:"item,omitempty"`
 	// Version is the version an install button installs, shown with the
-	// item so the operator sees what the tap approves (S-40).
+	// item so the operator sees what the tap approves.
 	Version string `json:"version,omitempty"`
 	// Path is the file or directory a posture or code-fix case names, and
 	// Detail says in fixed words what was or would be changed there.
@@ -124,7 +124,7 @@ func plain(s string, max int) bool {
 // Visible writes out the runes of s that would not show as themselves
 // (telegram.Visible). The agent passes every text it read from the host
 // through it before it becomes a notice field, so a file name with a
-// control byte or a bidi override is reported and not dropped (S-25).
+// control byte or a bidi override is reported and not dropped.
 func Visible(s string) string { return telegram.Visible(s) }
 
 // ValidButton reports whether id is a button id of section 13.

@@ -42,7 +42,7 @@ var commandWords = wordSet(
 // databases and the libraries an advisory most often names. A reply that
 // names one is discarded like one that names the case's own package; the
 // notifier does not hold the host's package list, so this list stands in
-// for it (S-45). A name that is the case's own unit is an allowed echo.
+// for it. A name that is the case's own unit is an allowed echo.
 var packageWords = wordSet(
 	"openssl", "libressl", "boringssl", "gnutls", "openssh", "glibc", "libc", "musl", "zlib", "xz", "busybox",
 	"systemd", "polkit", "nginx", "apache", "apache2", "httpd", "lighttpd", "caddy", "haproxy", "tomcat", "jetty",

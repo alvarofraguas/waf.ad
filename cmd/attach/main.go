@@ -162,7 +162,7 @@ func hostEnv() *env {
 				return "", errors.New("empty command")
 			}
 			// Like the runner: a bare name from the system directories,
-			// never through PATH (S-56).
+			// never through PATH.
 			path, err := attach.SystemProgram(argv[0])
 			if err != nil {
 				return "", err
@@ -326,7 +326,7 @@ func parseMap(text string) ([]portPair, error) {
 }
 
 // parseProbes reads the supervisor's probe addresses. Each is a loopback
-// address and port, or the path of a front door's health socket (S-16: on
+// address and port, or the path of a front door's health socket (on
 // Linux the socket is reachable by the supervisor only); the front door is
 // up when every one answers.
 func parseProbes(text string) ([]attach.HealthAddr, error) {

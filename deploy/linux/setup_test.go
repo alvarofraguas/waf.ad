@@ -281,7 +281,7 @@ func TestSetupNonInteractiveOrderedStartup(t *testing.T) {
 	}
 }
 
-// S-48: the bot token and the Ollama key reach notify.env without being on
+// The bot token and the Ollama key reach notify.env without being on
 // the command line of any program setup.sh starts. The execve audit rule
 // that install-agent.sh loads records every argv, so a secret in an argv
 // ends up in the audit log. Each program the script may call to edit a

@@ -51,8 +51,8 @@ func run(t *testing.T, env []string, name string, args ...string) (string, int) 
 	return "", -1
 }
 
-// TestUnitSandbox pins the sandbox of wea-agent.service: the lines review D4
-// asked for, and the absence of the lines that would break an executor.
+// TestUnitSandbox pins the sandbox of wea-agent.service: the lines it
+// needs, and the absence of the lines that would break an executor.
 func TestUnitSandbox(t *testing.T) {
 	data, err := os.ReadFile("wea-agent.service")
 	if err != nil {
@@ -122,7 +122,7 @@ func unitSettings(t *testing.T, name string) map[string][]string {
 	return set
 }
 
-// S-53 and the install review's hardening list: the notifier has the
+// The hardening list: the notifier has the
 // syscall filter and the fences it lacked.
 func TestNotifyUnitSandbox(t *testing.T) {
 	set := unitSettings(t, "wea-notify.service")
@@ -228,7 +228,7 @@ func rules(t *testing.T, machine string, sites ...string) []string {
 	return lines
 }
 
-// TestAuditRules pins review B2: every user's program starts and connects,
+// TestAuditRules pins the audit rules: every user's program starts and connects,
 // both call tables, no success filter on connect, a watch per site root, the
 // agent's own executable left out, and the keys internal/execfeed reads.
 func TestAuditRules(t *testing.T) {
@@ -333,7 +333,7 @@ func logLine(addr string) string {
 	return addr + ` - - [06/Dec/2026:13:00:00 +0000] "GET /fixture HTTP/1.1" 200 12 "-" "fixture"`
 }
 
-// TestSourceCheck pins review B7: a recent access log with one source
+// TestSourceCheck pins the source check: a recent access log with one source
 // address on nearly every line is reported as a likely proxy.
 func TestSourceCheck(t *testing.T) {
 	sh := bash(t)
@@ -479,7 +479,7 @@ func (h *upgradeHost) expect(what string, installed, prev string) {
 	}
 }
 
-// TestUpgradeAndRollback pins review C3: the hash the operator passes decides
+// TestUpgradeAndRollback pins the upgrade: the hash the operator passes decides
 // whether anything changes, the previous program is kept, the agent restarts
 // before the notifier, and a new program that does not stay up is replaced
 // by the previous one.
@@ -602,7 +602,7 @@ func TestAuditLogPathFromConfig(t *testing.T) {
 	}
 }
 
-// S-51: a package upgrade put the new program in place, so the hash matches
+// A package upgrade put the new program in place, so the hash matches
 // and the script used to stop with "Nothing was changed" while the services
 // kept running the old program. --restart restarts and checks them.
 func TestUpgradeRestartWhenAlreadyInPlace(t *testing.T) {
@@ -645,7 +645,7 @@ func TestRollbackWithoutKeptProgram(t *testing.T) {
 // operator's own change. The upgrade script records the program it replaced
 // so the integrity check compares against the new program, not the old one.
 //
-// S-74: it records that program and nothing else ("-accept -only
+// It records that program and nothing else ("-accept -only
 // binary:agent"), so a change nobody made on purpose stays drift.
 func TestUpgradeReRecordsIntegrity(t *testing.T) {
 	h := newUpgradeHost(t)

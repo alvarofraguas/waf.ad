@@ -4,7 +4,7 @@
 # not run: install.sh, setup.sh, agent/install-agent.sh and
 # agent/upgrade-agent.sh read it and call verify_release.
 #
-# What is checked, in this order (S-49):
+# What is checked, in this order:
 #
 #   1. The release public key is the pinned one: its SHA-256 is
 #      wea_release_pub_pin below, or the one the operator passed with

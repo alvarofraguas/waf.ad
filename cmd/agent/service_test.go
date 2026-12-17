@@ -11,7 +11,7 @@ import (
 	"web-edge-agent/internal/agent"
 )
 
-// Finding P-O7: the notifier service reads its configuration from the env
+// The notifier service reads its configuration from the env
 // file itself; there is no PowerShell starter between the service manager
 // and the program.
 func TestEnvFile(t *testing.T) {

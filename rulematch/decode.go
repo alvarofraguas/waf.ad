@@ -24,7 +24,7 @@ func Unhex(c byte) (byte, bool) {
 
 // PercentDecode appends the percent-decoding of src to dst. An escape that
 // is not two hex digits is kept as written. "%uXXXX", which IIS and ASP.NET
-// decode, is the UTF-8 of that code unit (review S-09); a lone surrogate is
+// decode, is the UTF-8 of that code unit; a lone surrogate is
 // U+FFFD. With plus, "+" becomes a space. When final is false, an escape cut
 // off by the end of src is left unconsumed; the second result is the number
 // of bytes consumed. The result is never longer than src.

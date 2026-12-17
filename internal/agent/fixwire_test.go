@@ -1111,7 +1111,7 @@ func TestCodefixRebasesSiblingSitesSharingRoot(t *testing.T) {
 
 // A drafted fix that takes a check away is never applied without the
 // operator's tap, even in auto mode. It waits like a fix in approve mode,
-// and the tap still applies it (S-33).
+// and the tap still applies it.
 func TestFixThatRemovesACheckWaitsForTheTap(t *testing.T) {
 	for name, w := range map[string]*wired{
 		"auto mode": newWired(t, "linux", ordersSite, fixSites(autoMode)),

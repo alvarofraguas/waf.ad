@@ -377,7 +377,7 @@ func (s *HeadScan) Method(method string) {
 }
 
 // MethodOverride matches a method that a method override header names: the
-// method a framework serves the request as (review S-13).
+// method a framework serves the request as.
 func (s *HeadScan) MethodOverride(method string) {
 	s.m.method.find(&s.l, "method", []byte(method), true)
 }
@@ -585,7 +585,7 @@ func (s *BodyScan) feed(p []byte, final bool) {
 // View matches one more normalized copy of body content: a decoded base64
 // field, or a decoded UTF-16 body. The copy goes through the same forms,
 // window by window, so matching it takes no memory beyond a few windows
-// whatever its size (review S-14).
+// whatever its size.
 func (s *BodyScan) View(data []byte) {
 	if s.set == nil || len(data) == 0 {
 		return

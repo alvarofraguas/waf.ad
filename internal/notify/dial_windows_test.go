@@ -46,7 +46,7 @@ func withAgentAccount(t *testing.T, ok func(*windows.SID) bool) {
 	t.Cleanup(func() { agentAccount = old })
 }
 
-// S-39: a pipe of the agent's name served by a process of another account
+// A pipe of the agent's name served by a process of another account
 // than the agent's is not used: the notifier closes it unread. Here the
 // agent's account is set to "anyone but this process", so this process's
 // pipe is the squatter whatever account the test runs as. Both pipes of the

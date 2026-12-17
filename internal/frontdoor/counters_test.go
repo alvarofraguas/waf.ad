@@ -30,7 +30,7 @@ func longPage(tail string) []byte {
 	return canned("200 OK", string(bytes.Repeat([]byte("<p>fixture filler text</p>\n"), 20000))+tail, "Content-Type: text/html")
 }
 
-// Review S-10: a login failure counts even when the client closes the
+// A login failure counts even when the client closes the
 // connection once it has the status, before the failure marker went by.
 func TestLoginCountedWhenClientLeavesEarly(t *testing.T) {
 	s := newSite(t, nil)
@@ -43,7 +43,7 @@ func TestLoginCountedWhenClientLeavesEarly(t *testing.T) {
 	want(t, s.do(srcA, loginRequest(t, "alice", "")), 429)
 }
 
-// Review S-10: requests whose response the client did not read to its end
+// Requests whose response the client did not read to its end
 // still count toward the per-source volume.
 func TestVolumeCountedWhenClientLeavesEarly(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
@@ -59,7 +59,7 @@ func TestVolumeCountedWhenClientLeavesEarly(t *testing.T) {
 	want(t, s.do(srcA, get("/report")), 403)
 }
 
-// Review S-10: requests to many other paths do not flush the record of a
+// Requests to many other paths do not flush the record of a
 // source that is over its volume on one path.
 func TestVolumeTableNotFlushed(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
@@ -84,7 +84,7 @@ func TestVolumeTableNotFlushed(t *testing.T) {
 	}
 }
 
-// Review S-11: a login sent with another method than POST is an attempt too
+// A login sent with another method than POST is an attempt too
 // when it carries credentials: in the query, or in an Authorization header.
 func TestLoginAttemptsWithAnyMethod(t *testing.T) {
 	s := newSite(t, nil)
@@ -106,7 +106,7 @@ func TestLoginAttemptsWithAnyMethod(t *testing.T) {
 	want(t, b.do(srcA, get("/login")), 401)
 }
 
-// Review S-11: only a second step that went through ends the wait for it. A
+// Only a second step that went through ends the wait for it. A
 // view of its page or a wrong code leaves it pending, and a wrong code counts
 // as a failed attempt.
 func TestSecondStepNeedsSuccess(t *testing.T) {

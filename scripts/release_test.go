@@ -21,8 +21,8 @@ import (
 
 const (
 	testTag = "v0.0.1-test"
-	// The floor the audit set (finding P-O2): the first toolchain without the
-	// reachable standard-library findings.
+	// The floor: the first toolchain without the standard-library
+	// advisories that reach this code.
 	minMinor, minPatch = 26, 11
 )
 
@@ -218,8 +218,8 @@ func deployFileCount(t *testing.T, root string) int {
 	return n
 }
 
-// TestReleaseIsReproducibleAndStamped is the acceptance test of findings P-O1
-// and P-O2: the same commit built in two unrelated places (different paths,
+// TestReleaseIsReproducibleAndStamped is the acceptance test of a
+// release build: the same commit built in two unrelated places (different paths,
 // separate build caches) gives byte-identical files; every file carries the
 // pinned toolchain, the commit and the tag; and the script refuses a dirty
 // tree, a tag that is not HEAD, an older toolchain, and an output directory

@@ -9,7 +9,7 @@ import (
 
 // Exec runs commands on the host. Each is started directly with its
 // arguments; there is no shell. A program named without a path (nft, ip) is
-// found in the system directories, never through PATH (S-56).
+// found in the system directories, never through PATH.
 type Exec struct{}
 
 // Run starts the program and waits for it.

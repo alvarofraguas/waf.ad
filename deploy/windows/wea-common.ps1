@@ -4,7 +4,7 @@ install.ps1, setup.ps1 and upgrade-frontdoor.ps1 read it from beside them,
 agent\install-agent.ps1 and agent\upgrade-agent.ps1 from the directory above
 theirs.
 
-Release verification (S-49). What is checked, in this order:
+Release verification. What is checked, in this order:
   1. The release public key is the pinned one: its SHA-256 is
      $WeaReleasePubPin below, or the one the operator passed with
      -ReleasePubSha256 after a key rotation (docs\keys.md).
@@ -19,7 +19,7 @@ Release verification (S-49). What is checked, in this order:
      -SignerThumbprint when given, and its SHA-256 on the line of the
      manifest that names it ("HASH  windows-amd64/NAME").
 
-Data and program directories (S-47, S-54). Every user may create a
+Data and program directories. Every user may create a
 directory in ProgramData, and an -InstallDir outside Program Files inherits
 whatever its parent allows. A directory the scripts use is therefore made
 theirs before anything goes in it: it must not be, or hold, a link to
@@ -189,7 +189,7 @@ function Move-WeaFile([string] $From, [string] $To) {
     if ((Test-Path -LiteralPath $From) -or -not (Test-Path -LiteralPath $To -PathType Leaf)) { throw "$From was not moved to $To" }
 }
 
-# Replace programs while their services are stopped (S-66). $Stop stops the
+# Replace programs while their services are stopped. $Stop stops the
 # services, $Moves are done in order (each @{ From = ...; To = ... }), and
 # $Start starts the services. $Start runs on every path out of here, with
 # $true when every move was done and $false otherwise. When $Stop or a move

@@ -19,7 +19,7 @@ type noConsole struct{}
 
 func (noConsole) Write([]byte) (int, error) { return 0, errors.New("the handle is invalid") }
 
-// Finding P-O17 and P-O7: the supervisor runs as a Windows service, with no
+// The supervisor runs as a Windows service, with no
 // standard output. A write that fails there must not keep the notice from
 // the -log file, which is what the agent reads.
 func TestSuperviseLogWithoutStandardOutput(t *testing.T) {

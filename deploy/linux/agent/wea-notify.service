@@ -47,7 +47,7 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 # The rest of the fences systemd has for a process that only reads its
-# environment file and talks over sockets (S-53): only the machine's own
+# environment file and talks over sockets: only the machine's own
 # call table and the allowlist systemd keeps for ordinary services; no
 # writable and executable memory (a Go program needs none); no namespace, no
 # real-time scheduling; no kernel log, clock or host name change; other

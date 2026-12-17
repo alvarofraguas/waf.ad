@@ -202,7 +202,7 @@ source_check() {
 # set_env FILE KEY VALUE: set one line of an environment file and keep the
 # others. The file is replaced by rename and keeps its owner and mode. Only
 # shell builtins see VALUE, so nothing of notify.env is ever on a command
-# line the execve audit rule records (S-48).
+# line the execve audit rule records.
 set_env() {
   local file="$1" key="$2" value="$3" tmp line seen=0
   case "$value" in *$'\n'*|*$'\r'*) die "the value of $key has a line break" ;; esac
@@ -427,7 +427,7 @@ hash_of() {
   fi
 }
 
-# Verification is the default (S-49): see ../verify-release.sh.
+# Verification is the default: see ../verify-release.sh.
 if [ -n "$manifest" ]; then
   [ "$unverified" -eq 0 ] || die "--manifest and --unverified do not go together"
   lib="$here/../verify-release.sh"

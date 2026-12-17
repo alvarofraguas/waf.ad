@@ -20,7 +20,7 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// WEA-040: a streamed response reaches the client as the web server sends
+// A streamed response reaches the client as the web server sends
 // it, a long response is not cut, a stalled client is still dropped, one
 // fault or one failed accept does not end the front door, and the site has a
 // total connection limit.

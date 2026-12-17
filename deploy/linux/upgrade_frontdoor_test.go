@@ -398,7 +398,7 @@ func TestUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 	}
 }
 
-// S-51: after a package upgrade the new programs are already in place, so
+// After a package upgrade the new programs are already in place, so
 // the hashes match and the script used to stop there: the services kept
 // running the old programs. --restart restarts and checks them.
 func TestUpgradeFrontdoorRestartWhenAlreadyInPlace(t *testing.T) {

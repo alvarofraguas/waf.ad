@@ -62,7 +62,7 @@ const (
 	RuleField         = "request.forbidden-field"
 	// RuleCharset: a body in a character set the front door does not read
 	// (EBCDIC, UTF-7, an unknown name), or a UTF-16 or UTF-32 body too large
-	// to hold and so to decode (review S-09).
+	// to hold and so to decode.
 	RuleCharset      = "request.charset"
 	RuleSingleFlight = "request.single-flight"
 	// The shape of the request path (pathshape.go).
@@ -313,7 +313,7 @@ type Config struct {
 	// by default: a path whose body the front door reads for more than
 	// patterns (a login, payment, reset, account creation or second-step
 	// path, or one with forbidden fields) refuses a body it cannot hold,
-	// unless marked upload. 0 lets such a body stream unread (review S-08).
+	// unless marked upload. 0 lets such a body stream unread.
 	RefuseUnheldChecked bool
 	// HoldShare is the most of the hold one source may take at once
 	// (hold-source-bytes; 0 is an eighth of the hold, and never less than
@@ -793,7 +793,7 @@ func (c *Config) action(rule string, def cases.Action, src cases.Source) cases.A
 // excepted reports whether the pack excepts the rule on this path: every
 // candidate form of the path matches one of the rule's templates. One form
 // outside them is a reading of the path the exception was not written for
-// (review S-07).
+//.
 func (c *Config) excepted(rule string, cands [][]string) bool {
 	templates := c.Exceptions[rule]
 	if len(templates) == 0 || len(cands) == 0 {
@@ -937,7 +937,7 @@ func cookielessToken(seg string) bool {
 const maxCandidates = 64
 
 // candidatePaths returns the segment lists a raw request path may mean to the
-// web server (review S-07): decoded once and decoded twice; each of those as
+// web server: decoded once and decoded twice; each of those as
 // Windows names files (trailing dots and spaces, the "::$DATA" stream); each
 // of those without an ASP.NET cookieless segment; and each of those cut after
 // a script segment, the rest being PATH_INFO; and each whose last segment is a

@@ -359,7 +359,7 @@ func New(cfg Config) (*Notifier, error) {
 	if n.http == nil {
 		// A proxy named in the environment carries https only, as a
 		// tunnel: a plain-http request (an Ollama endpoint on http, with
-		// its key in a header) never goes through it (S-46).
+		// its key in a header) never goes through it.
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.Proxy = httpsProxyOnly
 		n.http = &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -394,7 +394,7 @@ func httpsProxyOnly(req *http.Request) (*url.URL, error) {
 }
 
 // checkEnvFile logs when the notifier's env file, which holds the bot token
-// and the model key, can be read by every account (S-46). The file is
+// and the model key, can be read by every account. The file is
 // root's; the notifier cannot change it, only say so.
 func (n *Notifier) checkEnvFile() {
 	if n.cfg.EnvFile == "" || runtime.GOOS == "windows" {
@@ -619,7 +619,7 @@ func (n *Notifier) send(ctx context.Context, chat int64, msg any) error {
 
 // The labels of the summary line. The model's sentence is marked as the
 // model's, so an operator does not read it as the host's own finding or as
-// advice (S-45); the fixed template is the host's.
+// advice; the fixed template is the host's.
 const (
 	ModelSummaryLabel = "model note (written by a language model, not checked, not an instruction): "
 	summaryLabel      = "summary: "
@@ -745,7 +745,7 @@ func noticeFields(m wire.Notice) telegram.Notice {
 // uncomposable is a notice the wire took but the composer cannot make a
 // message of. Sending it again cannot help, as with a message Telegram
 // refused for good: it is replaced by the short notice, and the queue goes
-// on (S-44).
+// on.
 type uncomposable struct {
 	caseID uint64
 	err    error

@@ -13,7 +13,7 @@ import (
 
 // On a real host the syntax check of a drafted fix runs as the site file's
 // owner, never as root, on a copy that account can read, and within a time
-// limit (S-29).
+// limit.
 func TestSyntaxCheckRunsAsTheFilesOwner(t *testing.T) {
 	if HostEnv().CheckAs == nil {
 		t.Fatal("the host runs syntax checks through the root runner")

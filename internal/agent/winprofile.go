@@ -22,7 +22,7 @@ import (
 )
 
 // The Windows permission profile behind permissions_applied (SPEC.md
-// section 7, review A3). The pack assigns a profile to a unit with the same
+// section 7). The pack assigns a profile to a unit with the same
 // "profile:<unit>" key as on Linux; the profile's directories are Windows
 // paths. It is applied while the unit is held, and every change is recorded
 // first so it can be taken back.

@@ -196,7 +196,7 @@ func TestApplyRefusesLinksAndRelativePaths(t *testing.T) {
 
 // A directory of the site swapped for a link out of the site is not
 // followed: the fix reads, writes and rolls back through the site root,
-// never by the file's whole name (S-21).
+// never by the file's whole name.
 func TestApplyStaysUnderTheRoot(t *testing.T) {
 	path, keep, original, patched := site(t, 0o644)
 	root := filepath.Dir(path)
@@ -255,7 +255,7 @@ func TestApplyStaysUnderTheRoot(t *testing.T) {
 
 // A write that fails part way leaves the original in place: the original
 // is kept before the first byte is written, and put back when the write
-// does not finish (S-35).
+// does not finish.
 func TestFailedWriteIsRestored(t *testing.T) {
 	path, keep, original, patched := site(t, 0o644)
 	root := filepath.Dir(path)

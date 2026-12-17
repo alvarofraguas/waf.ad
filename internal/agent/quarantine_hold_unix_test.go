@@ -14,7 +14,7 @@ import (
 
 // A quarantined file is made the agent's while it is held, so the site's
 // account keeps no owner's rights over it; the owner it had comes back on
-// restore (S-27). The test does not run as root, so the hold is seen by
+// restore. The test does not run as root, so the hold is seen by
 // its call and the owner by the record.
 func TestQuarantineHoldsTheFileAsTheAgent(t *testing.T) {
 	var held []string
@@ -54,7 +54,7 @@ func TestQuarantineHoldsTheFileAsTheAgent(t *testing.T) {
 }
 
 // Restore never replaces a file put at the original path after it looked:
-// the move does not overwrite, and the quarantined file stays held (S-27).
+// the move does not overwrite, and the quarantined file stays held.
 func TestRestoreDoesNotOverwrite(t *testing.T) {
 	ctx := context.Background()
 	const content = "<?php /* fixture: a new script under the site */ ?>\n"

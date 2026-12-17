@@ -87,7 +87,7 @@ func TestServiceSID(t *testing.T) {
 	}
 }
 
-// Finding P-O7: the four programs are services with recovery actions, not
+// The four programs are services with recovery actions, not
 // scheduled tasks.
 func TestProgramsAreServices(t *testing.T) {
 	install, agent := code(read(t, "install.ps1")), code(read(t, filepath.Join("agent", "install-agent.ps1")))
@@ -157,7 +157,7 @@ func TestProgramsAreServices(t *testing.T) {
 	}
 }
 
-// Finding P-O6: the front door and the notifier are different accounts, and
+// The front door and the notifier are different accounts, and
 // neither script gives anything to an account the two could share.
 func TestNoAccessForSharedAccounts(t *testing.T) {
 	install, agent := code(read(t, "install.ps1")), code(read(t, filepath.Join("agent", "install-agent.ps1")))
@@ -216,7 +216,7 @@ func TestNoAccessForSharedAccounts(t *testing.T) {
 	}
 }
 
-// Finding P-O17: every program is started with its capped log file.
+// Every program is started with its capped log file.
 func TestEveryServiceHasALog(t *testing.T) {
 	install, agent := code(read(t, "install.ps1")), code(read(t, filepath.Join("agent", "install-agent.ps1")))
 	if n := strings.Count(install, "'-log-file'"); n != 2 {
@@ -274,7 +274,7 @@ func between(t *testing.T, text, from, to string) string {
 	return text[i+1 : i+j+1]
 }
 
-// Finding P-O6, third acceptance line: install-agent.ps1 refuses a notifier
+// Install-agent.ps1 refuses a notifier
 // account whose SID equals the front door's. The script's own functions and
 // its own account checks are run by PowerShell. Only the host's answers are
 // stubs: the services and tasks it lists, and the SID of an account name.
@@ -378,9 +378,9 @@ Write-Output "ACCEPTED: $sid credential=$credential"
 	}
 }
 
-// Rollout bug 2: non-IIS Windows attach used the front-door health probe to
-// wait for Apache instead of -wait-for-port for the backend (WEA-018/WEA-025
-// regression). The front door must wait for its own backend port to be ready.
+// A Windows attach to a web server other than IIS waits for the backend
+// with -wait-for-port, not with the front door's health probe: the front
+// door waits for its own backend port to be ready.
 func TestFrontDoorWaitsForBackendPort(t *testing.T) {
 	install := code(read(t, "install.ps1"))
 	if !strings.Contains(install, "'-wait-for-port'") {
@@ -441,7 +441,7 @@ func TestServiceSidsAreNotGrantedWithIcacls(t *testing.T) {
 }
 
 // Live finding 2026-12-07: the front door withholds its health
-// answer while it waits for the public port (WEA-050), and the site leaves the
+// answer while it waits for the public port, and the site leaves the
 // port only at the move, so an installer that waits for health before the
 // move never moves. Before the move it waits for the health listener to
 // accept; after the move it waits for the full answer and puts the site back

@@ -160,7 +160,7 @@ func FuzzNormalize(f *testing.F) {
 	f.Add([]byte("a=1&b=%zz&&c;d=+%2B"), uint16(0), uint16(1))
 	f.Add([]byte("eyJhbGciOiJub25lIn0.e30."), uint16(2), uint16(3))
 	// Bytes that are not UTF-8 ahead of a mixed-case attribute name: a fold
-	// that changes the length of the slice indexes past its end (WEA-039).
+	// that changes the length of the slice indexes past its end.
 	f.Add([]byte("\xc7 srC"), uint16(0), uint16(0))
 	f.Add([]byte(latin1Page), uint16(85), uint16(3))
 
@@ -349,7 +349,7 @@ func scanHosts(page []byte, cut int) []string {
 	return hosts
 }
 
-// TestScriptScannerNonUTF8 is the regression guard for WEA-039. Text whose
+// TestScriptScannerNonUTF8 guards the scanner's offsets. Text whose
 // Unicode lower case has another length (a byte that is not UTF-8, the
 // dotted capital I, the Kelvin sign) must not move the scanner's offsets:
 // each page is scanned without a panic, wherever the window is cut, and

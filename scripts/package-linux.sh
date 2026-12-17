@@ -55,7 +55,7 @@ else
 fi
 
 # "go run" fetches the pinned nFPM and checks it against the Go checksum
-# database. A setting that skips that check is refused (S-57).
+# database. A setting that skips that check is refused.
 [[ $(go env GOSUMDB) != off ]] || die "GOSUMDB is off: the pinned nFPM would not be checked against the checksum database"
 for v in GONOSUMDB GOPRIVATE GOINSECURE GOFLAGS; do
 	val=$(go env "$v")

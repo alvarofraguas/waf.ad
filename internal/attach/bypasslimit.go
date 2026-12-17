@@ -136,7 +136,7 @@ func (l *WindowsLimiter) Sample(conns []Conn, now time.Time) (block, release []n
 		if b == nil {
 			if len(l.buckets) >= maxSources {
 				// A full table does not let a new source through
-				// unlimited (S-52): the sources quiet the longest make
+				// unlimited: the sources quiet the longest make
 				// room.
 				l.forgetQuietest(maxSources / 8)
 			}
@@ -152,7 +152,7 @@ func (l *WindowsLimiter) Sample(conns []Conn, now time.Time) (block, release []n
 		if b.tokens < 0 {
 			if len(l.blocked) >= maxBlocked {
 				// Every rule is taken: the block that would end first
-				// ends now, so this source is blocked too (S-52).
+				// ends now, so this source is blocked too.
 				release = append(release, l.endFirstBlock())
 			}
 			delete(l.buckets, src)
