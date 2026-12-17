@@ -36,6 +36,29 @@
   the tag carries attributes and one of them has a value
   (`<p class="note">`). A name followed by words and no `=`, as in a shift
   expression, is left alone.
+- **Rule `xss.active-markup`.** Markup that runs a script or loads or posts
+  elsewhere is refused in the query and in every kind of held body,
+  whatever the element is called: a script element, an event handler on
+  any element (`on` and letters, with a value), a `javascript:`,
+  `vbscript:` or `data:text/html` URL in any attribute (also written with
+  white space, control bytes or character references), and `iframe`,
+  `frame`, `object`, `embed`, `applet`, `form`, `base`, `link` and `meta`
+  with the attribute that makes them load or post. The formatting an
+  editor posts in a body (paragraphs, emphasis, headings, lists, tables,
+  links, images, code) is forwarded, as are the same elements with no such
+  attribute (`List<Object>` in posted code). Refused by default; a pack
+  can arm it, observe it or except it on a path.
+- **A command that needs an argument is found with one.** The `cmdi`
+  patterns for `type` after a separator (`| type `, `& type `) are found
+  when an argument follows, in every spelling, and at the end of a value.
+  Followed by the `|` that ends the command they are not: a table whose
+  column is called Type (`| Type | Default |`) is forwarded.
+- **Two recorded sets under the rule part.** `packs/testdata/refused.txt`
+  holds 629 requests the rule part goes on refusing, each read with its
+  body in windows of every size and in four other spellings;
+  `packs/testdata/ordinary.txt` holds 538 values a person types or an API
+  client sends, none of which is refused in the query or in a body. A
+  change to a pattern is checked against both.
 - **Rule `ssrf.local-host`.** A URL whose host is the machine itself or a
   link-local address is refused however the address is written: `127.1`, a
   decimal, octal or hexadecimal number, an IPv4 address carried in an IPv6
@@ -59,7 +82,9 @@
   control byte, is refused; a pack may arm the rule `alert_only` or except
   it on a path. Web servers do not agree on such a name, so the front door and the page
   behind it may read the request differently. A space inside a name, a
-  bracket or framework name and the key of a JSON document are not that.
+  bracket or framework name and the key of a JSON document are not that,
+  and a body of another type (plain text, XML, CSV, a file) has no field
+  names.
 - **Sign-in checks read the password field under its name as sent.**
   `login.empty-password` and `login.no-password` no longer take a field
   for the password field when its name has white space at an end, a
