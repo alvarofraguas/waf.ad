@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1265 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1289 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -268,6 +268,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.dotdot-segment-backslash` | query | `\..\` |
 | `traversal.dotdot-segment-slash-backslash` | query | `/..\` |
 | `traversal.dotdot-segment-backslash-slash` | query | `\../` |
+| `traversal.dotdot-space-segment-slash` | query, body | `/.. /` |
+| `traversal.dotdot-space-segment-backslash` | query, body | `\.. \` |
+| `traversal.dotdot-space-segment-slash-backslash` | query, body | `/.. \` |
+| `traversal.dotdot-space-segment-backslash-slash` | query, body | `\.. /` |
 
 ### `ssi`
 
@@ -524,6 +528,14 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xxe.system-php-dquote` | query, body | `SYSTEM "php:` |
 | `xxe.parameter-entity` | query, body | `<!ENTITY␣%␣` |
 | `xxe.xinclude` | query, body | `<xi:include` |
+| `xxe.system-root-dquote` | query, body | `SYSTEM "/` |
+| `xxe.system-backslash-dquote` | query, body | `SYSTEM "\` |
+| `xxe.system-drive-c-dquote` | query, body | `SYSTEM "c:` |
+| `xxe.system-dot-dquote` | query, body | `SYSTEM ".` |
+| `xxe.system-root-squote` | query, body | `SYSTEM '/` |
+| `xxe.system-backslash-squote` | query, body | `SYSTEM '\` |
+| `xxe.system-drive-c-squote` | query, body | `SYSTEM 'c:` |
+| `xxe.system-dot-squote` | query, body | `SYSTEM '.` |
 
 ### `ssrf`
 
@@ -873,6 +885,7 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 **`traversal` — path traversal and local file inclusion.** Path, query and body. In the path, one `/../` is enough: a browser resolves dot segments before it sends, so a path that still has one was written by hand. In the query and body the pattern is two levels (`../../`), because one level is an ordinary relative link. Also the file names every traversal probe asks for (`/etc/passwd`, `win.ini`, `WEB-INF/`), the zero byte, and the stream wrappers used for file inclusion (`php://` and the like).
 - A rich-text body with relative links two levels deep (`../../images/a.png`) hits `traversal.dotdot-slash-twice-body`.
 - A body or query that discusses system files by name hits `etc-passwd` and the others.
+- A `..` segment with a space after it, between two separators (`/.. /`, `\.. \`, and the two mixed forms), is the same segment to a system that drops the space at the end of a name. Query and body. An ellipsis in a sentence (`Thanks... / see you`) has no separator before it and does not hit.
 - In the query one `..` segment between two separators (`/../`, `\..\`, and the two mixed forms) is a pattern too: a relative link starts with `../` and has no separator before it, so `?next=../reports/q3.html` does not hit. These four are query only, because a posted error report can carry an unresolved source path.
 
 **`ssi` — Server Side Includes.** Query and body. The `exec`, `include` and `echo` directives. SPEC section 18 says an include that only returns a file is not a case by itself; the directive arriving *in a request* is still not something a visitor sends.
@@ -887,6 +900,7 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 - A site where people post shell scripts or command lines (documentation with a feedback form, a support desk, a paste service) will hit this category in the body. `/bin/bash` in a posted script's first line is the usual one.
 
 **`xxe` — XML external entities.** Query and body. An entity or document type with a `SYSTEM` identifier that is a file, a stream wrapper or a URL; a parameter entity; XInclude. Plain `<!DOCTYPE` and plain `<!ENTITY` are not patterns: uploaded SVG and office files carry them.
+- A `SYSTEM` identifier that is a local path is a pattern as well: one that starts with `/`, `\`, `c:` or `.`. A document type that names its DTD by a bare file name (`SYSTEM "order.dtd"`) does not hit.
 - `xxe.system-http-dquote` and `-squote` hit a legitimate document that names its DTD by URL. cXML purchase orders do exactly that (`<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/...">`). A site that receives cXML or a similar format must set those two patterns to `alert_only`.
 
 **`ssrf` — server-side request forgery indicators.** Query and body. Cloud metadata addresses and paths, loopback written as a URL host in the usual spellings, and the schemes `gopher://`, `dict://`, `file://`. This is the request-side half only. The refusal that counts is the egress rule the agent installs in advance (SPEC section 9), which does not depend on a pattern.

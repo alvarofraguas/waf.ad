@@ -26,7 +26,10 @@
   it off; `agent rules -dir DIR [FILE]` shows the update in force or takes
   a file by hand; `packsign sign-rules` and `verify-rules` write and check
   one (SPEC section 11.6, `docs/release.md`).
-- **47 more front-door patterns** (1265 in all). A quote followed by a
+- **24 more front-door patterns** (1289 in all): a `..` segment with a space
+  after it, and a document type whose `SYSTEM` identifier is a local
+  path.
+- **47 more front-door patterns.** A quote followed by a
   condition that is always true or always false (`' or true`, `" and false`);
   a template statement block (`{%`) in the query and its print statement in
   the body; a script tag written as character references (`&lt;script`,

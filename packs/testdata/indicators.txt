@@ -96,3 +96,5 @@ ssti	POST /api/v1/preview	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) 
 xss	POST /import	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/xml	BODY <?xml version="1.0"?><item><name>&lt;script&gt;x()&lt;/script&gt;</name></item>
 xss	GET /login?msg=%3Cb%3Ehello%3C%2Fb%3E	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
 xss	GET /login?msg=%3Ch1%3Ehello	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+traversal	POST /import	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/x-www-form-urlencoded	BODY name=reports%5C..+%5Cnotes.txt
+xxe	POST /import	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/xml	BODY <?xml version="1.0"?><!DOCTYPE item SYSTEM "c:\data\item.dtd"><item/>
