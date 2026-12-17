@@ -30,30 +30,54 @@
   releases a host can now also take patterns signed with a second key, the
   automation key (`rules-auto.pub`, placed by the installer from a release
   that ships one; a host without it takes none). The host gives that key
-  less than the release key. An automated update only adds patterns, under
-  ids of their own (they start with `auto.`, which no pattern of a pack or
-  of a release-key update and no rule of the front door may), at most 50
-  for each whole day since the update in force by its dates and by the
-  host's own clock, none inside the first day, and 5000 in all; its
-  sequence moves up by 1000 at most; and it removes only what it brought,
-  by a list of withdrawn ids. A file that does anything else is refused as
-  a whole in one case, also when it is offered by hand. A pattern it
-  brings starts in observe in each front door. It moves to refuse after a
-  day when every source it matched was refused by a pack rule within ten
-  minutes as well, and after 7 days when it matched nothing. It is held
-  when it matched 3 different sources no other rule refused: for 7 days,
-  after which it is tried again, and by its bytes, so the same pattern
-  under another id stays held. The held patterns of an update are told in
-  one case. Only the matches of automated patterns go through probation:
-  every other rule acts as it did. The front doors hold the update only
-  while the host has the key: with the file removed, or replaced by
-  another key, the patterns leave on the agent's next pass, and another
-  key starts its own sequence. The states survive a restart. `agent
-  rules` and `agent status` show the automated update's sequence and how
-  many patterns are in each state; `rule-updates` 0 turns both kinds of
-  update off; `packsign sign-auto-rules` and `verify-auto-rules` write and
-  check one. The release-key update works as before (SPEC section 11.6,
-  `docs/release.md`).
+  less than the release key.
+  - An automated update only adds patterns, under ids of their own (they
+    start with `auto.`, which no pattern of a pack or of a release-key
+    update and no rule of the front door may). A pattern looks for at
+    least 8 bytes as the front door folds them. An update adds at most 50
+    for each whole day since the update in force, by its dates and by the
+    host's own clock, and none inside the first day. The file is 320 KiB
+    at most: about 2500 patterns of an ordinary size, never more than
+    4000. A file that does anything else is refused as a whole in one
+    case, also when it is offered by hand.
+  - What a host has that a new update no longer carries is taken away,
+    named as withdrawn or not, so a host that missed an update takes the
+    next one. An id with other bytes is a new pattern.
+  - The sequence is counted per key, and a key is known by what it is, not
+    by the bytes of its file. It moves up by 1000 at most, a first one is
+    1 000 000 at most, and a host remembers what it took from its last 16
+    keys: a key that comes back takes nothing older.
+  - A pattern starts in observe in each front door. It moves to refuse
+    after a day when every source it matched was refused by a pack rule
+    within ten minutes as well, and after 7 days when it matched nothing.
+    It is held when it matched 3 different sources no other rule refused,
+    or 3 requests from a source many visitors share (more than 30 percent
+    of at least 200 requests in an hour), whose refusals answer nothing.
+    A hold lasts 7 days and follows the content: the same bytes under
+    another id, in another case, for every header or a named one, a part
+    of them or more around them start held. What was noted of a pattern
+    stays with its content for 7 days when it leaves and comes back. The
+    held patterns of an update are told in one case.
+  - Only the matches of automated patterns go through probation: every
+    other rule acts as it did. A match that refuses nothing is counted in
+    the probation record and writes nothing to the hit queue, the event
+    log or the reject log.
+  - An automated pattern is treated as its family is (`auto.cmdi-...` is a
+    command pattern): in the matcher's command line view, in notices, in
+    the match to known vulnerabilities and in code fixes. A site's pack
+    may set one to `alert_only` by its id.
+  - The front doors hold the update only while the host has the key: with
+    the file removed, or replaced by another key, the patterns leave on
+    the agent's next pass. An install or upgrade stops, with nothing
+    changed, on a release whose manifest lists the key and does not ship
+    it.
+  - The states survive a restart. `agent rules` and `agent status` show
+    the automated update's sequence and how many patterns are in each
+    state; `rule-updates` 0 turns both kinds of update off; `packsign
+    sign-auto-rules` and `verify-auto-rules` write and check one. The
+    release-key update works as before, and a notifier of an earlier
+    version, which answers with it, is understood (SPEC section 11.6,
+    `docs/release.md`).
 - **24 more front-door patterns** (1289 in all): a `..` segment with a space
   after it, and a document type whose `SYSTEM` identifier is a local
   path.
