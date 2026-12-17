@@ -152,11 +152,15 @@ type Hit struct {
 // folded for the normalized pass (case, whitespace and inline comments, see
 // folder). Both automatons index the same ids. shell is the folded command
 // patterns once more, for the copy read as a command line reads it (see
-// shellSkipped); nil when the set has none.
+// shellSkipped); nil when the set has none. markup is the tag patterns
+// written for the markup view (markup.go), nil when the set has none, and
+// again the tags that view writes again before each attribute.
 type patternSet struct {
 	auto   *automaton
 	folded *automaton
 	shell  *automaton
+	markup *automaton
+	again  map[string]bool
 	ids    []string
 }
 
@@ -184,8 +188,8 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		return nil
 	}
 	set := &patternSet{}
-	var lits, folded, shell [][]byte
-	any := false
+	var lits, folded, shell, markup [][]byte
+	any, anyMarkup := false, false
 	for _, p := range patterns {
 		set.ids = append(set.ids, p.ID)
 		lits = append(lits, p.Match)
@@ -194,11 +198,23 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		sh := shellPattern(p, f)
 		shell = append(shell, sh)
 		any = any || sh != nil
+		mk := markupPattern(p)
+		markup = append(markup, mk)
+		anyMarkup = anyMarkup || mk != nil
+		if name := tagNamed(mk); name != "" {
+			if set.again == nil {
+				set.again = map[string]bool{}
+			}
+			set.again[name] = true
+		}
 	}
 	set.auto = newAutomaton(lits)
 	set.folded = newAutomaton(folded)
 	if any {
 		set.shell = newAutomaton(shell)
+	}
+	if anyMarkup {
+		set.markup = newAutomaton(markup)
 	}
 	return set
 }
@@ -351,6 +367,10 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 	folded := foldBytes(make([]byte, 0, len(data)), data)
 	s.folded.scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
 	s.shell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
+	if s.markup != nil {
+		// The folded copy is done with; its buffer holds the markup view.
+		s.markup.scan(0, markupBytes(folded[:0], data, s.again), func(i int32) { l.add(s.ids[i], where, true) })
+	}
 }
 
 // decodeTwice applies percent-decoding twice (section 6.5).
@@ -439,7 +459,8 @@ func (t *transform) feed(p []byte, final bool) []byte {
 // BodyScan is the rolling match over one body. Each window is matched as
 // sent, percent-decoded twice, and with JSON string escapes removed; the two
 // normalized forms are then matched again folded, and the folded forms once
-// more as a command line reads them. The seven automaton states
+// more as a command line reads them, and the two normalized forms in the
+// markup view (markup.go). The nine automaton states, the place in a tag
 // and a few carried bytes (an escape or a comment cut by a window edge) are
 // all it keeps.
 type BodyScan struct {
@@ -448,6 +469,9 @@ type BodyScan struct {
 	raw, decoded, quoted        int32
 	decodedFolded, quotedFolded int32
 	decodedShell, quotedShell   int32
+	decodedMarkup, quotedMarkup int32
+	markDecoded, markQuoted     transform
+	markDecodedSt, markQuotedSt tagReader
 	pct1, pct2, js              transform
 	foldDecoded, foldQuoted     transform
 	foldDecodedSt, foldQuotedSt folder
@@ -467,6 +491,11 @@ func newBodyScan(set *patternSet, ends []endPattern) *BodyScan {
 	s.js.fn = jsonUnescape
 	s.foldDecoded.fn = s.foldDecodedSt.fold
 	s.foldQuoted.fn = s.foldQuotedSt.fold
+	if set != nil && set.markup != nil {
+		s.markDecodedSt.again, s.markQuotedSt.again = set.again, set.again
+		s.markDecoded.fn = s.markDecodedSt.read
+		s.markQuoted.fn = s.markQuotedSt.read
+	}
 	return s
 }
 
@@ -522,6 +551,10 @@ func (s *BodyScan) feed(p []byte, final bool) {
 	sh := s.set.shell
 	s.decodedShell = sh.scanSkipping(s.decodedShell, df, true, add)
 	s.quotedShell = sh.scanSkipping(s.quotedShell, qf, true, add)
+	if mk := s.set.markup; mk != nil {
+		s.decodedMarkup = mk.scan(s.decodedMarkup, s.markDecoded.feed(d, final), add)
+		s.quotedMarkup = mk.scan(s.quotedMarkup, s.markQuoted.feed(q, final), add)
+	}
 }
 
 // View matches one more normalized copy of body content: a decoded base64

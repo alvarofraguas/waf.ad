@@ -532,3 +532,101 @@ func TestSiteShowsTheCountsOfCoreJSON(t *testing.T) {
 		}
 	}
 }
+
+var tagPattern = regexp.MustCompile(`^<([a-z][a-z0-9:._-]*)( ?)([^ >][^>]*)?(>?)$`)
+
+// TestTagPatternsHoldForEverySpellingOfTheTag: HTML lets a tag be written
+// in more ways than a pattern lists. After the name a "/" stands where a
+// space would, as do a tab, a line break and a form feed, alone or several;
+// the name is in any case; the attributes come in any order. Every pattern
+// that names a tag hits under its own id for each of them.
+func TestTagPatternsHoldForEverySpellingOfTheTag(t *testing.T) {
+	rule := loadCore(t)
+	m := frontdoor.NewMatcher(rule.Patterns)
+	tags := 0
+	for _, p := range rule.Patterns {
+		parts := tagPattern.FindStringSubmatch(string(p.Match))
+		if parts == nil || p.Where != "query" && p.Where != "body" {
+			continue
+		}
+		tags++
+		name, rest, closed := parts[1], parts[3], parts[4] == ">"
+		mixed := strings.ToUpper(name[:1]) + name[1:]
+		var spellings []string
+		switch {
+		case closed:
+			// A tag with no attribute.
+			for _, sep := range []string{"/", " ", "\t", "\f", " / "} {
+				spellings = append(spellings, "<"+name+sep+">", "<"+strings.ToUpper(name)+sep+">")
+			}
+		default:
+			if rest == "" {
+				rest = "z=1"
+			}
+			for _, sep := range []string{"/", "\t", "\n", "\f", "//", "/\t/", "\n\f \t"} {
+				spellings = append(spellings, "<"+name+sep+rest, "<"+strings.ToUpper(name)+sep+strings.ToUpper(rest), "<"+mixed+sep+rest)
+			}
+			if parts[3] != "" {
+				// An attribute the pattern names, after another one.
+				spellings = append(spellings, "<"+name+" y=1 "+rest, "<"+name+"/y=\"1\"/"+rest, "<"+strings.ToUpper(name)+"\ty='1'\n"+strings.ToUpper(rest),
+					"<"+name+" y "+rest, "<"+name+" x=1 y=\"a > b\" "+rest)
+			}
+		}
+		for _, spelled := range spellings {
+			var raw string
+			switch p.Where {
+			case "query":
+				raw = "GET /a?v=" + escapeAll([]byte(spelled)) + " HTTP/1.1\r\nHost: " + fixtureHost + "\r\n\r\n"
+				if strings.ContainsAny(spelled, "\r\n") {
+					continue // a line break in a query is refused before any pattern
+				}
+			case "body":
+				body := "v=" + escapeAll([]byte(spelled))
+				raw = "POST /a HTTP/1.1\r\nHost: " + fixtureHost + "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+					strconv.Itoa(len(body)) + "\r\n\r\n" + body
+			}
+			for _, window := range []int{1 << 16, 5} {
+				hit := false
+				for _, h := range match(t, m, recorded{label: p.ID, raw: []byte(raw)}, window) {
+					hit = hit || h.ID == p.ID
+				}
+				if !hit {
+					t.Errorf("pattern %s, written %q, window %d: no hit", p.ID, spelled, window)
+				}
+			}
+		}
+	}
+	if tags < 40 {
+		t.Fatalf("only %d tag patterns found in core.json", tags)
+	}
+
+	// An event handler attribute after a "/" or with white space around
+	// its "=", and text that is not a tag.
+	for value, want := range map[string]string{
+		`<q a="1"/onerror=z>`:  "xss.event-onerror",
+		"<q/onload = z>":       "xss.event-onload",
+		"<q a=1 onfocus\t=z>":  "xss.event-onfocus",
+		"<q/ONMOUSEOVER=z>":    "xss.event-onmouseover",
+		"a x<y/z b":            "",
+		"1 < 2 / 3":            "",
+		"<3 and a/onerror=1":   "",
+		"if a<b and c>d then":  "",
+		"see /docs/onload=yes": "",
+	} {
+		for _, place := range []string{"query", "body"} {
+			raw := "GET /a?v=" + escapeAll([]byte(value)) + " HTTP/1.1\r\nHost: " + fixtureHost + "\r\n\r\n"
+			if place == "body" {
+				body := "v=" + escapeAll([]byte(value))
+				raw = "POST /a HTTP/1.1\r\nHost: " + fixtureHost + "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+					strconv.Itoa(len(body)) + "\r\n\r\n" + body
+			}
+			got := ids(match(t, m, recorded{raw: []byte(raw)}, 1<<16))
+			if want == "" && len(got) != 0 {
+				t.Errorf("%q in the %s: hit %v", value, place, got)
+			}
+			if want != "" && !strings.Contains(strings.Join(got, " "), want+"-"+place) {
+				t.Errorf("%q in the %s: no %s hit, got %v", value, place, want, got)
+			}
+		}
+	}
+}
