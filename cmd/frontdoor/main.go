@@ -391,11 +391,10 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 	}
 	// The patterns of an automated rules update are added after those:
 	// only ids neither the pack nor the release-key update carries, so
-	// nothing of either is replaced. They start on probation (the front
-	// door's probation). An update that does not verify with the
-	// automation key, or that changes a pattern it did not bring, is left
-	// out as a whole.
-	if u := readAutoRules(o.stateDir); u != nil && pack.AutoAgainst(p, u) == nil {
+	// nothing of either is replaced or removed, whatever the file says.
+	// They start on probation (the front door's probation). An update
+	// that does not verify with the automation key is left out as a whole.
+	if u := readAutoRules(o.stateDir); u != nil {
 		with, added := pack.WithAutoRules(p, u)
 		if over, oerr := frontdoor.FromPack(with); oerr == nil {
 			over.RulesSequence = cfg.RulesSequence
