@@ -792,8 +792,7 @@ func (c *Config) action(rule string, def cases.Action, src cases.Source) cases.A
 
 // excepted reports whether the pack excepts the rule on this path: every
 // candidate form of the path matches one of the rule's templates. One form
-// outside them is a reading of the path the exception was not written for
-//.
+// outside them is a reading of the path the exception was not written for.
 func (c *Config) excepted(rule string, cands [][]string) bool {
 	templates := c.Exceptions[rule]
 	if len(templates) == 0 || len(cands) == 0 {

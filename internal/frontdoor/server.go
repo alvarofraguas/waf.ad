@@ -1343,8 +1343,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		// Judged as the method the application serves it as.
 		changing = changing || stateChanging(o)
 	}
-	// A wrong second-step code is a failed attempt like a wrong password
-	//.
+	// A wrong second-step code is a failed attempt like a wrong password.
 	failureCounted := marks[MarkLogin] || marks[MarkPayment] || marks[MarkSecondStep]
 	attemptCounted := marks[MarkReset] || marks[MarkCreate]
 	authPath := failureCounted || attemptCounted
@@ -1663,8 +1662,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		return hit
 	}
-	// The hold is taken as the body arrives, from the source's share of it
-	//: a Content-Length is a claim, not bytes.
+	// The hold is taken as the body arrives, from the source's share of it:
+	// a Content-Length is a claim, not bytes.
 	var held []byte
 	var reserved int64
 	release := func() {
@@ -1895,8 +1894,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 		} else if !s.analysisHold(tx.src, int64(len(held)), charset, &reserved) {
-			// The copies the fields are read into do not fit the hold
-			//: the body goes on unread, as one that could
+			// The copies the fields are read into do not fit the hold:
+			// the body goes on unread, as one that could
 			// not be held, or is refused where such a body is.
 			if no, code, text := unheld("hold-full"); no {
 				return refuse(code, text)

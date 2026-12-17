@@ -90,8 +90,7 @@ func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 		content = bytes.TrimSuffix(content, []byte("\r"))
 		name, filename := "", ""
 		// The head is read line by line in place: no copy of it is made, so
-		// a part with no blank line costs nothing beyond the held body
-		//.
+		// a part with no blank line costs nothing beyond the held body.
 		for rest := head; len(rest) > 0; {
 			var line []byte
 			line, rest, _ = bytes.Cut(rest, []byte("\n"))

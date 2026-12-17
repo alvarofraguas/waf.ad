@@ -349,8 +349,7 @@ if ($Manifest -ne '') {
 # Administrators only. A directory already there may have been made by
 # anyone: it must hold no link, and Administrators own it and what is
 # in it before its access list is replaced below. The programs' directory
-# gets the access Program Files gives, also when -InstallDir is elsewhere
-#.
+# gets the access Program Files gives, also when -InstallDir is elsewhere.
 foreach ($dir in $InstallDir, $DataDir) { Initialize-WeaDirectory $dir }
 Set-Dacl $InstallDir 'D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
 # A reinstall: the previous agent and notifier may still hold agent.exe. Stop

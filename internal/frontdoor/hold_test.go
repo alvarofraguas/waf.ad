@@ -136,8 +136,8 @@ func TestCheckedPathsRefuseUnheldBodies(t *testing.T) {
 	want(t, s.do(srcA, post("/login", form, []byte("username=alice&password=x"))), 503)
 	s.srv.Hold().Release(s.cfg.HoldTotal)
 
-	// Room for the body but not for the copy its fields are read into
-	//: the body goes on unread, or is refused on a checked
+	// Room for the body but not for the copy its fields are read into:
+	// the body goes on unread, or is refused on a checked
 	// path, and a pattern found at its end is still refused.
 	if !s.srv.Hold().Reserve(s.cfg.HoldTotal - 32<<10) {
 		t.Fatal("could not fill the hold")
