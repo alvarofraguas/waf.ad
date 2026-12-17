@@ -33,21 +33,28 @@
     records a day and a host keeps 200 a day, 50 of them left to the
     proven tier and to refusals marked as wrong; the agent keeps 7 days.
   - **What is never read.** A path that takes credentials; a field whose
-    name says it holds a secret, in the languages forms are written in,
-    and every value under such a key of a JSON body; the content of an
+    name says it holds a secret, in the languages forms are written in
+    (a password, a card, an account or a session by its word; `key`
+    beside another part of the name; `code` beside the word that says
+    what it is for), and every value under such a key of a JSON body; the content of an
     uploaded file; the value of `Cookie`, `Set-Cookie`, `Authorization`,
     `Proxy-Authorization` and of a header named as a secret. Of a refused
     path or header value the shape covers what the rule matched and 16
     bytes on each side.
   - **What a shape is.** The punctuation of one value, with `W` for each
     word and `9` for each number. A word is kept only as syntax: a
-    reviewed keyword where its language has it (a function before its
-    bracket, a tag after `<`, a scheme before `://`, a system directory
-    from the root of a path, a command after `;` with its argument, the
-    words of a query in a value written as one). A keyword that is also an
+    reviewed keyword where its language has it (a function before a
+    bracket that holds arguments and no prose, a tag after `<`, a scheme
+    before `://`, a system directory in lower case from the root of a
+    path that goes on and a known file under it, a command after `;` with
+    its argument, the words of a query in a value written as one). A word
+    of a query is never kept inside a quoted string or directly after
+    `=`: `'Else' or 'Maria'` is `'W' or 'W'`, and a value that breaks out
+    of a quote keeps its words (`x' or 'a'='a`). A keyword that is also an
     ordinary word, a field of a form or the name of a product has a
     narrower place: `version()` and `count(*)` are kept and `Version(2)`
-    is `W(9)`; `order by 9` is kept and `order = 5` is `W = 9`. An escape
+    is `W(9)`; `order by 9` is kept and `order = 5` is `W = 9`; `/etc/shadow`
+    is kept and `/Shadow` is `/W`. An escape
     that stands for a letter or a digit is part of its word
     (`%61%6c%69` is `%L`), and a JSON document keeps no name and one `W`
     for each string. Of a path a shape shows the separators, the depth
@@ -64,8 +71,12 @@
     `wrong`: a refusal the operator marked as wrong, as the id of the
     pattern, the place and the shape of the refused value. `hits`: for
     each pattern of the automated rules update in force and each day, its
-    id, what the host does on its hits and the range it was seen in (`0`,
-    `1-9`, `10-99`, `100+`), counted only where shapes are read. The
+    id, a state and the range it was seen in (`0`, `1-9`, `10-99`,
+    `100+`), counted only where shapes are read. The state is the one the
+    counted matches alone give the pattern, kept by each front door apart
+    from the state the pattern has as a rule: a pattern that matched only
+    where nothing is read is told as one that matched nothing. A reader
+    refuses a `miss` whose shape is not dense. The
     usage record, a message of its own: operating system, product
     version, whether a rules update is in force, kind of web server and
     the age range of the install; with one version there are at most 96
@@ -82,8 +93,12 @@
     `https://in.waf.ad/v1/batch` with two fixed headers and nothing else.
     The 24 hours before the first send begin when the level reads 2, the
     key is there and the operator was told; the first messages leave on
-    the first day (UTC) that begins after them, and no miss or count of a
-    day that had begun before they did leaves the host. The three kinds
+    the first day (UTC) that begins after them, 24 to 72 hours after
+    they began, and no miss or count of a day that had begun before they
+    did leaves the host. A level that left 2 and came back, a key that
+    went and came back and a clock set back behind their start begin
+    them again, with a new case and with nothing sealed or taken before
+    still waiting. The three kinds
     of message (shapes and ranges, marked refusals, the usage record)
     each have a random minute of the day of their own; a kind whose
     minute passed while the agent did not run gets a new one in what is
@@ -102,7 +117,10 @@
   - **At 0.** No shape is computed. The agent removes its store,
     `wrong.offered` and the front doors' `misses.json`, also when it
     starts at 0; `sending.json` keeps two days (the first run and the
-    last message taken) and no case names a kept shape.
+    last message taken) and no case names a kept shape. A front door's
+    `rules-probation.json` keeps the states of the rules and drops the
+    counts of each day and the states told in `hits` records, which it
+    keeps at 1 and 2 only.
   - **On the host.** The agent tells each front door the level
     (`telemetry.json` in its state directory) and reads and writes there
     without following a link or waiting on a FIFO. Each record is also a
