@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	cases "web-edge-agent/internal/case"
 
 	"web-edge-agent/internal/pack"
 )
@@ -80,10 +81,10 @@ func TestOpenAutoRules(t *testing.T) {
 	// A body that holds anything but the pattern list and the withdrawn
 	// ids is refused as a whole.
 	for name, body := range map[string]string{
-		"a threshold":    `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZQ=="}],"thresholds":{"rule-updates":0}}`,
-		"an arming":      `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZQ=="}],"arming":{"auto.fixture-a-query":"reject"}}`,
-		"a pattern flag": `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZQ==","state":"refuse"}]}`,
-		"trailing data":  `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZQ=="}]} {}`,
+		"a threshold":    `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZS1h"}],"thresholds":{"rule-updates":0}}`,
+		"an arming":      `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZS1h"}],"arming":{"auto.fixture-a-query":"reject"}}`,
+		"a pattern flag": `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZS1h","state":"refuse"}]}`,
+		"trailing data":  `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZS1h"}]} {}`,
 	} {
 		file, _ := json.Marshal(pack.RulesEnvelope{Format: pack.AutoRulesFormat, Body: []byte(body), Sig: ed25519.Sign(key, pack.AutoRulesMessage([]byte(body)))})
 		if _, err := pack.OpenAutoRules(file, pub); !errors.Is(err, pack.ErrMalformed) {
@@ -92,7 +93,7 @@ func TestOpenAutoRules(t *testing.T) {
 	}
 	// The same body without the extra field is a file a host reads, so the
 	// refusals above are about that field.
-	plain := `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZQ=="}]}`
+	plain := `{"sequence":4,"issued":"2026-12-06T12:00:00Z","patterns":[{"id":"auto.fixture-a-query","where":"query","match":"Zml4dHVyZS1h"}]}`
 	file, _ := json.Marshal(pack.RulesEnvelope{Format: pack.AutoRulesFormat, Body: []byte(plain), Sig: ed25519.Sign(key, pack.AutoRulesMessage([]byte(plain)))})
 	if _, err := pack.OpenAutoRules(file, pub); err != nil {
 		t.Errorf("the body with nothing extra: %v", err)
@@ -125,6 +126,7 @@ func TestOpenAutoRules(t *testing.T) {
 		"carried and withdrawn":       {func(u *pack.AutoRules) { u.Withdrawn = []string{u.Patterns[0].ID} }, false},
 		"a withdrawn id twice":        {func(u *pack.AutoRules) { u.Withdrawn = []string{"auto.fixture-x-query", "auto.fixture-x-query"} }, false},
 		"a withdrawn id that is none": {func(u *pack.AutoRules) { u.Withdrawn = []string{"not an id"} }, false},
+		"seven bytes to look for":     {func(u *pack.AutoRules) { u.Patterns[0].Match = []byte("fixture") }, false},
 		"an id without the prefix":    {func(u *pack.AutoRules) { u.Patterns[0].ID = "fixture.auto-0-query" }, false},
 		"the prefix without its dot":  {func(u *pack.AutoRules) { u.Patterns[0].ID = "autofixture-0-query" }, false},
 		"the prefix further in":       {func(u *pack.AutoRules) { u.Patterns[0].ID = "sqli.auto.fixture-query" }, false},
@@ -148,6 +150,9 @@ func TestAutoStep(t *testing.T) {
 	seq := func(n uint64) *pack.AutoRules {
 		return &pack.AutoRules{Sequence: n, Issued: now.Add(day), Patterns: autoPatterns(0, 10)}
 	}
+	first := func(n uint64) *pack.AutoRules {
+		return &pack.AutoRules{Sequence: n, Issued: now, Patterns: autoPatterns(0, 2)}
+	}
 	changed := autoPatterns(0, 10)
 	changed[3].Match = []byte("fixture-other")
 	moved := autoPatterns(0, 10)
@@ -158,44 +163,190 @@ func TestAutoStep(t *testing.T) {
 		next *pack.AutoRules
 		at   time.Time
 		took time.Time
+		seen uint64
 		ok   bool
 	}{
-		"the same list":                         {prev, with(now.Add(day), autoPatterns(0, 10)), now.Add(day), never, true},
-		"the cap of new patterns":               {prev, with(now.Add(day), autoPatterns(0, 10+pack.MaxAutoNew)), now.Add(day), never, true},
-		"one over the cap":                      {prev, with(now.Add(day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(day), never, false},
-		"one pattern inside the first day":      {prev, with(now.Add(day-time.Second), autoPatterns(0, 11)), now.Add(day), never, false},
-		"one pattern the same hour":             {prev, with(now, autoPatterns(0, 11)), now, never, false},
-		"a withdrawal inside the first day":     {prev, with(now.Add(hour), autoPatterns(0, 9), "auto.fixture-9-query"), now.Add(hour), never, true},
-		"the same list inside the first day":    {prev, with(now.Add(hour), autoPatterns(0, 10)), now.Add(hour), never, true},
-		"a day and 23 hours is one day":         {prev, with(now.Add(2*day-hour), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(2 * day), never, false},
-		"three days of patterns at once":        {prev, with(now.Add(3*day), autoPatterns(0, 10+3*pack.MaxAutoNew)), now.Add(3 * day), never, true},
-		"more than three days of patterns":      {prev, with(now.Add(3*day), autoPatterns(0, 11+3*pack.MaxAutoNew)), now.Add(3 * day), never, false},
-		"a date ahead to add more":              {prev, with(now.Add(30*day), autoPatterns(0, 10+30*pack.MaxAutoNew)), now.Add(day), never, false},
-		"a day ahead, taken an hour ago":        {prev, with(now.Add(day), autoPatterns(0, 11)), now.Add(hour), now, false},
-		"three days by the date, one here":      {prev, with(now.Add(3*day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(3 * day), now.Add(2 * day), false},
-		"three days by the date, one here, cap": {prev, with(now.Add(3*day), autoPatterns(0, 10+pack.MaxAutoNew)), now.Add(3 * day), now.Add(2 * day), true},
-		"one day by the date, a week here":      {prev, with(now.Add(day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(7 * day), now, false},
-		"dated before the one in force":         {prev, with(now.Add(-day), autoPatterns(0, 10)), now.Add(day), never, false},
-		"a pattern with other bytes":            {prev, with(now.Add(day), changed), now.Add(day), never, false},
-		"a pattern in another place":            {prev, with(now.Add(day), moved), now.Add(day), never, false},
-		"a pattern dropped":                     {prev, with(now.Add(day), autoPatterns(0, 9)), now.Add(day), never, false},
-		"a pattern withdrawn":                   {prev, with(now.Add(day), autoPatterns(0, 9), "auto.fixture-9-query"), now.Add(day), never, true},
-		"withdrawn and others added":            {prev, with(now.Add(day), autoPatterns(1, 9+pack.MaxAutoNew), "auto.fixture-0-query"), now.Add(day), never, true},
-		"withdrawn does not raise the cap":      {prev, with(now.Add(day), autoPatterns(1, 10+pack.MaxAutoNew), "auto.fixture-0-query"), now.Add(day), never, false},
-		"an id nobody had, withdrawn":           {prev, with(now.Add(day), autoPatterns(0, 10), "auto.fixture-never-query"), now.Add(day), never, true},
-		"the first one a host sees":             {nil, with(now, autoPatterns(0, pack.MaxAutoPatterns)), now, never, true},
-		"the first one, dated ahead":            {nil, with(now.Add(3*day), autoPatterns(0, 2)), now, never, false},
-		"the same sequence":                     {prev, seq(7), now.Add(day), never, false},
-		"a lower sequence":                      {prev, seq(6), now.Add(day), never, false},
-		"a thousand above":                      {prev, seq(7 + pack.MaxAutoAhead), now.Add(day), never, true},
-		"a thousand and one above":              {prev, seq(8 + pack.MaxAutoAhead), now.Add(day), never, false},
-		"the highest number there is":           {prev, seq(1<<64 - 1), now.Add(day), never, false},
+		"the same list":                         {prev, with(now.Add(day), autoPatterns(0, 10)), now.Add(day), never, 0, true},
+		"the cap of new patterns":               {prev, with(now.Add(day), autoPatterns(0, 10+pack.MaxAutoNew)), now.Add(day), never, 0, true},
+		"one over the cap":                      {prev, with(now.Add(day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(day), never, 0, false},
+		"one pattern inside the first day":      {prev, with(now.Add(day-time.Second), autoPatterns(0, 11)), now.Add(day), never, 0, false},
+		"one pattern the same hour":             {prev, with(now, autoPatterns(0, 11)), now, never, 0, false},
+		"a withdrawal inside the first day":     {prev, with(now.Add(hour), autoPatterns(0, 9), "auto.fixture-9-query"), now.Add(hour), never, 0, true},
+		"the same list inside the first day":    {prev, with(now.Add(hour), autoPatterns(0, 10)), now.Add(hour), never, 0, true},
+		"a day and 23 hours is one day":         {prev, with(now.Add(2*day-hour), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(2 * day), never, 0, false},
+		"three days of patterns at once":        {prev, with(now.Add(3*day), autoPatterns(0, 10+3*pack.MaxAutoNew)), now.Add(3 * day), never, 0, true},
+		"more than three days of patterns":      {prev, with(now.Add(3*day), autoPatterns(0, 11+3*pack.MaxAutoNew)), now.Add(3 * day), never, 0, false},
+		"a date ahead to add more":              {prev, with(now.Add(30*day), autoPatterns(0, 10+30*pack.MaxAutoNew)), now.Add(day), never, 0, false},
+		"a day ahead, taken an hour ago":        {prev, with(now.Add(day), autoPatterns(0, 11)), now.Add(hour), now, 0, false},
+		"three days by the date, one here":      {prev, with(now.Add(3*day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(3 * day), now.Add(2 * day), 0, false},
+		"three days by the date, one here, cap": {prev, with(now.Add(3*day), autoPatterns(0, 10+pack.MaxAutoNew)), now.Add(3 * day), now.Add(2 * day), 0, true},
+		"one day by the date, a week here":      {prev, with(now.Add(day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(7 * day), now, 0, false},
+		"dated before the one in force":         {prev, with(now.Add(-day), autoPatterns(0, 10)), now.Add(day), never, 0, false},
+		"a pattern with other bytes":            {prev, with(now.Add(day), changed), now.Add(day), never, 0, true},
+		"a pattern in another place":            {prev, with(now.Add(day), moved), now.Add(day), never, 0, true},
+		"a pattern dropped":                     {prev, with(now.Add(day), autoPatterns(0, 9)), now.Add(day), never, 0, true},
+		"a pattern withdrawn":                   {prev, with(now.Add(day), autoPatterns(0, 9), "auto.fixture-9-query"), now.Add(day), never, 0, true},
+		"withdrawn and others added":            {prev, with(now.Add(day), autoPatterns(1, 9+pack.MaxAutoNew), "auto.fixture-0-query"), now.Add(day), never, 0, true},
+		"withdrawn does not raise the cap":      {prev, with(now.Add(day), autoPatterns(1, 10+pack.MaxAutoNew), "auto.fixture-0-query"), now.Add(day), never, 0, false},
+		"an id nobody had, withdrawn":           {prev, with(now.Add(day), autoPatterns(0, 10), "auto.fixture-never-query"), now.Add(day), never, 0, true},
+		"the first one a host sees":             {nil, with(now, autoPatterns(0, pack.MaxAutoPatterns)), now, never, 0, true},
+		"the first one, dated ahead":            {nil, with(now.Add(3*day), autoPatterns(0, 2)), now, never, 0, false},
+		"the same sequence":                     {prev, seq(7), now.Add(day), never, 0, false},
+		"a lower sequence":                      {prev, seq(6), now.Add(day), never, 0, false},
+		"a thousand above":                      {prev, seq(7 + pack.MaxAutoAhead), now.Add(day), never, 0, true},
+		"a thousand and one above":              {prev, seq(8 + pack.MaxAutoAhead), now.Add(day), never, 0, false},
+		"the highest number there is":           {prev, seq(1<<64 - 1), now.Add(day), never, 0, false},
+		// An id with other bytes is a pattern taken away and one added.
+		"other bytes inside the first day":    {prev, with(now.Add(hour), changed), now.Add(hour), never, 0, false},
+		"other bytes and the cap of new ones": {prev, with(now.Add(day), append(changed[:10:10], autoPatterns(10, pack.MaxAutoNew)...)), now.Add(day), never, 0, false},
+		"other bytes and one under the cap":   {prev, with(now.Add(day), append(changed[:10:10], autoPatterns(10, pack.MaxAutoNew-1)...)), now.Add(day), never, 0, true},
+		"all dropped and the cap of new ones": {prev, with(now.Add(day), autoPatterns(100, pack.MaxAutoNew)), now.Add(day), never, 0, true},
+		// The sequence of the first update a host takes from a key, and
+		// what the host took from that key before.
+		"the first one, a million":             {nil, first(pack.MaxAutoFirst), now, never, 0, true},
+		"the first one, over a million":        {nil, first(pack.MaxAutoFirst + 1), now, never, 0, false},
+		"none in force, below what it took":    {nil, first(39), now, never, 40, false},
+		"none in force, what it took":          {nil, first(40), now, never, 40, true},
+		"none in force, a thousand above that": {nil, first(40 + pack.MaxAutoAhead), now, never, 40, true},
+		"none in force, further than that":     {nil, first(41 + pack.MaxAutoAhead), now, never, 40, false},
+		"none in force, over a million before": {nil, first(pack.MaxAutoFirst + 500), now, never, pack.MaxAutoFirst, true},
+		"in force, below what it took":         {prev, seq(8), now.Add(day), never, 900, false},
+		"in force, above what it took":         {prev, seq(901), now.Add(day), never, 900, true},
 	} {
 		if err := c.next.Validate(); err != nil {
 			t.Fatalf("%s: fixture: %v", name, err)
 		}
-		if err := pack.AutoStep(c.prev, c.next, c.at, c.took); (err == nil) != c.ok {
+		if err := pack.AutoStep(c.prev, c.next, c.at, c.took, c.seen); (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A host that missed an update takes the next one: what the update in
+// force carried and the new one does not is taken away, named as withdrawn
+// or not.
+func TestAutoStepAfterAnUpdateWasMissed(t *testing.T) {
+	const day = 24 * time.Hour
+	one := &pack.AutoRules{Sequence: 1, Issued: now, Patterns: autoPatterns(0, 3)}
+	two := &pack.AutoRules{Sequence: 2, Issued: now.Add(day), Patterns: autoPatterns(1, 2), Withdrawn: []string{"auto.fixture-0-query"}}
+	three := &pack.AutoRules{Sequence: 3, Issued: now.Add(2 * day), Patterns: autoPatterns(1, 3)}
+	for _, u := range []*pack.AutoRules{one, two, three} {
+		if err := u.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pack.AutoStep(one, two, now.Add(day), now, 1); err != nil {
+		t.Fatalf("the update that withdraws: %v", err)
+	}
+	// The host that saw update 1 only.
+	if err := pack.AutoStep(one, three, now.Add(2*day), now, 1); err != nil {
+		t.Fatalf("the update after the one that was missed: %v", err)
+	}
+	if added, withdrawn := pack.AutoDiff(one, three); added != 1 || withdrawn != 1 {
+		t.Fatalf("update 3 over update 1: %d added, %d taken away", added, withdrawn)
+	}
+	// The same id with other bytes: one taken away, one added.
+	reused := &pack.AutoRules{Sequence: 4, Issued: now.Add(3 * day), Patterns: autoPatterns(1, 3)}
+	reused.Patterns[0].Match = []byte("fixture-other-bytes")
+	if added, withdrawn := pack.AutoDiff(three, reused); added != 1 || withdrawn != 1 {
+		t.Fatalf("an id with other bytes: %d added, %d taken away", added, withdrawn)
+	}
+	if added, withdrawn := pack.AutoDiff(nil, one); added != 3 || withdrawn != 0 {
+		t.Fatalf("the first update: %d added, %d taken away", added, withdrawn)
+	}
+}
+
+// An automated pattern looks for at least eight bytes as the matcher folds
+// them, whoever checks it.
+func TestAutoPatternSize(t *testing.T) {
+	for match, ok := range map[string]bool{
+		"fixture8":         true,
+		"fixture":          false,
+		"FIXTURE8":         true,
+		"fix   ture":       true,  // "fix ture"
+		"fix \t\n ure":     false, // "fix ure"
+		"fi^x^t^u^r^e":     false,
+		"a/**/b/**/c":      false, // "a b c"
+		"/a/./b//c":        false, // "/a/b/c"
+		"   \t\n   \r\n  ": false,
+		"fixture-of-bytes": true,
+	} {
+		u := pack.AutoRules{Sequence: 1, Issued: now, Patterns: []pack.Pattern{{ID: "auto.fixture-size-query", Where: "query", Match: []byte(match)}}}
+		if err := u.Validate(); (err == nil) != ok {
+			t.Errorf("%q: %v", match, err)
+		}
+	}
+	// A pattern of a pack or of a release-key update is not held to it.
+	u := fixtureUpdate(4)
+	u.Patterns[0].Match = []byte("fix")
+	if err := u.Validate(); err != nil {
+		t.Errorf("a short pattern of the release-key update: %v", err)
+	}
+}
+
+// The most patterns an update may carry fit in the largest file a host
+// reads, and one that is a quarter longer than the shortest does not: the
+// size of the file is the bound a publisher meets.
+func TestAutoRulesBoundFitsTheFile(t *testing.T) {
+	_, key := newKey(t)
+	list := func(n int, match string) []byte {
+		u := pack.AutoRules{Sequence: pack.MaxAutoFirst, Issued: now}
+		for i := 0; i < n; i++ {
+			u.Patterns = append(u.Patterns, pack.Pattern{ID: fmt.Sprintf("auto.%d", i), Where: "path", Match: []byte(match)})
+		}
+		return sealAuto(t, key, u)
+	}
+	if n := len(list(pack.MaxAutoPatterns, "fixture8")); n > pack.MaxRulesSize {
+		t.Fatalf("%d of the shortest patterns are %d bytes, over the %d a file may have", pack.MaxAutoPatterns, n, pack.MaxRulesSize)
+	}
+	if n := len(list(pack.MaxAutoPatterns*5/4, "fixture8")); n <= pack.MaxRulesSize {
+		t.Fatalf("a quarter more than the bound still fits (%d bytes): the bound is not the file's", n)
+	}
+	// A pattern of an ordinary size: an id that names its family and its
+	// place, and 24 bytes.
+	typical := func(n int) []byte {
+		u := pack.AutoRules{Sequence: pack.MaxAutoFirst, Issued: now}
+		for i := 0; i < n; i++ {
+			u.Patterns = append(u.Patterns, pack.Pattern{ID: fmt.Sprintf("auto.sqli-fixture-%04d-query", i), Where: "query", Match: []byte("fixture-marker-of-24-byt")})
+		}
+		return sealAuto(t, key, u)
+	}
+	if len(typical(2500)) > pack.MaxRulesSize || len(typical(2600)) <= pack.MaxRulesSize {
+		t.Fatalf("2500 ordinary patterns are %d bytes, 2600 are %d", len(typical(2500)), len(typical(2600)))
+	}
+}
+
+// The family of an id, and the content a sum is taken over.
+func TestFamilyAndContent(t *testing.T) {
+	for id, want := range map[string]string{
+		"cmdi.address-chain": "cmdi", "sqli.quote-operator": "sqli", "auto.cmdi-fixture-query": "cmdi",
+		"auto.cmdi.fixture": "cmdi", "auto.xss-fixture": "xss", "auto.fixture": "fixture", "rules.update": "rules",
+		"script_hash_changed": "script_hash_changed", "autocmdi.fixture": "autocmdi",
+	} {
+		if got := cases.Family(id); got != want {
+			t.Errorf("Family(%q) = %q, want %q", id, got, want)
+		}
+	}
+	base := pack.Pattern{Where: "header", Header: "X-Fixture", Match: []byte("fixture marker")}
+	same := []pack.Pattern{
+		{Where: "header", Header: "x-fixture", Match: []byte("fixture marker")},
+		{Where: "header", Header: "X_FIXTURE", Match: []byte("FIXTURE  \tMarker")},
+		{Where: "header", Header: "X-Fixture", Match: []byte("fixture/**/marker")},
+	}
+	for _, p := range same {
+		if p.Sum() != base.Sum() {
+			t.Errorf("%q %q has another sum", p.Header, p.Match)
+		}
+	}
+	other := []pack.Pattern{
+		{Where: "header", Header: "X-Other", Match: []byte("fixture marker")},
+		{Where: "header", Header: "*", Match: []byte("fixture marker")},
+		{Where: "query", Match: []byte("fixture marker")},
+		{Where: "header", Header: "X-Fixture", Match: []byte("fixture marker ")},
+	}
+	for _, p := range other {
+		if p.Sum() == base.Sum() {
+			t.Errorf("%s %q %q has the same sum", p.Where, p.Header, p.Match)
 		}
 	}
 }

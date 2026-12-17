@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -75,11 +77,65 @@ type rulesState struct {
 	// Refused is the hash of the last file that was refused, so one bad
 	// file opens one case.
 	Refused string `json:"refused,omitempty"`
-	// Key is the hash of the key file the sequence was counted with, and
-	// TookAt when the update in force was taken, by this host's clock.
-	// Both are kept for the automated update only (rulesauto.go).
+	// Key names the key the sequence was counted with (keyIdentity), and
+	// TookAt is when the update in force was taken, by this host's clock.
+	// Seen is, per key this host had, the highest sequence it took from
+	// it; the key used last is last. All three are kept for the automated
+	// update only (rulesauto.go).
 	Key    string    `json:"key,omitempty"`
 	TookAt time.Time `json:"took_at,omitzero"`
+	Seen   []keySeen `json:"seen,omitempty"`
+}
+
+// keySeen is the highest sequence taken from one key.
+type keySeen struct {
+	Key      string `json:"key"`
+	Sequence uint64 `json:"sequence"`
+}
+
+// maxKeysSeen is how many keys are remembered.
+const maxKeysSeen = 16
+
+// keyIdentity names the keys of a key file by what they are, not by how
+// the file is written: a line break more or less changes nothing.
+func keyIdentity(keys []ed25519.PublicKey) string {
+	all := make([]string, 0, len(keys))
+	for _, k := range keys {
+		all = append(all, hex.EncodeToString(k))
+	}
+	sort.Strings(all)
+	sum := sha256.Sum256([]byte(strings.Join(all, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// seen returns the highest sequence taken from key.
+func (st *rulesState) seen(key string) uint64 {
+	for _, k := range st.Seen {
+		if k.Key == key {
+			return k.Sequence
+		}
+	}
+	return 0
+}
+
+// note keeps the highest sequence taken from key. It reports a change.
+func (st *rulesState) note(key string, seq uint64) bool {
+	for i, k := range st.Seen {
+		if k.Key != key {
+			continue
+		}
+		if seq <= k.Sequence && i == len(st.Seen)-1 {
+			return false
+		}
+		k.Sequence = max(k.Sequence, seq)
+		st.Seen = append(append(st.Seen[:i:i], st.Seen[i+1:]...), k)
+		return true
+	}
+	st.Seen = append(st.Seen, keySeen{key, seq})
+	if len(st.Seen) > maxKeysSeen {
+		st.Seen = append([]keySeen(nil), st.Seen[len(st.Seen)-maxKeysSeen:]...)
+	}
+	return true
 }
 
 // The bound of an answer is the bound of the file format.
@@ -133,7 +189,7 @@ func (a *Agent) ruleUpdatesOn() bool {
 // takes an offered file, and asks for the published ones when it is time.
 // "rule-updates" 0 turns both kinds off.
 func (a *Agent) pollRules(ctx context.Context, now time.Time) {
-	a.tendAutoRules(ctx)
+	a.tendAutoRules(ctx, now)
 	if !a.ruleUpdatesOn() {
 		return
 	}

@@ -1,6 +1,7 @@
 package frontdoor
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/pack"
 )
 
@@ -38,6 +40,13 @@ func probConfig(seq uint64, ids ...string) *Config {
 		added = append(added, probPattern(id))
 	}
 	cfg.SetAuto(seq, added)
+	return cfg
+}
+
+// probConfigOf is a configuration whose automated update holds patterns.
+func probConfigOf(seq uint64, patterns ...pack.Pattern) *Config {
+	cfg := &Config{}
+	cfg.SetAuto(seq, patterns)
 	return cfg
 }
 
@@ -228,9 +237,9 @@ func TestProbationHoldFollowsTheBytes(t *testing.T) {
 
 	// The same bytes under another id.
 	renamed := func(seq uint64, id string) *Config {
-		cfg := probConfig(seq, "auto.fixture-other-path")
-		cfg.Auto[id] = probPattern(probID).Sum()
-		return cfg
+		same := probPattern(probID)
+		same.ID = id
+		return probConfigOf(seq, probPattern("auto.fixture-other-path"), same)
 	}
 	p.Sync(renamed(2, "auto.fixture-renamed-path"), probStart.Add(day))
 	if got := p.state("auto.fixture-renamed-path"); got != ProbationHeld {
@@ -262,20 +271,32 @@ func TestProbationHoldFollowsTheBytes(t *testing.T) {
 		t.Fatalf("the same bytes after the hold ended: %q", got)
 	}
 
-	// The list of held sums is bounded: past the bound the hold that
+	// The list of what is held is bounded: past the bound the hold that
 	// ends first makes room.
 	q := newProbation()
+	content := func(i int) autoContent {
+		return autoContent{"path", "", []byte(fmt.Sprintf("/fixture-held-%d", i))}
+	}
 	for i := 0; i < maxHeldSums+5; i++ {
-		q.holdSum(fmt.Sprintf("fixture-sum-%d", i), int64(1000+i))
+		q.hold(content(i), int64(1000+i))
 	}
 	if len(q.held) != maxHeldSums {
-		t.Fatalf("%d held sums are kept", len(q.held))
+		t.Fatalf("%d held patterns are kept", len(q.held))
 	}
-	if _, ok := q.held["fixture-sum-0"]; ok {
+	if _, ok := q.held[contentSum(content(0))]; ok {
 		t.Fatal("the hold that ends first was kept past the bound")
 	}
-	if _, ok := q.held[fmt.Sprintf("fixture-sum-%d", maxHeldSums+4)]; !ok {
+	if _, ok := q.held[contentSum(content(maxHeldSums+4))]; !ok {
 		t.Fatal("the newest hold was not kept")
+	}
+	big := newProbation()
+	for i := 0; i < 2*maxHeldBytes/pack.MaxPattern; i++ {
+		c := autoContent{"body", "", bytes.Repeat([]byte{'a' + byte(i%26)}, pack.MaxPattern)}
+		copy(c.folded, fmt.Sprintf("%08d", i))
+		big.hold(c, int64(1000+i))
+	}
+	if big.heldBytes > maxHeldBytes || len(big.held) != maxHeldBytes/pack.MaxPattern {
+		t.Fatalf("%d bytes of %d held patterns are kept", big.heldBytes, len(big.held))
 	}
 }
 
@@ -452,8 +473,10 @@ func TestAutomatedPatternStartsInObserve(t *testing.T) {
 	for _, src := range []string{srcB, srcC, "198.51.100.40"} {
 		want(t, s.do(src, get("/-two-marker")), 200)
 	}
+	// Only the refusal is a record: a match that refuses nothing is
+	// counted in the probation record.
 	hits := s.srv.Queue().Records()
-	if len(hits) != 5 || hits[0].Rule != "auto.fixture-one-marker" || hits[0].Flags&FlagObserved == 0 {
+	if len(hits) != 1 || hits[0].Rule != "fixture.path-marker" {
 		t.Fatalf("hit queue = %+v", hits)
 	}
 
@@ -504,8 +527,8 @@ func TestAutomatedPatternStartsInObserve(t *testing.T) {
 	if err != nil || rec == nil || rec.Sequence != 0 || len(rec.Patterns) != 0 {
 		t.Fatalf("the record with no automated update: %+v, %v", rec, err)
 	}
-	if len(rec.Held) != 1 {
-		t.Fatalf("the held bytes did not outlive the update: %v", rec.Held)
+	if len(rec.Held) != 1 || string(rec.Held[0].Match) != "/-two-marker" || rec.Held[0].Where != "path" {
+		t.Fatalf("the held content did not outlive the update: %+v", rec.Held)
 	}
 }
 
@@ -525,9 +548,9 @@ func TestAutomatedPatternBetweenTwoConfigurations(t *testing.T) {
 	// And a step behind: the tracker has no update, the request has one.
 	s.srv.probation.Sync(&Config{}, s.srv.opt.Now())
 	want(t, s.do(srcA, get("/-one-marker")), 200)
-	ev := s.events[len(s.events)-1]
-	if ev.Rule != "auto.fixture-one-marker" || !ev.Observed {
-		t.Fatalf("the hit: %+v", ev)
+	// The one event is the refusal: a match that refused nothing is none.
+	if n := s.count("auto.fixture-one-marker"); n != 1 {
+		t.Fatalf("%d events of the pattern", n)
 	}
 	// SetConfig takes the patterns before a request is judged with them.
 	s.srv.SetConfig(cfg)
@@ -696,5 +719,336 @@ func TestProbationRecordsAnUpdateLeftOut(t *testing.T) {
 	}
 	if rec, err := ReadProbation(dir); err != nil || rec == nil || rec.LeftOut != nil || rec.Sequence != 8 {
 		t.Fatalf("record after an update that loaded: %+v, %v", rec, err)
+	}
+}
+
+// A hold follows what a pattern looks for, however it is spelled: the same
+// header name in another case, every header for a named one and the
+// reverse, the same bytes in another case, a part of the bytes and the
+// bytes with more around them.
+func TestProbationHoldFollowsTheContent(t *testing.T) {
+	const day = 24 * time.Hour
+	held := pack.Pattern{ID: "auto.fixture-held-header", Where: "header", Header: "X-Fixture", Match: []byte("Fixture Marker")}
+	anyHeld := pack.Pattern{ID: "auto.fixture-held-any", Where: "header", Header: "*", Match: []byte("fixture-everywhere")}
+	p := newProbation()
+	p.Sync(probConfigOf(1, held, anyHeld), probStart)
+	for _, pt := range []pack.Pattern{held, anyHeld} {
+		for _, src := range []netip.Addr{probA, probB, probC} {
+			p.Match(pt.ID, pt.Sum(), src, probStart)
+		}
+	}
+	p.Tick(probStart.Add(11 * time.Minute))
+	if p.state(held.ID) != ProbationHeld || p.state(anyHeld.ID) != ProbationHeld {
+		t.Fatalf("the fixture patterns are not held: %s, %s", p.state(held.ID), p.state(anyHeld.ID))
+	}
+	p.Sync(&Config{}, probStart.Add(time.Hour))
+
+	seq := uint64(1)
+	for name, c := range map[string]struct {
+		pattern pack.Pattern
+		want    string
+	}{
+		"the same pattern under its id":         {held, ProbationHeld},
+		"the same pattern under another id":     {pack.Pattern{ID: "auto.fixture-renamed", Where: "header", Header: "X-Fixture", Match: []byte("Fixture Marker")}, ProbationHeld},
+		"the header name in another case":       {pack.Pattern{ID: "auto.fixture-v1", Where: "header", Header: "x-fixture", Match: []byte("Fixture Marker")}, ProbationHeld},
+		"the header name with an underscore":    {pack.Pattern{ID: "auto.fixture-v2", Where: "header", Header: "X_FIXTURE", Match: []byte("Fixture Marker")}, ProbationHeld},
+		"every header":                          {pack.Pattern{ID: "auto.fixture-v3", Where: "header", Header: "*", Match: []byte("Fixture Marker")}, ProbationHeld},
+		"a named header for one held for every": {pack.Pattern{ID: "auto.fixture-v4", Where: "header", Header: "X-Other", Match: []byte("fixture-everywhere")}, ProbationHeld},
+		"the bytes in another case":             {pack.Pattern{ID: "auto.fixture-v5", Where: "header", Header: "X-Fixture", Match: []byte("fIXTURE mARKER")}, ProbationHeld},
+		"the bytes with more whitespace":        {pack.Pattern{ID: "auto.fixture-v6", Where: "header", Header: "X-Fixture", Match: []byte("fixture \t marker")}, ProbationHeld},
+		"a part of the bytes":                   {pack.Pattern{ID: "auto.fixture-v7", Where: "header", Header: "X-Fixture", Match: []byte("ture mark")}, ProbationHeld},
+		"the bytes and a space after them":      {pack.Pattern{ID: "auto.fixture-v8", Where: "header", Header: "X-Fixture", Match: []byte("fixture marker ")}, ProbationHeld},
+		"the bytes with more around them":       {pack.Pattern{ID: "auto.fixture-v9", Where: "header", Header: "X-Fixture", Match: []byte("a fixture marker here")}, ProbationHeld},
+		"another header":                        {pack.Pattern{ID: "auto.fixture-n1", Where: "header", Header: "X-Other", Match: []byte("Fixture Marker")}, ProbationObserve},
+		"another place":                         {pack.Pattern{ID: "auto.fixture-n2", Where: "query", Match: []byte("Fixture Marker")}, ProbationObserve},
+		"other bytes":                           {pack.Pattern{ID: "auto.fixture-n3", Where: "header", Header: "X-Fixture", Match: []byte("fixture other")}, ProbationObserve},
+	} {
+		seq++
+		p.Sync(probConfigOf(seq, c.pattern), probStart.Add(day))
+		if got := p.state(c.pattern.ID); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		if c.want == ProbationHeld {
+			if until := p.live[c.pattern.ID].Until; !until.Equal(probStart.Add(11*time.Minute + ProbationHold)) {
+				t.Errorf("%s: held until %s, not for the rest of the first hold", name, until)
+			}
+		}
+		p.Sync(&Config{}, probStart.Add(day))
+	}
+	// A pattern that never matched and left is not held when it is back.
+	if len(p.noted) != 0 {
+		t.Fatalf("sources were noted for patterns that matched nothing: %v", p.noted)
+	}
+}
+
+// The sources a pattern matched that no other rule refused stay with what
+// it looks for, for the time of a hold: a pattern that is withdrawn and
+// comes back, under its id or another, has them still.
+func TestProbationNotedSourcesOutliveAWithdrawal(t *testing.T) {
+	const day = 24 * time.Hour
+	one := pack.Pattern{ID: "auto.fixture-noted-path", Where: "path", Match: []byte("/fixture-noted")}
+	other := pack.Pattern{ID: "auto.fixture-renamed-path", Where: "path", Match: []byte("/Fixture-NOTED")}
+	for name, back := range map[string]pack.Pattern{"under the same id": one, "under another id, spelled another way": other} {
+		dir := t.TempDir()
+		p := newProbation()
+		p.Sync(probConfigOf(1, one), probStart)
+		p.Match(one.ID, one.Sum(), probA, probStart)
+		p.Tick(probStart.Add(11 * time.Minute))
+		// A match whose answer is still open when the pattern leaves.
+		p.Match(one.ID, one.Sum(), probB, probStart.Add(time.Hour))
+		p.Sync(probConfigOf(2, probPattern("auto.fixture-other-path")), probStart.Add(time.Hour+time.Minute))
+		if err := p.save(dir); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := ReadProbation(dir)
+		if err != nil || rec == nil || len(rec.Noted) != 1 {
+			t.Fatalf("%s: record: %+v, %v", name, rec, err)
+		}
+		q := newProbation()
+		q.restore(rec)
+		q.Sync(probConfigOf(2, probPattern("auto.fixture-other-path")), probStart.Add(2*time.Hour))
+		q.Sync(probConfigOf(3, back), probStart.Add(day))
+		e := q.live[back.ID]
+		if e == nil || e.State != ProbationObserve || len(e.Unanswered) != 2 {
+			t.Fatalf("%s: back with %+v", name, e)
+		}
+		// It does not move to refuse with them, and one more holds it.
+		q.Tick(probStart.Add(3 * day))
+		if got := q.state(back.ID); got != ProbationObserve {
+			t.Fatalf("%s: after two days: %s", name, got)
+		}
+		q.Match(back.ID, back.Sum(), probC, probStart.Add(3*day))
+		q.Tick(probStart.Add(3*day + 11*time.Minute))
+		if got := q.state(back.ID); got != ProbationHeld {
+			t.Fatalf("%s: the third source: %s", name, got)
+		}
+	}
+	// After the time of a hold nothing is noted any more.
+	p := newProbation()
+	p.Sync(probConfigOf(1, one), probStart)
+	p.Match(one.ID, one.Sum(), probA, probStart)
+	p.Tick(probStart.Add(11 * time.Minute))
+	p.Sync(&Config{}, probStart.Add(time.Hour))
+	p.Tick(probStart.Add(time.Hour + ProbationHold))
+	p.Sync(probConfigOf(2, one), probStart.Add(2*time.Hour+ProbationHold))
+	if e := p.live[one.ID]; len(e.Unanswered) != 0 || len(p.noted) != 0 {
+		t.Fatalf("noted past its time: %+v, %v", e, p.noted)
+	}
+}
+
+// A source many visitors share: a proxy in front of the site that is no
+// trusted hop. One visitor's refusal answers nothing for the others, so a
+// pattern that matches requests from it is held and never moves to refuse.
+func TestProbationSharedSource(t *testing.T) {
+	const day = 24 * time.Hour
+	proxy := netip.MustParseAddr("192.0.2.200")
+	p := newProbation()
+	p.Sync(probConfig(1, probID), probStart)
+	now := probStart
+	// The site's traffic: nine requests in ten come from the proxy.
+	traffic := func(at time.Time) {
+		for i := 0; i < 300; i++ {
+			src := proxy
+			if i%10 == 0 {
+				src = netip.AddrFrom4([4]byte{198, 51, 100, byte(i / 10)})
+			}
+			p.Request(src, at)
+		}
+	}
+	refused := false
+	for step := 0; step < 9*24*4; step++ {
+		now = now.Add(15 * time.Minute)
+		traffic(now)
+		// One visitor behind the proxy sends what the pattern looks for,
+		// another is refused by a rule of the pack.
+		if probMatch(p, probID, proxy, now) {
+			refused = true
+		}
+		p.Refused(proxy, now.Add(time.Minute))
+		p.Tick(now.Add(2 * time.Minute))
+		if got := p.state(probID); got == ProbationRefuse {
+			t.Fatalf("after %s the pattern refuses", now.Sub(probStart))
+		}
+		if step == 4 {
+			if got := p.state(probID); got != ProbationHeld {
+				t.Fatalf("after three matches from the shared source: %s (%+v)", got, p.live[probID])
+			}
+		}
+	}
+	if refused {
+		t.Fatal("a request from the shared source was refused by the pattern")
+	}
+	if e := p.live[probID]; len(e.Unanswered) != 0 {
+		t.Fatalf("requests are counted for a shared source, not sources: %v", e.Unanswered)
+	}
+
+	// A site whose sources are spread as usual behaves as before: a match
+	// a pack rule answers moves the pattern to refuse after a day, and
+	// three sources nobody refused hold it.
+	q := newProbation()
+	const quiet = "auto.fixture-quiet-path"
+	q.Sync(probConfig(1, probID, quiet), probStart)
+	spread := func(at time.Time) {
+		for i := 0; i < 300; i++ {
+			q.Request(netip.AddrFrom4([4]byte{198, 51, 100, byte(i % 100)}), at)
+		}
+		for _, src := range []netip.Addr{probA, probB, probC} {
+			for i := 0; i < 20; i++ {
+				q.Request(src, at)
+			}
+		}
+	}
+	spread(probStart)
+	probMatch(q, probID, probA, probStart)
+	q.Refused(probA, probStart.Add(time.Minute))
+	for _, src := range []netip.Addr{probB, probC, probD} {
+		probMatch(q, quiet, src, probStart)
+	}
+	spread(probStart.Add(11 * time.Minute))
+	q.Tick(probStart.Add(11 * time.Minute))
+	if got := q.state(quiet); got != ProbationHeld {
+		t.Fatalf("three sources nobody refused: %s", got)
+	}
+	q.Tick(probStart.Add(day))
+	if got := q.state(probID); got != ProbationRefuse {
+		t.Fatalf("a pattern whose match was answered, after a day: %s (%+v)", got, q.live[probID])
+	}
+
+	// A site with few requests has no shared source, whoever sends them.
+	r := newProbation()
+	r.Sync(probConfig(1, probID), probStart)
+	for i := 0; i < sharedMin-1; i++ {
+		r.Request(proxy, probStart)
+	}
+	if r.shared(proxy, probStart) {
+		t.Fatal("a shared source among fewer requests than the least")
+	}
+	r.Request(proxy, probStart)
+	if !r.shared(proxy, probStart) {
+		t.Fatal("the only source of the least number of requests is not shared")
+	}
+	// An hour later its requests are no longer counted.
+	if r.shared(proxy, probStart.Add(sharedBuckets*sharedBucket)) {
+		t.Fatal("requests of more than an hour ago still count")
+	}
+	// The table of sources is bounded, and a source with a large part of
+	// the requests stays in it.
+	for i := 0; i < 3*maxSharedSources; i++ {
+		a := netip.MustParseAddr("2001:db8::").As16()
+		a[13], a[14], a[15] = byte(i>>16), byte(i>>8), byte(i)
+		r.Request(netip.AddrFrom16(a), probStart.Add(2*time.Hour))
+		r.Request(proxy, probStart.Add(2*time.Hour))
+	}
+	if len(r.reqs) > maxSharedSources {
+		t.Fatalf("%d sources are counted", len(r.reqs))
+	}
+	if !r.shared(proxy, probStart.Add(2*time.Hour)) {
+		t.Fatal("the source with half of the requests is not shared past the bound")
+	}
+	// With no automated update a request is not counted.
+	idle := newProbation()
+	idle.Request(proxy, probStart)
+	if len(idle.reqs) != 0 {
+		t.Fatal("requests are counted with no automated update in force")
+	}
+}
+
+// A match of an automated pattern that refuses nothing leaves no record in
+// the hit queue and no event, and is not the rule the request is logged
+// under: the count of the day in the probation record carries it. Refusals
+// queued in between are all read.
+func TestAutomatedMatchesLeaveTheHitQueueAlone(t *testing.T) {
+	s := newSite(t, nil)
+	loadAuto(t, s, 1, "/-seen-marker", "/-held-marker", "/-good-marker")
+	want(t, s.do("203.0.113.250", get("/-good-marker")), 200)
+	want(t, s.do("203.0.113.250", get("/fixture-marker-path")), 403)
+	for _, src := range []string{srcA, srcB, srcC} {
+		want(t, s.do(src, get("/-held-marker")), 200)
+	}
+	s.advance(11 * time.Minute)
+	s.srv.Tick()
+	if got := s.srv.probation.state("auto.fixture-held-marker"); got != ProbationHeld {
+		t.Fatalf("the fixture pattern is not held: %s", got)
+	}
+	before := len(s.srv.Queue().Records())
+	events := len(s.events)
+	refusals := 0
+	for i := 0; i < 500; i++ {
+		src := fmt.Sprintf("198.51.100.%d", 1+i%200)
+		want(t, s.do(src, get("/-seen-marker")), 200)
+		want(t, s.do(src, get("/-held-marker")), 200)
+		if i%25 == 0 {
+			want(t, s.do(fmt.Sprintf("203.0.113.%d", 1+refusals), get("/fixture-marker-path")), 403)
+			refusals++
+		}
+		if i%50 == 49 {
+			s.advance(time.Minute)
+		}
+	}
+	hits := s.srv.Queue().Records()[before:]
+	if len(hits) != refusals {
+		t.Fatalf("%d records in the hit queue for %d refusals and 1000 matches that refused nothing", len(hits), refusals)
+	}
+	for _, h := range hits {
+		if h.Rule != "fixture.path-marker" {
+			t.Fatalf("a record of %s", h.Rule)
+		}
+	}
+	for _, ev := range s.events[events:] {
+		if strings.HasPrefix(ev.Rule, pack.AutoPrefix) {
+			t.Fatalf("an event of %s", ev.Rule)
+		}
+	}
+	day := s.now.UTC().Format(time.DateOnly)
+	for _, id := range []string{"auto.fixture-seen-marker", "auto.fixture-held-marker"} {
+		if n := s.srv.probation.live[id].Days[day]; n < 500 {
+			t.Fatalf("%s: %d matches of the day in the probation record", id, n)
+		}
+	}
+
+	// The request itself: no flag, and no rule to log it under.
+	tx := &txn{s: s.srv, rt: s.srv.rt.Load(), cfg: s.srv.rt.Load().cfg, now: s.now, src: netip.MustParseAddr(srcA), req: &Request{Method: "GET", Path: "/-seen-marker"}}
+	if tx.judgeHit(Hit{ID: "auto.fixture-seen-marker", Where: "path"}) || tx.lastRule != "" || tx.flags != 0 {
+		t.Fatalf("an observed match: rule %q, flags %x", tx.lastRule, tx.flags)
+	}
+	// A pattern that refuses reports like any pattern.
+	s.advance(24 * time.Hour)
+	s.srv.Tick()
+	n := len(s.srv.Queue().Records())
+	want(t, s.do("203.0.113.251", get("/-good-marker")), 403)
+	if got := s.srv.Queue().Records(); len(got) != n+1 || got[n].Rule != "auto.fixture-good-marker" {
+		t.Fatalf("a refusing automated pattern: %+v", got[n:])
+	}
+}
+
+// A site's pack may set an automated pattern to alert only, by its id: the
+// pattern then refuses nothing on that site, whatever probation says of it.
+func TestAutomatedPatternSetToAlertOnly(t *testing.T) {
+	added := []pack.Pattern{
+		{ID: "auto.fixture-armed-marker", Where: "path", Match: []byte("/-armed-marker")},
+		{ID: "auto.fixture-plain-marker", Where: "path", Match: []byte("/-plain-marker")},
+	}
+	s := newSite(t, nil)
+	p := fixturePack(t)
+	p.Site.Arming["auto.fixture-armed-marker"] = cases.AlertOnly
+	p.Rule.Patterns = append(p.Rule.Patterns, added...)
+	cfg, err := FromPack(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetAuto(1, added)
+	s.srv.SetConfig(cfg)
+	s.advance(ProbationQuiet)
+	s.srv.Tick()
+	for _, pt := range added {
+		if got := s.srv.probation.state(pt.ID); got != ProbationRefuse {
+			t.Fatalf("%s: %s", pt.ID, got)
+		}
+	}
+	want(t, s.do(srcA, get("/-plain-marker")), 403)
+	want(t, s.do(srcA, get("/-armed-marker")), 200)
+	ev, ok := s.event("auto.fixture-armed-marker")
+	if !ok || ev.Action != cases.AlertOnly {
+		t.Fatalf("the event of the pattern that only alerts: %+v", ev)
 	}
 }

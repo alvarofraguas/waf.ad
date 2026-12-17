@@ -17,6 +17,8 @@ func TestClassOf(t *testing.T) {
 		"request.path-dots":     {"CWE-22", "CWE-23", "CWE-36"},
 		"xxe.external-entity":   {"CWE-611"},
 		"cmdi.pipe":             {"CWE-77", "CWE-78"},
+		"auto.cmdi-fixture":     {"CWE-77", "CWE-78"},
+		"auto.sqli.fixture":     {"CWE-89"},
 		"deser.java":            {"CWE-502"},
 		"ssrf.metadata":         {"CWE-918"},
 		"xss.script":            {"CWE-79", "CWE-80"},

@@ -13,6 +13,10 @@ func TestFixFor(t *testing.T) {
 		"traversal.dot-dot":       TemplatePath,
 		"rfi.remote-include":      TemplatePath,
 		"cmdi.amp-whoami-body":    TemplateCommand,
+		// A pattern of an automated rules update names its family
+		// after the prefix.
+		"auto.sqli-fixture-query": TemplateSQL,
+		"auto.cmdi.fixture-body":  TemplateCommand,
 		"ssti.probe-dollar-query": TemplateExpression,
 	} {
 		if got, ok := FixFor(rule); !ok || got != want {

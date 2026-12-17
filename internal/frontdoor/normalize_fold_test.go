@@ -401,3 +401,32 @@ func TestCommandLineView(t *testing.T) {
 		t.Error("a command pattern that holds a quote matches as written only")
 	}
 }
+
+// A pattern an automated rules update brings names its family in its id
+// after the prefix, and is matched as its family is: a command pattern on
+// the command line view as well, any other as written and folded.
+func TestCommandLineViewOfAnAutomatedPattern(t *testing.T) {
+	m := NewMatcher([]pack.Pattern{
+		{ID: "auto.cmdi-fixture-query", Where: "query", Match: []byte("&fixturecmd")},
+		{ID: "auto.cmdi.fixture-two-query", Where: "query", Match: []byte("&fixturetwo")},
+		{ID: "auto.other-fixture-query", Where: "query", Match: []byte("&fixtureelse")},
+		{ID: "auto.cmdinot-fixture-query", Where: "query", Match: []byte("&fixturenot")},
+	})
+	hits := func(q string) map[string]bool {
+		out := map[string]bool{}
+		for _, h := range m.MatchHead(&Request{Method: "GET", Path: "/", RawQuery: q}) {
+			out[h.ID] = true
+		}
+		return out
+	}
+	got := hits(`a=x%26fix""turecmd&b=x%26fix''turetwo&c=x%26fix""tureelse&d=x%26fix""turenot`)
+	if !got["auto.cmdi-fixture-query"] || !got["auto.cmdi.fixture-two-query"] {
+		t.Fatalf("the command patterns on the command line view: %v", got)
+	}
+	if got["auto.other-fixture-query"] || got["auto.cmdinot-fixture-query"] {
+		t.Fatalf("a pattern of another family on the command line view: %v", got)
+	}
+	if got := hits(`c=x%26fixtureelse`); !got["auto.other-fixture-query"] {
+		t.Fatalf("the other pattern as written: %v", got)
+	}
+}

@@ -3,6 +3,7 @@ package frontdoor
 import (
 	"bytes"
 	"strings"
+	cases "web-edge-agent/internal/case"
 
 	"web-edge-agent/internal/pack"
 )
@@ -160,15 +161,17 @@ type patternSet struct {
 	ids    []string
 }
 
-// shellPrefix is the category whose patterns are matched on the command
-// line view. A quote means something else to every other category.
-const shellPrefix = "cmdi."
+// shellFamily is the family whose patterns are matched on the command line
+// view. A quote means something else to every other family. The family of a
+// pattern is read from its id (cases.Family), so a pattern an automated
+// rules update brings for this family is matched the same way.
+const shellFamily = "cmdi"
 
 // shellPattern is the folded pattern p for the command line view, or nil
 // when the pattern is not a command pattern or itself holds a byte that view
 // skips: such a pattern matches as written only.
 func shellPattern(p pack.Pattern, folded []byte) []byte {
-	if !strings.HasPrefix(p.ID, shellPrefix) || len(folded) == 0 {
+	if cases.Family(p.ID) != shellFamily || len(folded) == 0 {
 		return nil
 	}
 	for _, b := range folded {

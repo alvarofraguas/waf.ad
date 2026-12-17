@@ -18,8 +18,8 @@ import (
 //
 // What is written is read back the way a host reads it. With -previous,
 // the update it follows, the step is checked the way a host checks it: no
-// pattern changed or dropped without being withdrawn, and no more new
-// patterns than a host accepts for the days between the two.
+// more new patterns than a host accepts for the days between the two, and
+// a sequence a host accepts after it.
 func signAutoRules(args []string, stdout, stderr io.Writer, now time.Time) error {
 	fs := flags("sign-auto-rules", stderr)
 	keyPath := fs.String("key", "", "private automation key file from keygen")
@@ -77,27 +77,26 @@ func signAutoRules(args []string, stdout, stderr io.Writer, now time.Time) error
 	return nil
 }
 
-// checkAutoStep checks u against the update it follows, when that file is
-// named. A host also counts the days by its own clock since it took that
-// update; the signer has the two dates only.
+// checkAutoStep checks u the way a host does: by itself when no file is
+// named (the first update a host takes from a key), and against the update
+// it follows when that file is named. A host also counts the days by its
+// own clock since it took that update, and remembers the highest sequence
+// it took from the key; the signer has the two files only.
 func checkAutoStep(u *pack.AutoRules, previous string, now time.Time, pub ed25519.PublicKey) error {
+	var prev *pack.AutoRules
 	if previous != "" {
 		raw, err := os.ReadFile(previous)
 		if err != nil {
 			return err
 		}
-		prev, err := pack.OpenAutoRules(raw, pub)
-		if err != nil {
+		if prev, err = pack.OpenAutoRules(raw, pub); err != nil {
 			return fmt.Errorf("%s: %w", previous, err)
 		}
 		if u.Sequence <= prev.Sequence {
 			return fmt.Errorf("%w: sequence %d is not higher than %d of %s", pack.ErrRulesOld, u.Sequence, prev.Sequence, previous)
 		}
-		if err := pack.AutoStep(prev, u, now, time.Time{}); err != nil {
-			return err
-		}
 	}
-	return nil
+	return pack.AutoStep(prev, u, now, time.Time{}, 0)
 }
 
 // verifyAutoRules is "packsign verify-auto-rules": an automated rules

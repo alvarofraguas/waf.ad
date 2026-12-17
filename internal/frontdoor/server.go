@@ -1056,8 +1056,14 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
 	auto := autoSum != ""
-	refuses := auto && tx.s.probation.Match(rule, autoSum, tx.src, tx.now)
-	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now) || auto && !refuses) {
+	if auto && !tx.s.probation.Match(rule, autoSum, tx.src, tx.now) {
+		// A pattern on probation that does not refuse yet is counted in
+		// the probation record, per day, and nowhere else: its match is
+		// no record of the hit queue, no line of the event log and not
+		// the rule the reject log names for this request.
+		return false
+	}
+	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
 		observed = true
 		tx.s.observe.Count(rule, tx.canon)
 		tx.s.Stats.Observed.Add(1)
@@ -1235,6 +1241,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	tx := &txn{s: s, rt: rt, cfg: cfg, now: s.opt.Now(), req: req}
 	tx.src = source(cfg, cs.peer.Addr(), req)
 	s.Stats.Requests.Add(1)
+	s.probation.Request(tx.src, tx.now)
 	if tx.src != cs.peer.Addr() && s.opt.Refused != nil && s.opt.Refused(tx.src) {
 		// A refused source is closed as it connects. One that comes
 		// through a trusted hop shares the hop's connection, so it is

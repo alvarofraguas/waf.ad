@@ -6,6 +6,7 @@ import (
 	"net/textproto"
 	"strconv"
 	"strings"
+	"web-edge-agent/internal/pack"
 )
 
 // Headers that describe one connection or one message framing. The re-writer
@@ -48,7 +49,7 @@ var methodOverrideHeaders = []string{"x-http-method-override", "x-http-method", 
 // variable: case is ignored and "_" is "-" (X_Forwarded_For and
 // X-Forwarded-For are both HTTP_X_FORWARDED_FOR).
 func headerKey(name string) string {
-	return strings.ReplaceAll(strings.ToLower(name), "_", "-")
+	return pack.HeaderKey(name)
 }
 
 // methodOverrides returns the methods the request's override headers name.

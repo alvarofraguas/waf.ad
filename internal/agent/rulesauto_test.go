@@ -132,22 +132,24 @@ func TestAutoRulesWhatTheHostAccepts(t *testing.T) {
 		file file
 		ok   bool
 	}{
-		"fifty more patterns":    {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 10+pack.MaxAutoNew)}), true},
-		"fifty-one more":         {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 11+pack.MaxAutoNew)}), false},
-		"a pattern withdrawn":    {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 9), Withdrawn: []string{"auto.fixture-9-query"}}), true},
-		"a pattern dropped":      {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 9)}), false},
-		"a pattern changed":      {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: changed}), false},
-		"more than it may carry": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, pack.MaxAutoPatterns+1)}), false},
-		"dated a month ahead":    {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(30 * day), Patterns: autoPatterns(0, 10)}), false},
-		"an older sequence":      {sealed(pack.AutoRules{Sequence: 4, Issued: t0.Add(day), Patterns: autoPatterns(0, 10)}), false},
+		"fifty more patterns": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 10+pack.MaxAutoNew)}), true},
+		"fifty-one more":      {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 11+pack.MaxAutoNew)}), false},
+		"a pattern withdrawn": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 9), Withdrawn: []string{"auto.fixture-9-query"}}), true},
+		// What the update in force carried and this one does not is taken
+		// away, named or not; an id with other bytes is a new pattern.
+		"a pattern dropped":              {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 9)}), true},
+		"a pattern with other bytes":     {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: changed}), true},
+		"other bytes an hour later":      {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(time.Hour), Patterns: changed}), false},
+		"a pattern of seven bytes":       {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: append(autoPatterns(0, 10), pack.Pattern{ID: "auto.fixture-short-query", Where: "query", Match: []byte("fixture")})}), false},
+		"seven bytes as they are folded": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: append(autoPatterns(0, 10), pack.Pattern{ID: "auto.fixture-short-query", Where: "query", Match: []byte("FIX \t\n URE")})}), false},
+		"more than it may carry":         {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, pack.MaxAutoPatterns+1)}), false},
+		"dated a month ahead":            {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(30 * day), Patterns: autoPatterns(0, 10)}), false},
+		"an older sequence":              {sealed(pack.AutoRules{Sequence: 4, Issued: t0.Add(day), Patterns: autoPatterns(0, 10)}), false},
 		"another key": {func(t *testing.T, _, _ ed25519.PrivateKey, _ *pack.Pack) []byte {
 			return autoFile(t, stranger, pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 10)})
 		}, false},
 		"the release key": {func(t *testing.T, _, rkey ed25519.PrivateKey, _ *pack.Pack) []byte {
 			return autoFile(t, rkey, pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 10)})
-		}, false},
-		"a release update signed with the automation key": {func(t *testing.T, key, _ ed25519.PrivateKey, _ *pack.Pack) []byte {
-			return rulesFile(t, key, 6)
 		}, false},
 		"a threshold beside the patterns": {func(t *testing.T, key, _ ed25519.PrivateKey, _ *pack.Pack) []byte {
 			return rawAutoFile(t, key, `{"sequence":6,"issued":"2026-12-07T09:00:00Z","patterns":[{"id":"auto.fixture-0-query","where":"query","match":"Zml4dHVyZS1hdXRvLTA="}],"thresholds":{"rule-updates":0}}`)
@@ -318,7 +320,7 @@ func TestAutoRulesOfferedAndTurnedOff(t *testing.T) {
 // probationFile writes what a front door keeps about automated patterns.
 func probationFile(t *testing.T, dir string, seq uint64, patterns map[string]*frontdoor.ProbationPattern) {
 	t.Helper()
-	probationRecord(t, dir, frontdoor.ProbationRecord{Schema: 1, Sequence: seq, Patterns: patterns})
+	probationRecord(t, dir, frontdoor.ProbationRecord{Schema: 2, Sequence: seq, Patterns: patterns})
 }
 
 func probationRecord(t *testing.T, dir string, rec frontdoor.ProbationRecord) {
@@ -461,12 +463,12 @@ func TestAutoRulesLeftOutByAFrontDoor(t *testing.T) {
 	state := filepath.Dir(a.cfg.Sites[0].HitQueue)
 	n := len(rulesCases(a))
 	// What a front door said of an update before this one is not news.
-	probationRecord(t, state, frontdoor.ProbationRecord{Schema: 1, LeftOut: &frontdoor.ProbationLeftOut{Sequence: 6, Reason: "a fixture reason"}})
+	probationRecord(t, state, frontdoor.ProbationRecord{Schema: 2, LeftOut: &frontdoor.ProbationLeftOut{Sequence: 6, Reason: "a fixture reason"}})
 	a.pollProbation(t0.Add(time.Hour))
 	if got := rulesCases(a)[n:]; len(got) != 0 {
 		t.Fatalf("cases for another update: %+v", got)
 	}
-	probationRecord(t, state, frontdoor.ProbationRecord{Schema: 1, LeftOut: &frontdoor.ProbationLeftOut{Sequence: 7, Reason: "a fixture reason"}})
+	probationRecord(t, state, frontdoor.ProbationRecord{Schema: 2, LeftOut: &frontdoor.ProbationLeftOut{Sequence: 7, Reason: "a fixture reason"}})
 	for i := 0; i < 2; i++ {
 		a.pollProbation(t0.Add(2 * time.Hour))
 	}
@@ -663,5 +665,175 @@ func TestAutoRulesKeyIsInTheIntegrityRecord(t *testing.T) {
 	keyFile(t, dir, FileAutoRulesKey)
 	if after := selfItems(ctxb, env, cfg, dir)["key:"+FileAutoRulesKey]; after == before {
 		t.Fatal("another key has the same item")
+	}
+}
+
+// A host that missed an update takes the next one: what it has and the new
+// update does not carry is taken away, whether the update names it or not.
+// An id that comes with other bytes is a pattern taken away and one added.
+func TestAutoRulesAfterAnUpdateWasMissed(t *testing.T) {
+	u := newUpdates(t, nil)
+	a := u.a
+	key := keyFile(t, u.dir, FileAutoRulesKey)
+	day := 24 * time.Hour
+	a.takeAutoRules(ctxb, autoFile(t, key, pack.AutoRules{Sequence: 1, Patterns: autoPatterns(0, 3)}), "a fixture", t0)
+	// Update 2 withdrew pattern 0 by name; this host never saw it. Update
+	// 3 carries on without naming it.
+	a.takeAutoRules(ctxb, autoFile(t, key, pack.AutoRules{Sequence: 3, Issued: t0.Add(2 * day), Patterns: autoPatterns(1, 3)}), "a fixture", t0.Add(2*day))
+	last := rulesCases(a)
+	if a.st.RulesAuto.Sequence != 3 || !strings.Contains(last[len(last)-1].Reason, "3 patterns, 1 of them new, 1 withdrawn") {
+		t.Fatalf("update 3 on a host that saw update 1: sequence %d, %+v", a.st.RulesAuto.Sequence, last[len(last)-1])
+	}
+	if in, err := AutoRulesInForce(u.dir); err != nil || len(in.Patterns) != 3 || in.Patterns[0].ID != "auto.fixture-1-query" {
+		t.Fatalf("in force: %+v, %v", in, err)
+	}
+	reused := autoPatterns(1, 3)
+	reused[0].Match = []byte("fixture-other-bytes")
+	a.takeAutoRules(ctxb, autoFile(t, key, pack.AutoRules{Sequence: 4, Issued: t0.Add(3 * day), Patterns: reused}), "a fixture", t0.Add(3*day))
+	last = rulesCases(a)
+	if a.st.RulesAuto.Sequence != 4 || !strings.Contains(last[len(last)-1].Reason, "3 patterns, 1 of them new, 1 withdrawn") {
+		t.Fatalf("an id with other bytes: sequence %d, %+v", a.st.RulesAuto.Sequence, last[len(last)-1])
+	}
+}
+
+// The sequence is counted per key, and a key is known by what it is: the
+// same key written another way is the same key, and a key that comes back
+// after another takes nothing older than this host took from it before.
+func TestAutoRulesSequencePerKey(t *testing.T) {
+	u := newUpdates(t, nil)
+	a := u.a
+	keyA := keyFile(t, u.dir, FileAutoRulesKey)
+	keyPath := filepath.Join(u.dir, FileAutoRulesKey)
+	pubA, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.pollRules(ctxb, t0)
+	a.takeAutoRules(ctxb, autoFile(t, keyA, pack.AutoRules{Sequence: 40, Patterns: autoPatterns(0, 3)}), "a fixture", t0)
+	state := filepath.Dir(a.cfg.Sites[0].HitQueue)
+	at := func(name string) bool {
+		_, err := os.Stat(filepath.Join(state, name))
+		return err == nil
+	}
+
+	// The same key with line breaks around it.
+	if err := os.WriteFile(keyPath, append(append([]byte("\n"), pubA...), "\n\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.pollRules(ctxb, t0.Add(time.Minute))
+	if a.st.RulesAuto.Sequence != 40 || !at(frontdoor.FileAutoRules) {
+		t.Fatalf("the same key written another way: sequence %d, update with the front door %v", a.st.RulesAuto.Sequence, at(frontdoor.FileAutoRules))
+	}
+
+	// Key B, with a sequence of its own.
+	keyB := keyFile(t, u.dir, FileAutoRulesKey)
+	a.pollRules(ctxb, t0.Add(2*time.Minute))
+	a.takeAutoRules(ctxb, autoFile(t, keyB, pack.AutoRules{Sequence: 2, Patterns: autoPatterns(50, 3)}), "a fixture", t0.Add(3*time.Minute))
+	if a.st.RulesAuto.Sequence != 2 {
+		t.Fatalf("the first update of key B: %d, %+v", a.st.RulesAuto.Sequence, rulesCases(a))
+	}
+
+	// Key A again: nothing older than update 40.
+	if err := os.WriteFile(keyPath, pubA, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.pollRules(ctxb, t0.Add(4*time.Minute))
+	if a.st.RulesAuto.Sequence != 0 || at(frontdoor.FileAutoRules) {
+		t.Fatalf("back to key A: sequence %d, update with the front door %v", a.st.RulesAuto.Sequence, at(frontdoor.FileAutoRules))
+	}
+	for _, seq := range []uint64{1, 39} {
+		a.takeAutoRules(ctxb, autoFile(t, keyA, pack.AutoRules{Sequence: seq, Patterns: autoPatterns(100+int(seq), 3)}), "a fixture", t0.Add(5*time.Minute))
+		if a.st.RulesAuto.Sequence != 0 || at(frontdoor.FileAutoRules) {
+			t.Fatalf("update %d of key A was taken after update 40", seq)
+		}
+	}
+	a.takeAutoRules(ctxb, autoFile(t, keyA, pack.AutoRules{Sequence: 1042, Patterns: autoPatterns(0, 3)}), "a fixture", t0.Add(5*time.Minute))
+	if a.st.RulesAuto.Sequence != 0 {
+		t.Fatal("an update more than a thousand above the last one of key A was taken")
+	}
+	a.takeAutoRules(ctxb, autoFile(t, keyA, pack.AutoRules{Sequence: 40, Patterns: autoPatterns(0, 3)}), "a fixture", t0.Add(6*time.Minute))
+	if a.st.RulesAuto.Sequence != 40 || !at(frontdoor.FileAutoRules) {
+		t.Fatalf("update 40 of key A again: %d, %+v", a.st.RulesAuto.Sequence, rulesCases(a))
+	}
+	// And key B has its own count still.
+	if got := a.st.RulesAuto.seen(keyIdentity([]ed25519.PublicKey{keyB.Public().(ed25519.PublicKey)})); got != 2 {
+		t.Fatalf("what was taken from key B: %d", got)
+	}
+
+	// Sixteen keys are remembered, the ones used last.
+	var st rulesState
+	for i := 0; i < maxKeysSeen+4; i++ {
+		st.note(fmt.Sprintf("fixture-key-%d", i), uint64(100+i))
+	}
+	st.note("fixture-key-5", 7)
+	if len(st.Seen) != maxKeysSeen || st.seen("fixture-key-0") != 0 || st.seen("fixture-key-5") != 105 || st.Seen[len(st.Seen)-1].Key != "fixture-key-5" {
+		t.Fatalf("keys remembered: %+v", st.Seen)
+	}
+	// The first update a host takes from a key is a million at most.
+	fresh := newUpdates(t, nil)
+	fkey := keyFile(t, fresh.dir, FileAutoRulesKey)
+	fresh.a.takeAutoRules(ctxb, autoFile(t, fkey, pack.AutoRules{Sequence: pack.MaxAutoFirst + 1, Patterns: autoPatterns(0, 3)}), "a fixture", t0)
+	if fresh.a.st.RulesAuto.Sequence != 0 {
+		t.Fatal("a first update over a million was taken")
+	}
+	fresh.a.takeAutoRules(ctxb, autoFile(t, fkey, pack.AutoRules{Sequence: pack.MaxAutoFirst, Patterns: autoPatterns(0, 3)}), "a fixture", t0)
+	if fresh.a.st.RulesAuto.Sequence != pack.MaxAutoFirst {
+		t.Fatalf("a first update of a million: %+v", rulesCases(fresh.a))
+	}
+}
+
+// An agent that lost its state and finds an update kept beside it counts
+// that update as taken now: what a later update may add is counted from
+// here on.
+func TestAutoRulesKeptUpdateAfterTheStateWasLost(t *testing.T) {
+	u := newUpdates(t, nil)
+	a := u.a
+	key := keyFile(t, u.dir, FileAutoRulesKey)
+	day := 24 * time.Hour
+	a.takeAutoRules(ctxb, autoFile(t, key, pack.AutoRules{Sequence: 5, Patterns: autoPatterns(0, 3)}), "a fixture", t0)
+	lost := t0.Add(5 * day)
+	a.st.RulesAuto = rulesState{}
+	a.pollRules(ctxb, lost)
+	if st := a.st.RulesAuto; !st.TookAt.Equal(lost) || st.seen(st.Key) != 5 {
+		t.Fatalf("after the state was lost: %+v", st)
+	}
+	next := autoFile(t, key, pack.AutoRules{Sequence: 6, Issued: t0.Add(5 * day), Patterns: autoPatterns(0, 3+5*pack.MaxAutoNew)})
+	a.takeAutoRules(ctxb, next, "a fixture", lost.Add(time.Hour))
+	if a.st.RulesAuto.Sequence == 6 {
+		t.Fatal("five days of patterns an hour after the state was lost")
+	}
+	a.st.RulesAuto.Refused = ""
+	a.takeAutoRules(ctxb, autoFile(t, key, pack.AutoRules{Sequence: 6, Issued: t0.Add(5 * day), Patterns: autoPatterns(0, 3+pack.MaxAutoNew)}), "a fixture", lost.Add(day))
+	if a.st.RulesAuto.Sequence != 6 {
+		t.Fatalf("one day of patterns a day after: %+v", rulesCases(a))
+	}
+}
+
+// A notifier of an earlier version answers the question for the automated
+// update with the release rules update. The agent knows that file by its
+// format: it takes nothing, refuses nothing and opens no case.
+func TestAutoRulesAnsweredWithTheOtherKind(t *testing.T) {
+	u := newUpdates(t, nil)
+	a := u.a
+	link := &captured{}
+	connect(t, a, link, t0)
+	rkey := rulesKey(t, u.dir)
+	keyFile(t, u.dir, FileAutoRulesKey)
+	n := len(rulesCases(a))
+	for i := 0; i < 3; i++ {
+		at := t0.Add(time.Duration(i) * 25 * time.Hour)
+		a.pollRules(ctxb, at)
+		for _, q := range rulesAsked(t, link) {
+			// Both questions get the release file, sequence going up.
+			a.handleRulesGot(ctxb, answer(q.ID, rulesFile(t, rkey, uint64(3+i))), at.Add(time.Minute))
+		}
+	}
+	for _, c := range rulesCases(a)[n:] {
+		if strings.Contains(c.Reason, "utomated") {
+			t.Fatalf("a case about the automated update: %q", c.Reason)
+		}
+	}
+	if a.st.RulesAuto.Sequence != 0 || a.st.RulesAuto.Refused != "" || !a.autoOtherKind || a.st.Rules.Sequence != 5 {
+		t.Fatalf("automated %+v, release sequence %d", a.st.RulesAuto, a.st.Rules.Sequence)
 	}
 }

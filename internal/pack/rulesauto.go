@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	cases "web-edge-agent/internal/case"
 )
 
 // An automated rules update is a second list of patterns, signed with a key
@@ -21,8 +22,11 @@ import (
 //   - one update adds at most MaxAutoNew patterns for each whole day since
 //     the one before it, and carries at most MaxAutoPatterns;
 //   - its sequence is at most MaxAutoAhead above the one in force;
-//   - a pattern it brought leaves only by its list of withdrawn ids, and
-//     that list removes nothing the automation key did not bring;
+//   - a pattern it brought leaves when a later update no longer carries
+//     it, or names it in its list of withdrawn ids; neither removes anything
+//     the automation key did not bring;
+//   - a pattern looks for at least MinAutoFolded bytes, as the matcher folds
+//     them;
 //   - a pattern it brings starts in observe on every host (the front door's
 //     probation).
 //
@@ -36,16 +40,23 @@ const (
 	KindAutoRules = "rules-auto"
 	// AutoPrefix starts the id of every automated pattern, and of no
 	// other pattern or rule.
-	AutoPrefix = "auto."
+	AutoPrefix = cases.AutoRulePrefix
 	// MaxAutoNew is the most patterns one update may add over the update
 	// before it, for each whole day between the two.
 	MaxAutoNew = 50
 	// MaxAutoAhead is how far above the sequence in force the sequence of
-	// an update may be.
+	// an update may be, and MaxAutoFirst the highest sequence of the first
+	// update a host sees from a key.
 	MaxAutoAhead = 1000
+	MaxAutoFirst = 1000000
+	// MinAutoFolded is the least an automated pattern looks for: its bytes
+	// as the matcher folds them (FoldPattern).
+	MinAutoFolded = 8
 	// MaxAutoPatterns is the most patterns an update may carry, and
-	// MaxAutoWithdrawn the most ids it may withdraw.
-	MaxAutoPatterns  = 5000
+	// MaxAutoWithdrawn the most ids it may withdraw. The file is the
+	// bound a publisher meets first: MaxRulesSize holds 4000 of the
+	// shortest patterns there can be, and about 2500 of an ordinary size.
+	MaxAutoPatterns  = 4000
 	MaxAutoWithdrawn = 5000
 	// autoAhead is how far after the reader's clock an update may be
 	// dated.
@@ -61,8 +72,9 @@ type AutoRules struct {
 	Issued time.Time `json:"issued"`
 	// Patterns is the whole list in force after this update.
 	Patterns []Pattern `json:"patterns"`
-	// Withdrawn names the patterns of earlier automated updates this one
-	// takes back.
+	// Withdrawn names patterns of earlier automated updates this one
+	// takes back. It says so in words: a pattern an update no longer
+	// carries is taken back either way.
 	Withdrawn []string `json:"withdrawn,omitempty"`
 }
 
@@ -77,12 +89,28 @@ func AutoRulesMessage(body []byte) []byte {
 	return append(m, body...)
 }
 
-// Sum names what a pattern looks for and where: two patterns with the same
-// sum act the same.
+// Content returns what a pattern looks for as the matcher reads it: the
+// header name it is filed under (HeaderKey; empty for another place) and
+// its bytes folded (FoldPattern). A pattern that folds to nothing is read as
+// written.
+func (p Pattern) Content() (header string, folded []byte) {
+	if p.Where == "header" {
+		header = HeaderKey(p.Header)
+	}
+	if folded = FoldPattern(p.Match); folded == nil {
+		folded = p.Match
+	}
+	return header, folded
+}
+
+// Sum names what a pattern looks for and where, by its content: two
+// patterns that differ only in how the header name or the bytes are spelled
+// have the same sum.
 func (p Pattern) Sum() string {
+	header, folded := p.Content()
 	h := sha256.New()
-	fmt.Fprintf(h, "%d:%s\n%d:%s\n", len(p.Where), p.Where, len(p.Header), p.Header)
-	h.Write(p.Match)
+	fmt.Fprintf(h, "%d:%s\n%d:%s\n", len(p.Where), p.Where, len(header), header)
+	h.Write(folded)
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
@@ -117,6 +145,9 @@ func (u *AutoRules) Validate() error {
 		carried[p.ID] = true
 		if err := p.checkFrom(true); err != nil {
 			return err
+		}
+		if n := len(FoldPattern(p.Match)); n < MinAutoFolded {
+			return invalid("pattern %s: an automated pattern looks for at least %d bytes as the matcher folds them, this one for %d", p.ID, MinAutoFolded, n)
 		}
 	}
 	gone := make(map[string]bool, len(u.Withdrawn))
@@ -173,62 +204,76 @@ func OpenAutoRules(raw []byte, keys ...ed25519.PublicKey) (*AutoRules, error) {
 	return &u, nil
 }
 
+// AutoDiff counts what next changes over prev: the patterns it adds and
+// those it takes away. A pattern prev carried that next does not carry is
+// taken away, named in the withdrawn list or not. An id next carries with
+// another place or other bytes is both: the pattern prev had is taken away
+// and a new one is added. With no prev everything is added.
+func AutoDiff(prev, next *AutoRules) (added, withdrawn int) {
+	if prev == nil {
+		return len(next.Patterns), 0
+	}
+	had := make(map[string]Pattern, len(prev.Patterns))
+	for _, p := range prev.Patterns {
+		had[p.ID] = p
+	}
+	kept := 0
+	for _, p := range next.Patterns {
+		if old, ok := had[p.ID]; ok && samePattern(old, p) {
+			kept++
+			continue
+		}
+		added++
+	}
+	return added, len(prev.Patterns) - kept
+}
+
 // AutoStep checks next against prev, the automated update in force, as of
 // now. took is when this host took prev, by its own clock; the zero time
-// when that is not known. prev is nil on a host that has none: next then
-// stands by itself.
+// when that is not known. seen is the highest sequence this host took from
+// the key that signed next, or 0. prev is nil on a host that has none: next
+// then stands by itself.
 //
 //   - next is dated no earlier than prev and no more than a day after now;
-//   - its sequence is higher than prev's, by MaxAutoAhead at most;
-//   - a pattern of prev is carried by next with the same bytes and place,
-//     or named in next's withdrawn list: it does not change under its id
-//     and does not leave any other way;
+//   - its sequence is higher than prev's and not lower than seen, by
+//     MaxAutoAhead at most above the higher of the two; the first one a host
+//     sees from a key is MaxAutoFirst at most;
 //   - next adds at most MaxAutoNew patterns for each whole day between the
 //     two dates, and for each whole day since this host took prev,
 //     whichever is fewer. Inside the first whole day it adds none: it may
-//     withdraw. A host that was away for a week takes that week's patterns
+//     take away. A host that was away for a week takes that week's patterns
 //     and no more.
-func AutoStep(prev, next *AutoRules, now, took time.Time) error {
+//
+// What prev carried and next does not is taken away, whether next names it
+// as withdrawn or not: a host that missed an update in between takes the
+// next one all the same. An id next carries with other bytes is a pattern
+// taken away and a pattern added.
+func AutoStep(prev, next *AutoRules, now, took time.Time, seen uint64) error {
 	if next.Issued.After(now.Add(autoAhead)) {
 		return invalid("automated rules update %d is dated %s, after this host's clock", next.Sequence, next.Issued.UTC().Format("2006-01-02"))
+	}
+	base := seen
+	if prev != nil {
+		if next.Sequence <= prev.Sequence {
+			return fmt.Errorf("%w: it is update %d and update %d is in force", ErrRulesOld, next.Sequence, prev.Sequence)
+		}
+		base = max(base, prev.Sequence)
+	}
+	switch {
+	case next.Sequence < seen:
+		return fmt.Errorf("%w: it is update %d and this host took update %d from that key before", ErrRulesOld, next.Sequence, seen)
+	case base == 0 && next.Sequence > MaxAutoFirst:
+		return invalid("automated rules update %d: the first one a host takes from a key is %d at most", next.Sequence, MaxAutoFirst)
+	case base != 0 && next.Sequence-base > MaxAutoAhead:
+		return invalid("automated rules update %d is more than %d above update %d, the last one this host took", next.Sequence, MaxAutoAhead, base)
 	}
 	if prev == nil {
 		return nil
 	}
-	if next.Sequence <= prev.Sequence {
-		return fmt.Errorf("%w: it is update %d and update %d is in force", ErrRulesOld, next.Sequence, prev.Sequence)
-	}
-	if next.Sequence-prev.Sequence > MaxAutoAhead {
-		return invalid("automated rules update %d is more than %d above update %d, which is in force", next.Sequence, MaxAutoAhead, prev.Sequence)
-	}
 	if next.Issued.Before(prev.Issued) {
 		return invalid("automated rules update %d is dated before update %d, which is in force", next.Sequence, prev.Sequence)
 	}
-	carried := make(map[string]Pattern, len(next.Patterns))
-	for _, p := range next.Patterns {
-		carried[p.ID] = p
-	}
-	gone := make(map[string]bool, len(next.Withdrawn))
-	for _, id := range next.Withdrawn {
-		gone[id] = true
-	}
-	had := make(map[string]bool, len(prev.Patterns))
-	for _, old := range prev.Patterns {
-		had[old.ID] = true
-		p, ok := carried[old.ID]
-		switch {
-		case ok && !samePattern(old, p):
-			return invalid("automated rules update %d changes pattern %s: a pattern is added or withdrawn, never changed", next.Sequence, old.ID)
-		case !ok && !gone[old.ID]:
-			return invalid("automated rules update %d drops pattern %s without withdrawing it", next.Sequence, old.ID)
-		}
-	}
-	added := 0
-	for _, p := range next.Patterns {
-		if !had[p.ID] {
-			added++
-		}
-	}
+	added, _ := AutoDiff(prev, next)
 	days := int(next.Issued.Sub(prev.Issued) / (24 * time.Hour))
 	if !took.IsZero() {
 		if here := int(now.Sub(took) / (24 * time.Hour)); here < days {

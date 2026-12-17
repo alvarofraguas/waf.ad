@@ -1,6 +1,7 @@
 package frontdoor
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -34,10 +35,21 @@ import (
 //   - held to observe: after ProbationHold the pattern is tried again from
 //     the start.
 //
-// A hold follows what the pattern looks for, not its id: the sum of a held
-// pattern (place, header, bytes) is kept for the time of the hold, also
-// after the pattern was withdrawn, and a pattern with that sum starts as
-// held for the rest of it.
+// A hold follows what the pattern looks for, not its id and not how it is
+// spelled: the content of a held pattern (its place, the header name it is
+// filed under, and its bytes as the matcher folds them) is kept for the
+// time of the hold, also after the pattern was withdrawn. A pattern at an
+// overlapping place whose folded bytes hold those bytes, or are held in
+// them, starts as held for the rest of that time. The sources a pattern
+// matched that no other rule refused are kept the same way, by its sum, so
+// a pattern that leaves and comes back has them still.
+//
+// A source many visitors share says nothing of one of them. A source that
+// sent more than sharedPercent of the site's requests of the last hour,
+// when there were sharedMin at least, is a shared source: a refusal of it
+// answers no match, a match from it is never answered, and ProbationShared
+// such matches hold the pattern. There the requests are counted, not the
+// sources.
 //
 // "Another rule" is a pattern or a shape of the pack and of the release-key
 // update. A rate, a sign-in or a session rule says nothing about what a
@@ -63,14 +75,17 @@ const (
 	// refused hold a pattern, and ProbationHold how long a hold lasts.
 	ProbationSources = 3
 	ProbationHold    = 7 * 24 * time.Hour
+	// ProbationShared is how many matched requests from shared sources
+	// hold a pattern.
+	ProbationShared = 3
 
 	// FileProbation is the record in the state directory, next to the hit
 	// queue. The front door writes it; the agent reads it.
 	FileProbation = "rules-probation.json"
 
-	probationSchema = 1
+	probationSchema = 2
 	// maxProbationFile bounds what a reader takes of the record.
-	maxProbationFile = 8 << 20
+	maxProbationFile = 16 << 20
 	// maxAwaited is the most matches that may wait for the second opinion
 	// at one time, and maxRefusedSources the most sources whose last
 	// refusal is remembered. Past either bound the front door cannot tell
@@ -78,8 +93,21 @@ const (
 	// one nobody else refused.
 	maxAwaited        = 4096
 	maxRefusedSources = 1 << 16
-	// maxHeldSums is the most sums of held patterns that are kept.
-	maxHeldSums = 10000
+	// maxHeldSums is the most held patterns whose content is kept, and
+	// maxHeldBytes the most folded bytes of them together. maxNoted is the
+	// most patterns that left whose sources are kept.
+	maxHeldSums  = 10000
+	maxHeldBytes = 4 << 20
+	maxNoted     = 10000
+	// A shared source: more than sharedPercent of the requests of the
+	// last sharedBuckets buckets of sharedBucket each, when those were
+	// sharedMin at least. maxSharedSources is how many sources are counted
+	// at one time; past it a source with few requests makes room.
+	sharedPercent    = 30
+	sharedMin        = 200
+	sharedBucket     = 15 * time.Minute
+	sharedBuckets    = 4
+	maxSharedSources = 8192
 	// probationDays is how many days of hit counts are kept per pattern.
 	probationDays = 4
 )
@@ -112,6 +140,43 @@ type ProbationPattern struct {
 	// no other rule refused inside the window.
 	Awaited    map[string]int64 `json:"awaited,omitempty"`
 	Unanswered []string         `json:"unanswered,omitempty"`
+	// Shared counts the requests it matched that came from a shared
+	// source.
+	Shared uint32 `json:"shared,omitempty"`
+	// Covered is true for a pattern that is held because a hold covers
+	// what it looks for, not for what it matched here.
+	Covered bool `json:"covered,omitempty"`
+}
+
+// HeldContent is the content of a pattern that is held, and when its hold
+// ends: the place, the header name it is filed under, and the bytes as the
+// matcher folds them.
+type HeldContent struct {
+	Where  string `json:"where"`
+	Header string `json:"header,omitempty"`
+	Match  []byte `json:"match"`
+	Until  int64  `json:"until"`
+}
+
+// covers reports whether a pattern with this content at this place is one
+// that h holds: the places overlap, and one's bytes hold the other's.
+func (h *HeldContent) covers(where, header string, folded []byte) bool {
+	if h.Where != where {
+		return false
+	}
+	if where == "header" && h.Header != header && h.Header != pack.AnyHeader && header != pack.AnyHeader {
+		return false
+	}
+	return bytes.Contains(folded, h.Match) || bytes.Contains(h.Match, folded)
+}
+
+// ProbationNoted is what is kept of a pattern that left while it was in
+// observe: the sources it matched that no other rule refused and its count
+// of matches from shared sources, until Until.
+type ProbationNoted struct {
+	Sources []string `json:"sources,omitempty"`
+	Shared  uint32   `json:"shared,omitempty"`
+	Until   int64    `json:"until"`
 }
 
 // ProbationLeftOut names an automated update that verified and that this
@@ -129,8 +194,10 @@ type ProbationRecord struct {
 	// none is in force.
 	Sequence uint64                       `json:"sequence"`
 	Patterns map[string]*ProbationPattern `json:"patterns"`
-	// Held is, per sum of a held pattern, the time its hold ends.
-	Held map[string]int64 `json:"held,omitempty"`
+	// Held is the content of the patterns that are held, and Noted, per
+	// sum, what is kept of a pattern that left.
+	Held  []HeldContent              `json:"held,omitempty"`
+	Noted map[string]*ProbationNoted `json:"noted,omitempty"`
 	// LeftOut is set when an automated update could not be loaded.
 	LeftOut *ProbationLeftOut `json:"left_out,omitempty"`
 }
@@ -178,7 +245,7 @@ func ReadProbation(dir string) (*ProbationRecord, error) {
 	if r.Schema != probationSchema {
 		return nil, errors.New("frontdoor: the probation record has another schema")
 	}
-	if len(r.Patterns) > pack.MaxAutoPatterns || len(r.Held) > maxHeldSums {
+	if len(r.Patterns) > pack.MaxAutoPatterns || len(r.Held) > maxHeldSums || len(r.Noted) > maxNoted {
 		return nil, errors.New("frontdoor: the probation record holds more than an automated update may bring")
 	}
 	for id, p := range r.Patterns {
@@ -203,10 +270,19 @@ func (c *Config) SetAuto(sequence uint64, added []pack.Pattern) {
 	if c.Promoted == nil {
 		c.Promoted = map[string]bool{}
 	}
+	c.autoContent = make(map[string]autoContent, len(added))
 	for _, pt := range added {
 		c.Promoted[pt.ID] = true
 		c.Auto[pt.ID] = pt.Sum()
+		header, folded := pt.Content()
+		c.autoContent[pt.ID] = autoContent{pt.Where, header, folded}
 	}
+}
+
+// autoContent is what an automated pattern looks for (pack.Pattern.Content).
+type autoContent struct {
+	where, header string
+	folded        []byte
 }
 
 // probation is the tracker of one front door.
@@ -228,18 +304,103 @@ type probation struct {
 	nAwaited int
 	// refused is when another rule last refused a request of a source.
 	refused map[netip.Addr]int64
-	// held is, per sum of a pattern that was held, when its hold ends. It
-	// outlives the pattern: the same bytes at the same place under another
-	// id, or back after a withdrawal, are held for the rest of that time.
-	held map[string]int64
+	// held is, per sum of a pattern that was held, its content and when
+	// its hold ends. It outlives the pattern: the same content under
+	// another id, or back after a withdrawal, is held for the rest of that
+	// time. heldBytes is the folded bytes of all of them.
+	held      map[string]*HeldContent
+	heldBytes int
+	// noted is, per sum, what is kept of a pattern that left in observe.
+	noted map[string]*ProbationNoted
+	// content is what each live pattern looks for.
+	content map[string]autoContent
 	// leftOut is the automated update this front door could not load.
 	leftOut *ProbationLeftOut
 	dirty   bool
+
+	// The requests of each source in the last hour, in buckets, for the
+	// shared sources. rmu guards them; it is taken after mu, never before.
+	rmu      sync.Mutex
+	reqSlot  int64
+	reqTotal [sharedBuckets]uint32
+	reqs     map[netip.Addr]*[sharedBuckets]uint32
 }
 
 func newProbation() *probation {
 	return &probation{live: map[string]*ProbationPattern{}, awaited: map[netip.Addr]map[string]int64{},
-		waiting: map[string]map[netip.Addr]struct{}{}, refused: map[netip.Addr]int64{}, held: map[string]int64{}}
+		waiting: map[string]map[netip.Addr]struct{}{}, refused: map[netip.Addr]int64{}, held: map[string]*HeldContent{},
+		noted: map[string]*ProbationNoted{}, content: map[string]autoContent{}, reqs: map[netip.Addr]*[sharedBuckets]uint32{}}
+}
+
+// Request counts one request of src, for the shared sources. It costs one
+// atomic read while no automated update is in force.
+func (p *probation) Request(src netip.Addr, now time.Time) {
+	if !p.active.Load() {
+		return
+	}
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	slot := p.turn(now)
+	p.reqTotal[slot]++
+	c := p.reqs[src]
+	if c == nil {
+		if len(p.reqs) >= maxSharedSources {
+			// The source with the fewest requests among a few makes
+			// room. One that sends a large part of the requests is
+			// counted again with its next request and stays.
+			var out netip.Addr
+			least, seen := uint32(0), 0
+			for a, n := range p.reqs {
+				if sum := n[0] + n[1] + n[2] + n[3]; seen == 0 || sum < least {
+					out, least = a, sum
+				}
+				if seen++; seen == 8 {
+					break
+				}
+			}
+			delete(p.reqs, out)
+		}
+		c = new([sharedBuckets]uint32)
+		p.reqs[src] = c
+	}
+	c[slot]++
+}
+
+// turn moves the buckets to now and returns the one of now. rmu is held.
+func (p *probation) turn(now time.Time) int {
+	slot := now.Unix() / int64(sharedBucket/time.Second)
+	if slot != p.reqSlot {
+		if slot < p.reqSlot || slot-p.reqSlot >= sharedBuckets {
+			p.reqTotal = [sharedBuckets]uint32{}
+			clear(p.reqs)
+		} else {
+			for s := p.reqSlot + 1; s <= slot; s++ {
+				i := int(s % sharedBuckets)
+				p.reqTotal[i] = 0
+				for a, n := range p.reqs {
+					n[i] = 0
+					if n[0]+n[1]+n[2]+n[3] == 0 {
+						delete(p.reqs, a)
+					}
+				}
+			}
+		}
+		p.reqSlot = slot
+	}
+	return int(slot % sharedBuckets)
+}
+
+// shared reports whether src is a shared source as of now.
+func (p *probation) shared(src netip.Addr, now time.Time) bool {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	p.turn(now)
+	total := uint64(p.reqTotal[0]) + uint64(p.reqTotal[1]) + uint64(p.reqTotal[2]) + uint64(p.reqTotal[3])
+	c := p.reqs[src]
+	if total < sharedMin || c == nil {
+		return false
+	}
+	return (uint64(c[0])+uint64(c[1])+uint64(c[2])+uint64(c[3]))*100 > sharedPercent*total
 }
 
 // restore takes the record of the state directory.
@@ -250,8 +411,14 @@ func (p *probation) restore(r *ProbationRecord) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sequence = r.Sequence
-	for sum, until := range r.Held {
-		p.held[sum] = until
+	for i := range r.Held {
+		h := r.Held[i]
+		p.hold(autoContent{h.Where, h.Header, h.Match}, h.Until)
+	}
+	for sum, n := range r.Noted {
+		if n != nil {
+			p.noted[sum] = n
+		}
 	}
 	for id, e := range r.Patterns {
 		p.live[id] = e
@@ -323,33 +490,95 @@ func (p *probation) unanswered(e *ProbationPattern, src string, now time.Time) {
 	if len(e.Unanswered) < ProbationSources {
 		return
 	}
-	until := now.Add(ProbationHold)
-	e.State, e.Changed, e.Until = ProbationHeld, now.UTC(), until.UTC()
-	p.holdSum(e.Sum, until.Unix())
+	p.holdPattern(e, now)
 }
 
-// holdSum keeps the sum of a held pattern, within the bound: past it the
-// hold that ends first makes room.
-func (p *probation) holdSum(sum string, until int64) {
-	if _, ok := p.held[sum]; !ok && len(p.held) >= maxHeldSums {
+// holdPattern holds a pattern from now. Its content is kept when the
+// tracker has it; a pattern restored from the record gets it with the next
+// Sync.
+func (p *probation) holdPattern(e *ProbationPattern, now time.Time) {
+	until := now.Add(ProbationHold)
+	e.State, e.Changed, e.Until, p.dirty = ProbationHeld, now.UTC(), until.UTC(), true
+	delete(p.noted, e.Sum)
+	for id, live := range p.live {
+		if live == e {
+			if c, ok := p.content[id]; ok {
+				p.hold(c, until.Unix())
+			}
+			return
+		}
+	}
+}
+
+func contentSum(c autoContent) string {
+	return pack.Pattern{Where: c.where, Header: c.header, Match: c.folded}.Sum()
+}
+
+// hold keeps the content of a held pattern, within the bounds: past either,
+// the hold that ends first makes room.
+func (p *probation) hold(c autoContent, until int64) {
+	sum := contentSum(c)
+	if h := p.held[sum]; h != nil {
+		h.Until = max(h.Until, until)
+		return
+	}
+	for len(p.held) > 0 && (len(p.held) >= maxHeldSums || p.heldBytes+len(c.folded) > maxHeldBytes) {
 		first, at := "", int64(0)
-		for s, u := range p.held {
-			if first == "" || u < at || u == at && s < first {
-				first, at = s, u
+		for s, h := range p.held {
+			if first == "" || h.Until < at || h.Until == at && s < first {
+				first, at = s, h.Until
 			}
 		}
+		p.heldBytes -= len(p.held[first].Match)
 		delete(p.held, first)
 	}
-	p.held[sum] = until
+	p.held[sum] = &HeldContent{Where: c.where, Header: c.header, Match: c.folded, Until: until}
+	p.heldBytes += len(c.folded)
+}
+
+// heldUntil returns when the hold ends that covers a pattern with this
+// content, or 0 for none. list is a copy of the held contents.
+func heldUntil(list []HeldContent, c autoContent, now int64) (until int64) {
+	for i := range list {
+		if h := &list[i]; h.Until > now && h.Until > until && h.covers(c.where, c.header, c.folded) {
+			until = h.Until
+		}
+	}
+	return until
 }
 
 // Sync takes the automated patterns of a configuration. A pattern that is
-// new here starts in observe now, or held when the same bytes at the same
-// place are still held; one whose bytes or place changed starts again; one
-// the update no longer carries loses its state. With no automated update in
-// force every state is dropped. What was held stays held by its bytes
+// new here starts in observe now, with the sources that are still noted for
+// its sum, or held when a hold covers what it looks for; one whose content
+// changed starts again; one the update no longer carries loses its state,
+// and what was noted of it is kept by its sum. With no automated update in
+// force every state is dropped. What was held stays held by its content
 // either way.
 func (p *probation) Sync(cfg *Config, now time.Time) {
+	// The new patterns are compared with what is held outside the lock a
+	// request takes: an update may bring thousands. Sync is not called
+	// twice at one time.
+	p.mu.Lock()
+	var fresh []string
+	if cfg.AutoSequence != 0 {
+		for id, sum := range cfg.Auto {
+			if e := p.live[id]; e == nil || e.Sum != sum {
+				fresh = append(fresh, id)
+			}
+		}
+	}
+	list := make([]HeldContent, 0, len(p.held))
+	for _, h := range p.held {
+		list = append(list, *h)
+	}
+	p.mu.Unlock()
+	covered := make(map[string]int64, len(fresh))
+	for _, id := range fresh {
+		if until := heldUntil(list, cfg.autoContent[id], now.Unix()); until != 0 {
+			covered[id] = until
+		}
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.leftOut = nil
@@ -359,28 +588,55 @@ func (p *probation) Sync(cfg *Config, now time.Time) {
 	live := make(map[string]*ProbationPattern, len(cfg.Auto))
 	if cfg.AutoSequence != 0 {
 		for id, sum := range cfg.Auto {
-			e := p.live[id]
-			if e == nil || e.Sum != sum {
-				p.forget(id)
-				e = &ProbationPattern{Sum: sum, State: ProbationObserve, Since: now.UTC()}
-				if until, ok := p.held[sum]; ok && until > now.Unix() {
-					e.State, e.Changed, e.Until = ProbationHeld, now.UTC(), time.Unix(until, 0).UTC()
-				}
+			if e := p.live[id]; e != nil && e.Sum == sum {
+				live[id] = e
 			}
-			live[id] = e
 		}
 	}
 	for id := range p.live {
 		if live[id] == nil {
-			p.forget(id)
+			p.forget(id, now)
 		}
 	}
-	p.live, p.sequence, p.dirty = live, cfg.AutoSequence, true
+	content := make(map[string]autoContent, len(live)+len(fresh))
+	for _, id := range fresh {
+		e := &ProbationPattern{Sum: cfg.Auto[id], State: ProbationObserve, Since: now.UTC()}
+		if n := p.noted[e.Sum]; n != nil && n.Until > now.Unix() {
+			e.Unanswered, e.Shared = append([]string(nil), n.Sources...), n.Shared
+		}
+		live[id] = e
+	}
+	for id := range live {
+		content[id] = cfg.autoContent[id]
+	}
+	p.live, p.content, p.sequence, p.dirty = live, content, cfg.AutoSequence, true
+	for _, id := range fresh {
+		e := live[id]
+		switch until, ok := covered[id]; {
+		case ok:
+			// The hold that covers it stays the one that is kept: what
+			// this pattern looks for beyond it was not tried here.
+			e.State, e.Changed, e.Until, e.Covered = ProbationHeld, now.UTC(), time.Unix(until, 0).UTC(), true
+		case len(e.Unanswered) >= ProbationSources || e.Shared >= ProbationShared:
+			p.holdPattern(e, now)
+		}
+	}
+	// A pattern that was held before its content was known here (the
+	// record of a restart) is in the list from now on.
+	for id, e := range live {
+		if e.State == ProbationHeld && !e.Covered && !e.Until.IsZero() && e.Until.After(now) {
+			p.hold(content[id], e.Until.Unix())
+		}
+	}
 	p.active.Store(len(live) > 0)
 }
 
-// forget drops what waits for a pattern that is gone.
-func (p *probation) forget(id string) {
+// forget drops a pattern that is gone and what waits for it. The sources
+// it matched in observe that no other rule refused, and those whose answer
+// was still open, are kept by its sum for the time of a hold.
+func (p *probation) forget(id string, now time.Time) {
+	e := p.live[id]
+	var open []string
 	for src := range p.waiting[id] {
 		m := p.awaited[src]
 		delete(m, id)
@@ -388,8 +644,37 @@ func (p *probation) forget(id string) {
 			delete(p.awaited, src)
 		}
 		p.nAwaited--
+		if len(open) < ProbationSources {
+			open = append(open, src.String())
+		}
 	}
 	delete(p.waiting, id)
+	if e == nil || e.State != ProbationObserve {
+		return
+	}
+	n := &ProbationNoted{Sources: append([]string(nil), e.Unanswered...), Shared: e.Shared, Until: now.Add(ProbationHold).Unix()}
+	for _, src := range open {
+		known := false
+		for _, have := range n.Sources {
+			known = known || have == src
+		}
+		if !known {
+			n.Sources = append(n.Sources, src)
+		}
+	}
+	if len(n.Sources) == 0 && n.Shared == 0 {
+		return
+	}
+	if old := p.noted[e.Sum]; old == nil && len(p.noted) >= maxNoted {
+		first, at := "", int64(0)
+		for s, o := range p.noted {
+			if first == "" || o.Until < at || o.Until == at && s < first {
+				first, at = s, o.Until
+			}
+		}
+		delete(p.noted, first)
+	}
+	p.noted[e.Sum] = n
 }
 
 // Match notes that the automated pattern id, with the sum the request's
@@ -417,6 +702,13 @@ func (p *probation) Match(id, sum string, src netip.Addr, now time.Time) (refuse
 		return e.State == ProbationRefuse
 	}
 	e.Seen++
+	if p.shared(src, now) {
+		// A match from a source many visitors share is never answered.
+		if e.Shared++; e.Shared >= ProbationShared {
+			p.holdPattern(e, now)
+		}
+		return false
+	}
 	sec, window := now.Unix(), int64(ProbationWindow/time.Second)
 	if at, ok := p.refused[src]; ok && sec-at <= window && at-sec <= window {
 		// Another rule refused this source inside the window before.
@@ -438,6 +730,12 @@ func (p *probation) Refused(src netip.Addr, now time.Time) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.shared(src, now) {
+		// The refusal of one visitor of a shared source says nothing of
+		// the others.
+		delete(p.refused, src)
+		return
+	}
 	sec := now.Unix()
 	if _, ok := p.refused[src]; ok || len(p.refused) < maxRefusedSources {
 		p.refused[src] = sec
@@ -457,9 +755,16 @@ func (p *probation) Tick(now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	sec, window := now.Unix(), int64(ProbationWindow/time.Second)
-	for sum, until := range p.held {
-		if until <= sec {
+	for sum, h := range p.held {
+		if h.Until <= sec {
+			p.heldBytes -= len(h.Match)
 			delete(p.held, sum)
+			p.dirty = true
+		}
+	}
+	for sum, n := range p.noted {
+		if n.Until <= sec {
+			delete(p.noted, sum)
 			p.dirty = true
 		}
 	}
@@ -500,7 +805,7 @@ func (p *probation) Tick(now time.Time) {
 				*e = ProbationPattern{Sum: e.Sum, State: ProbationObserve, Since: now.UTC(), Matched: e.Matched, Days: e.Days}
 				p.dirty = true
 			}
-		case e.State != ProbationObserve || len(p.waiting[id]) > 0 || len(e.Unanswered) > 0:
+		case e.State != ProbationObserve || len(p.waiting[id]) > 0 || len(e.Unanswered) > 0 || e.Shared > 0:
 		default:
 			age := now.Sub(e.Since)
 			if age >= ProbationQuiet || age >= ProbationAge && e.Seen > 0 {
@@ -520,10 +825,13 @@ func (p *probation) record() []byte {
 	}
 	r := ProbationRecord{Schema: probationSchema, Sequence: p.sequence, Patterns: make(map[string]*ProbationPattern, len(p.live)),
 		LeftOut: p.leftOut}
-	if len(p.held) > 0 {
-		r.Held = make(map[string]int64, len(p.held))
-		for sum, until := range p.held {
-			r.Held[sum] = until
+	for _, h := range p.held {
+		r.Held = append(r.Held, *h)
+	}
+	if len(p.noted) > 0 {
+		r.Noted = make(map[string]*ProbationNoted, len(p.noted))
+		for sum, n := range p.noted {
+			r.Noted[sum] = n
 		}
 	}
 	for id, e := range p.live {

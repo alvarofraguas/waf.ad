@@ -36,7 +36,9 @@ import (
 // automation key and the update kept here verifies with it. On every pass
 // the agent takes the update and the key away from each front door when
 // that is no longer so: the key file was removed, or replaced by another
-// key. The patterns then leave at once.
+// key. The patterns then leave at once. The sequence is counted per key,
+// and what this host took from a key is remembered: a key that comes back
+// takes nothing older than that.
 
 // ErrNoAutoRulesKey says the host has no automation key.
 var ErrNoAutoRulesKey = errors.New("this host has no automation key (" + FileAutoRulesKey + "): it takes no automated rules update")
@@ -86,6 +88,20 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 	if err != nil || len(keys) == 0 {
 		return
 	}
+	var env struct {
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(raw, &env) == nil && env.Format == pack.RulesFormat {
+		// A notifier older than this agent knows one question and
+		// answers it with the release rules update. That file is no
+		// automated update gone wrong: nothing is refused and no case is
+		// opened. The log says so once.
+		if !a.autoOtherKind {
+			a.autoOtherKind = true
+			a.logf("automated rules update: %s is a release rules update, not an automated one; a notifier of an earlier version answers so. Nothing was taken", from)
+		}
+		return
+	}
 	u, err := pack.OpenAutoRules(raw, keys...)
 	if err != nil {
 		refuse(err.Error())
@@ -97,12 +113,9 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 		}
 		return
 	}
-	if st.Sequence != 0 && u.Sequence-st.Sequence > pack.MaxAutoAhead {
-		refuse(fmt.Sprintf("it is update %d, more than %d above update %d, which is in force", u.Sequence, pack.MaxAutoAhead, st.Sequence))
-		return
-	}
+	key := keyIdentity(keys)
 	prev := autoInForce(a.dir, keys...)
-	if err := pack.AutoStep(prev, u, now, st.TookAt); err != nil {
+	if err := pack.AutoStep(prev, u, now, st.TookAt, st.seen(key)); err != nil {
 		refuse(err.Error())
 		return
 	}
@@ -123,26 +136,13 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 			return
 		}
 	}
-	added, withdrawn := len(u.Patterns), 0
-	if prev != nil {
-		had := map[string]bool{}
-		for _, pt := range prev.Patterns {
-			had[pt.ID] = true
-		}
-		added = 0
-		for _, pt := range u.Patterns {
-			if !had[pt.ID] {
-				added++
-			}
-			delete(had, pt.ID)
-		}
-		withdrawn = len(had)
-	}
+	added, withdrawn := pack.AutoDiff(prev, u)
 	if err := writeFile(filepath.Join(a.dir, FileAutoRulesUpdate), raw, 0o600); err != nil {
 		a.logf("automated rules update %d: not kept: %v", u.Sequence, err)
 		return
 	}
-	st.Sequence, st.Refused, st.TookAt, a.dirty = u.Sequence, "", now.UTC(), true
+	st.Sequence, st.Refused, st.TookAt, st.Key, a.dirty = u.Sequence, "", now.UTC(), key, true
+	st.note(key, u.Sequence)
 	a.autoRulesGone = false
 	failed := a.placeRules(ctx, lane, raw)
 	detail := fmt.Sprintf("%d patterns, %d of them new, %d withdrawn", len(u.Patterns), added, withdrawn)
@@ -233,37 +233,43 @@ func stateRank(state string) int {
 // tendAutoRules keeps the front doors in step with the automation key of
 // this host. It runs on every pass, also with "rule-updates" 0.
 //
-//   - The key file is another key than the one the sequence was counted
-//     with: the sequence starts again, and the update kept here, which the
-//     new key did not sign, is dropped.
+//   - The key is another key than the one the sequence was counted with:
+//     the update kept here, which the new key did not sign, is dropped, and
+//     the sequence is the one this host last took from the new key, or
+//     none. A key is known by what it is (keyIdentity), not by the bytes of
+//     its file.
 //   - There is no key, or no update kept here that verifies with it: each
 //     front door has its copy of the update and of the key taken away and
 //     is told to read again. Its probation states go with the patterns.
 //
 // A key file that is only missing leaves the sequence and the kept update
 // as they are, so the same key put back brings the same update back and
-// nothing older.
-func (a *Agent) tendAutoRules(ctx context.Context) {
+// nothing older. An update kept here that the state knows nothing of (the
+// state was lost) counts as taken now: the days a later update may add for
+// start again.
+func (a *Agent) tendAutoRules(ctx context.Context, now time.Time) {
 	st := &a.st.RulesAuto
 	keyPath, kept := filepath.Join(a.dir, FileAutoRulesKey), filepath.Join(a.dir, FileAutoRulesUpdate)
 	keys, err := readKeyFile(keyPath)
 	have := err == nil && len(keys) > 0
 	if have {
-		raw, err := os.ReadFile(keyPath)
-		if err != nil {
-			return
-		}
-		if sum := sumOf(raw); st.Key != sum {
+		if key := keyIdentity(keys); st.Key != key {
 			if st.Key != "" {
-				a.logf("automated rules update: the automation key changed; the sequence starts again and the patterns of the key before it leave")
-				*st = rulesState{}
+				a.logf("automated rules update: the automation key changed; the patterns of the key before it leave, and the sequence is counted for this key")
+				*st = rulesState{Seen: st.Seen}
 				os.Remove(kept)
 			}
-			st.Key, a.dirty = sum, true
+			st.Key, a.dirty = key, true
 		}
 		switch raw, err := os.ReadFile(kept); {
 		case err == nil:
-			if _, err := pack.OpenAutoRules(raw, keys...); err == nil {
+			if u, err := pack.OpenAutoRules(raw, keys...); err == nil {
+				if st.note(st.Key, u.Sequence) {
+					a.dirty = true
+				}
+				if st.TookAt.IsZero() {
+					st.TookAt, a.dirty = now.UTC(), true
+				}
 				if a.autoRulesGone {
 					// The key is back: the update is handed over again.
 					a.autoRulesGone, a.autoRulesPlaced = false, false

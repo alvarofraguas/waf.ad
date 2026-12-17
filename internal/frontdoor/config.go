@@ -370,7 +370,9 @@ type Config struct {
 	Auto         map[string]string
 	// AutoLeftOut is the sequence of an automated update that verified
 	// and could not be loaded over this pack, with the reason; 0 for none.
-	AutoLeftOut    uint64
+	AutoLeftOut uint64
+	// autoContent is what each pattern of Auto looks for (SetAuto).
+	autoContent    map[string]autoContent
 	AutoLeftOutWhy string
 	Arming         map[string]cases.Action
 	Patterns       []pack.Pattern

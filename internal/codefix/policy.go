@@ -3,6 +3,7 @@ package codefix
 import (
 	"regexp"
 	"strings"
+	cases "web-edge-agent/internal/case"
 )
 
 // What a model-drafted fix may and may not be (SPEC.md section 11.1).
@@ -23,7 +24,7 @@ import (
 // names the mistake. ok is false for a rule no kind of fix answers; a page
 // such a rule matched is not sent for a fix.
 func FixFor(rule string) (Template, bool) {
-	family, _, _ := strings.Cut(rule, ".")
+	family := cases.Family(rule)
 	t, ok := familyFix[family]
 	return t, ok
 }
