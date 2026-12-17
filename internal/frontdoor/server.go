@@ -1039,7 +1039,7 @@ type txn struct {
 	// (misses.go); body is nil until the body is being read.
 	missRule string
 	query    []Field
-	body     func() []Field
+	body     func() ([]Field, []int32)
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1605,13 +1605,17 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// passedFields are the fields of a held body once it was split. A
 	// value a pattern refuses before that is looked for in what is held.
 	// arriving is the part of the body that was read and is not held yet.
+	// passedUp says which of them are not to be read for a shape
+	// (fieldUnread); it is filled only when shapes are kept.
 	var passedFields []Field
+	var passedUp []int32
 	var arriving []byte
-	tx.body = func() []Field {
+	tx.body = func() (fields []Field, up []int32) {
 		if passedFields != nil || streaming || charset != charsetASCII {
-			return passedFields
+			return passedFields, passedUp
 		}
-		return bodyFields(append(held[:len(held):len(held)], arriving...), req.Get("Content-Type"))
+		fields = bodyFieldsUp(append(held[:len(held):len(held)], arriving...), req.Get("Content-Type"), &up)
+		return fields, up
 	}
 	if req.HasBody {
 		charset, charsetLabel = bodyCharset(req.Get("Content-Type"))
@@ -1817,16 +1821,28 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			ct := req.Get("Content-Type")
 			var fields []Field
 			var bodyShapes []string
+			// up is nil, and nothing is noted, unless shapes are kept.
+			var up *[]int32
+			if rt.vocab != nil && !authPath {
+				up = &passedUp
+			}
 			if charset == charsetWide {
 				for _, text := range decodeWide(held, charsetLabel) {
 					scan.View(text)
-					more := bodyFields(text, ct)
+					first := len(passedUp)
+					more := bodyFieldsUp(text, ct, up)
+					// The entries count from the first field of this text.
+					for i := first; i < len(passedUp); i++ {
+						if passedUp[i] >= 0 {
+							passedUp[i] += int32(len(fields))
+						}
+					}
 					scan.Ends(text, more)
 					fields = append(fields, more...)
 					bodyShapes = valueShapes(bodyShapes, text)
 				}
 			} else {
-				fields = bodyFields(held, ct)
+				fields = bodyFieldsUp(held, ct, up)
 				scan.Ends(held, fields)
 				bodyShapes = valueShapes(bodyShapes, held)
 			}
@@ -1919,7 +1935,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		// The request passed. Its dense shapes are remembered for the
 		// path, and recorded when this source was refused here a moment
 		// ago (misses.go). A path that takes credentials is never read.
-		s.misses.forwarded(rt.vocab, tx.src, tx.canon, queryFields, passedFields, tx.now)
+		s.misses.forwarded(rt.vocab, tx.src, tx.canon, queryFields, passedFields, passedUp, tx.now)
 	}
 
 	if resp.Status == 101 {

@@ -202,6 +202,21 @@ func FuzzNormalize(f *testing.F) {
 				}
 			}
 		}
+		// What the splitters say of the fields beside their names: one
+		// entry for each, the same fields as without, and never a loop.
+		for _, ct := range []string{"application/json", "multipart/form-data; boundary=b", text} {
+			var up []int32
+			with := bodyFieldsUp(data, ct, &up)
+			if without := bodyFields(data, ct); len(with) != len(without) || len(up) != len(with) {
+				t.Fatalf("%q: %d fields, %d without, %d entries", ct, len(with), len(without), len(up))
+			}
+			for i := range with {
+				if up[i] >= int32(i) || up[i] < upUnread {
+					t.Fatalf("%q: field %d is said to be inside field %d", ct, i, up[i])
+				}
+				fieldUnread(with, up, i)
+			}
+		}
 		multipartBoundary(text)
 		decodeBase64(data)
 		tokenNoAlg(text)

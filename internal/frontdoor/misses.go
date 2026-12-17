@@ -288,14 +288,15 @@ func (m *misses) noteRefusal(src netip.Addr, path, family string, now time.Time)
 type shaped struct{ where, shape string }
 
 // shapes returns the dense shapes of the values of fields, each once. A
-// field whose name says it holds a secret is not looked at.
-func (m *misses) shapes(out []shaped, where string, fields []Field, vocab vocabulary) []shaped {
+// field that holds a secret by its name or by a key around it, and the
+// content of an uploaded file, are not looked at (fieldUnread).
+func (m *misses) shapes(out []shaped, where string, fields []Field, up []int32, vocab vocabulary) []shaped {
 	var buf [shapeMax]byte
 	for i, f := range fields {
 		if i >= maxMissFields {
 			break
 		}
-		if len(f.Value) == 0 || secretName([]byte(f.Name)) {
+		if len(f.Value) == 0 || fieldUnread(fields, up, i) {
 			continue
 		}
 		m.computed.Add(1)
@@ -314,12 +315,12 @@ func (m *misses) shapes(out []shaped, where string, fields []Field, vocab vocabu
 // forwarded looks at a request that was sent on to the web server: its
 // dense shapes are remembered for the path, and recorded when its source
 // was refused on that path a moment ago.
-func (m *misses) forwarded(vocab vocabulary, src netip.Addr, path string, query, body []Field, now time.Time) {
+func (m *misses) forwarded(vocab vocabulary, src netip.Addr, path string, query, body []Field, up []int32, now time.Time) {
 	if len(query) == 0 && len(body) == 0 {
 		return
 	}
-	found := m.shapes(nil, "query", query, vocab)
-	found = m.shapes(found, "body", body, vocab)
+	found := m.shapes(nil, "query", query, nil, vocab)
+	found = m.shapes(found, "body", body, up, vocab)
 	if len(found) == 0 {
 		return
 	}
@@ -726,9 +727,82 @@ func (rt *inForce) valueRefused(rule, where string, value []byte) bool {
 	return hasRule(scan.Hits(), rule)
 }
 
+// neverShaped reports a header whose value is never read for a shape: the
+// ones that carry what signs a visitor in, by name, and any header whose
+// name says it holds a secret.
+func neverShaped(name string) bool {
+	switch key := headerKey(name); key {
+	case "cookie", "set-cookie", "authorization", "proxy-authorization":
+		return true
+	default:
+		return secretName([]byte(key))
+	}
+}
+
+const (
+	// missAround is how many bytes are kept on each side of what a rule
+	// matched in a path or a header value, and maxMissMatch the most bytes
+	// of the match itself.
+	missAround   = 16
+	maxMissMatch = 96
+)
+
+// matchWindow returns the part of value that a shape is made of when a rule
+// matched in a path or in a header value: what the rule matched, with
+// missAround bytes on each side. Every byte outside it is replaced by one
+// word, so the shape tells nothing of the rest of the value. match reports
+// whether the rule matches a piece of the value; the place of the match is
+// found by halving, first its end and then its start. ok is false when the
+// rule does not match one piece by itself: no shape is made then.
+func matchWindow(value string, match func(string) bool) (window []byte, ok bool) {
+	if len(value) > maxHeaderWindow || !match(value) {
+		return nil, false
+	}
+	lo, hi := 0, len(value)
+	for lo < hi {
+		if mid := (lo + hi) / 2; match(value[:mid]) {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	end := lo
+	lo, hi = 0, end
+	for lo < hi {
+		if mid := (lo + hi + 1) / 2; match(value[mid:end]) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	start := lo
+	if !match(value[start:end]) {
+		return nil, false
+	}
+	end = min(end, start+maxMissMatch)
+	start, end = max(0, start-missAround), min(len(value), end+missAround)
+	window = make([]byte, 0, end-start+2)
+	if start > 0 {
+		window = append(window, shape.Word)
+	}
+	window = append(window, value[start:end]...)
+	if end < len(value) {
+		window = append(window, shape.Word)
+	}
+	return window, true
+}
+
+// maxHeaderWindow is the longest path or header value a match is looked for
+// in.
+const maxHeaderWindow = 16 << 10
+
 // refusedValue finds the value a pattern rule refused and returns its place
-// and its shape: the path, the header value or the field value that the
-// rule matches by itself. It returns no shape when no one value does.
+// and its shape: for a field, the shape of the value that the rule matches
+// by itself; for the path and for a header, the shape of what the rule
+// matched and the few bytes around it (matchWindow). It returns no shape
+// when no one value does, for a header that is never read (neverShaped),
+// for a field that is not to be read (fieldUnread), and for a rule that
+// matched something else than the value.
 func (tx *txn) refusedValue(rule, place string) (where string, sh []byte) {
 	vocab := tx.rt.vocab
 	of := func(where string, value []byte) (string, []byte) {
@@ -738,25 +812,39 @@ func (tx *txn) refusedValue(rule, place string) (where string, sh []byte) {
 	}
 	switch place {
 	case "path":
-		return of("path", []byte(tx.req.Path))
+		window, ok := matchWindow(tx.req.Path, func(piece string) bool {
+			head := tx.rt.matcher.Head()
+			head.Path(piece)
+			return hasRule(head.Hits(), rule)
+		})
+		if !ok {
+			return "", nil
+		}
+		return of("path", window)
 	case "header":
 		for _, h := range tx.req.Headers {
-			head := tx.rt.matcher.Head()
-			head.Header(h.Name, h.Value)
-			if hasRule(head.Hits(), rule) {
-				return of("header", []byte(h.Value))
+			if neverShaped(h.Name) {
+				continue
+			}
+			window, ok := matchWindow(h.Value, func(piece string) bool {
+				head := tx.rt.matcher.Head()
+				head.Header(h.Name, piece)
+				return hasRule(head.Hits(), rule)
+			})
+			if ok {
+				return of("header", window)
 			}
 		}
 		return "", nil
 	case "method", "host":
 		return "", nil
 	}
-	in := func(where string, fields []Field) (string, []byte) {
+	in := func(where string, fields []Field, up []int32) (string, []byte) {
 		for i, f := range fields {
 			if i >= maxMissFields {
 				break
 			}
-			if len(f.Value) == 0 || len(f.Value) > maxMissValue || secretName([]byte(f.Name)) {
+			if len(f.Value) == 0 || len(f.Value) > maxMissValue || fieldUnread(fields, up, i) {
 				continue
 			}
 			if tx.rt.valueRefused(rule, where, f.Value) {
@@ -766,12 +854,13 @@ func (tx *txn) refusedValue(rule, place string) (where string, sh []byte) {
 		return "", nil
 	}
 	if place != "body" {
-		if where, sh = in("query", tx.query); len(sh) > 0 {
+		if where, sh = in("query", tx.query, nil); len(sh) > 0 {
 			return where, sh
 		}
 	}
 	if place != "query" && tx.body != nil {
-		return in("body", tx.body())
+		fields, up := tx.body()
+		return in("body", fields, up)
 	}
 	return "", nil
 }

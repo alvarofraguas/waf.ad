@@ -305,13 +305,13 @@ func TestMissTablesAreBounded(t *testing.T) {
 	vocab := productVocabulary()
 	q := func(i int) []Field { return []Field{{Name: "q", Value: []byte(denseValue(i))}} }
 	for i := 0; i < maxPassedPaths+500; i++ {
-		m.forwarded(vocab, mustAddr(srcA), "/p/"+strconv.Itoa(i), q(i), nil, now)
+		m.forwarded(vocab, mustAddr(srcA), "/p/"+strconv.Itoa(i), q(i), nil, nil, now)
 	}
 	if len(m.passed) != maxPassedPaths {
 		t.Fatalf("%d paths remembered, want %d", len(m.passed), maxPassedPaths)
 	}
 	for i := 0; i < 3*maxPassedShapes; i++ {
-		m.forwarded(vocab, mustAddr(srcA), "/p/0", q(i), nil, now)
+		m.forwarded(vocab, mustAddr(srcA), "/p/0", q(i), nil, nil, now)
 	}
 	if n := len(m.passed["/p/0"].shapes); n != maxPassedShapes {
 		t.Fatalf("%d shapes remembered for a path, want %d", n, maxPassedShapes)
@@ -333,7 +333,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 		many = append(many, Field{Name: "f", Value: []byte("plain")})
 	}
 	before := m.computed.Load()
-	m.forwarded(vocab, mustAddr(srcA), "/q", many, many, now)
+	m.forwarded(vocab, mustAddr(srcA), "/q", many, many, nil, now)
 	if n := m.computed.Load() - before; n != 2*maxMissFields {
 		t.Fatalf("%d shapes computed for one request, want %d", n, 2*maxMissFields)
 	}

@@ -39,9 +39,28 @@ func contentParam(contentType, key string) string {
 	return ""
 }
 
+// What the splitters say of a field beside its name, for the code that must
+// not read some of them (misses.go). up holds one entry for each field: the
+// index of the field that is the key of the JSON object or list the field
+// is in, upRoot when it is in none, and upUnread for a field that is not to
+// be read whatever its name: the content of an uploaded file, and a JSON
+// value nested deeper than maxKeyDepth.
+const (
+	upRoot      = -1
+	upUnread    = -2
+	maxKeyDepth = 64
+)
+
 // multipartFields splits a multipart body into its parts. A part's file
 // name, when it has one, is returned as a field named "filename".
 func multipartFields(body []byte, boundary string) []Field {
+	return multipartFieldsUp(body, boundary, nil)
+}
+
+// multipartFieldsUp is multipartFields. With up not nil it also says which
+// fields are the content of a file, or the file name of a part whose name
+// says it holds a secret.
+func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 	if boundary == "" || len(boundary) > 200 {
 		return nil
 	}
@@ -84,8 +103,22 @@ func multipartFields(body []byte, boundary string) []Field {
 			name, filename = contentParam(disposition, "name"), contentParam(disposition, "filename")
 		}
 		out = append(out, Field{Name: name, Value: content})
+		if up != nil {
+			if filename != "" {
+				*up = append(*up, upUnread)
+			} else {
+				*up = append(*up, upRoot)
+			}
+		}
 		if filename != "" {
 			out = append(out, Field{Name: "filename", Value: []byte(filename)})
+			if up != nil {
+				if secretName([]byte(name)) {
+					*up = append(*up, upUnread)
+				} else {
+					*up = append(*up, upRoot)
+				}
+			}
 		}
 		if next < 0 {
 			break
@@ -98,13 +131,49 @@ func multipartFields(body []byte, boundary string) []Field {
 // jsonFields walks a JSON document without requiring it to be valid. Every
 // string is unescaped. A string that is an object key names the scalar that
 // follows it; any other string is returned under the key in force.
-func jsonFields(data []byte) []Field {
+func jsonFields(data []byte) []Field { return jsonFieldsUp(data, nil) }
+
+// jsonFieldsUp is jsonFields. With up not nil it also says, for each field,
+// which field is the key of the object or list it is in, so that every key
+// around a value can be asked for.
+func jsonFieldsUp(data []byte, up *[]int32) []Field {
 	var out []Field
 	key := ""
+	// last is the index of the key read last, in is the key of the object
+	// or list being read and stack the keys of those around it. deeper
+	// counts the levels below maxKeyDepth, which are not followed.
+	last, in, deeper := int32(upRoot), int32(upRoot), 0
+	var stack []int32
+	note := func() {
+		if up == nil {
+			return
+		}
+		if deeper > 0 {
+			*up = append(*up, upUnread)
+		} else {
+			*up = append(*up, in)
+		}
+	}
 	i := 0
 	for i < len(data) && len(out) < maxFields {
 		c := data[i]
 		switch {
+		case up != nil && (c == '{' || c == '['):
+			if len(stack) >= maxKeyDepth {
+				deeper++
+			} else {
+				stack = append(stack, in)
+				in = last
+			}
+			i++
+		case up != nil && (c == '}' || c == ']'):
+			if deeper > 0 {
+				deeper--
+			} else if n := len(stack); n > 0 {
+				last, in = in, stack[n-1]
+				stack = stack[:n-1]
+			}
+			i++
 		case c == '"':
 			j := i + 1
 			for j < len(data) && data[j] != '"' {
@@ -124,10 +193,13 @@ func jsonFields(data []byte) []Field {
 			}
 			if k < len(data) && data[k] == ':' {
 				key = string(s)
+				last = int32(len(out))
 				out = append(out, Field{Name: key})
+				note()
 				i = k + 1
 			} else {
 				out = append(out, Field{Name: key, Value: s})
+				note()
 			}
 		case c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'):
 			j := i
@@ -135,6 +207,7 @@ func jsonFields(data []byte) []Field {
 				j++
 			}
 			out = append(out, Field{Name: key, Value: data[i:j]})
+			note()
 			i = j
 		default:
 			i++
@@ -228,19 +301,55 @@ func inflateEach(body []byte, encoding string, limit int64, fn func([]byte)) boo
 // bodyFields splits a held body by its media type. A body with no usable
 // media type is tried as JSON when it looks like JSON, otherwise as a form.
 func bodyFields(body []byte, contentType string) []Field {
+	return bodyFieldsUp(body, contentType, nil)
+}
+
+// bodyFieldsUp is bodyFields. With up not nil it appends one entry for each
+// field it returns (see upRoot); an entry that is an index counts from the
+// first field of this call.
+func bodyFieldsUp(body []byte, contentType string, up *[]int32) (fields []Field) {
 	mt := mediaType(contentType)
+	json := false
 	switch {
 	case strings.HasPrefix(mt, "multipart/"):
-		return multipartFields(body, multipartBoundary(contentType))
+		return multipartFieldsUp(body, multipartBoundary(contentType), up)
 	case jsonMedia(mt):
-		return jsonFields(body)
+		json = true
 	case mt == "application/x-www-form-urlencoded":
-		return formFields(body)
+	default:
+		t := bytes.TrimLeft(body, " \t\r\n")
+		json = len(t) > 0 && (t[0] == '{' || t[0] == '[')
 	}
-	if t := bytes.TrimLeft(body, " \t\r\n"); len(t) > 0 && (t[0] == '{' || t[0] == '[') {
-		return jsonFields(body)
+	if json {
+		return jsonFieldsUp(body, up)
 	}
-	return formFields(body)
+	fields = formFields(body)
+	if up != nil {
+		for range fields {
+			*up = append(*up, upRoot)
+		}
+	}
+	return fields
+}
+
+// fieldUnread reports whether the value of field i must not be read for a
+// shape: its name, or the key of a JSON object or list around it, says it
+// holds a secret, or it is the content of an uploaded file. up is what the
+// splitter said of the fields, or nil when it said nothing.
+func fieldUnread(fields []Field, up []int32, i int) bool {
+	if secretName([]byte(fields[i].Name)) {
+		return true
+	}
+	if i >= len(up) {
+		return false
+	}
+	for p := up[i]; p != upRoot; p = up[p] {
+		if p < 0 || int(p) >= i || secretName([]byte(fields[p].Name)) {
+			return true
+		}
+		i = int(p)
+	}
+	return false
 }
 
 // How the front door reads a body in the character set its Content-Type

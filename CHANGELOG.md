@@ -32,6 +32,14 @@
   the words of the patterns that are not keywords, and such a word is kept
   only as a function that is called (SPEC section 6.11).
 
+- **Telemetry: less is read.** The value of `Cookie`, `Set-Cookie`,
+  `Authorization` and `Proxy-Authorization`, and of a header whose name
+  says it holds a secret, is never read for a shape. A JSON value is left
+  unread when any key around it names a secret, not only the nearest one,
+  and so is the content of an uploaded file. Of a refused path or header
+  value the shape now covers what the rule matched and 16 bytes on each
+  side; the rest is one `W` (SPEC section 6.11).
+
 ### Added
 
 - **Telemetry: sending.** With `telemetry` 2 and `telemetry.pub` in the
