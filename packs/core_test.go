@@ -20,6 +20,8 @@ import (
 
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/rulematch"
+	"web-edge-agent/telemetry/check"
 )
 
 const fixtureHost = "www.fixture.example"
@@ -406,6 +408,83 @@ func TestFoldedCorpusHitsTheNamedPattern(t *testing.T) {
 		}
 	}
 	t.Logf("folded: %d lines", len(corpus))
+}
+
+// TestCheckPackageMatchesAsTheFrontDoor holds telemetry/check, the package a
+// program outside this module asks "would the rules refuse this", to the
+// front door's own answer: for every line of the three corpora, the hits of
+// the request as the front door parses and matches it, a held body's end
+// included, are the hits check.MatchRequest gives, pattern by pattern and
+// place by place.
+func TestCheckPackageMatchesAsTheFrontDoor(t *testing.T) {
+	rule := loadCore(t)
+	m := frontdoor.NewMatcher(rule.Patterns)
+	raw, err := os.ReadFile("rules/core.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := check.Load(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rules.Patterns(); len(got) != len(rule.Patterns) {
+		t.Fatalf("check loads %d patterns, the pack reader %d", len(got), len(rule.Patterns))
+	}
+	key := func(id, where string) string { return id + " at " + where }
+	lines, withHits := 0, 0
+	for _, name := range []string{"indicators.txt", "benign.txt", "folded.txt"} {
+		for _, r := range loadCorpus(t, name) {
+			br := bufio.NewReader(bytes.NewReader(r.raw))
+			req, err := frontdoor.ReadRequest(br, frontdoor.Limits{Hosts: map[string]bool{fixtureHost: true}, MaxBody: 1 << 20})
+			if err != nil {
+				t.Fatalf("%s:%d: %v", name, r.line, err)
+			}
+			body, err := io.ReadAll(br)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var door []string
+			for _, h := range m.MatchHead(req) {
+				door = append(door, key(h.ID, h.Where))
+			}
+			if len(body) > 0 {
+				scan := m.NewBodyScan()
+				scan.Write(body)
+				scan.Finish()
+				scan.Ends(body, nil)
+				for _, h := range scan.Hits() {
+					door = append(door, key(h.ID, h.Where))
+				}
+			}
+			asked := check.Request{Method: req.Method, Host: req.Host, Path: req.Path, Query: req.RawQuery, Body: body}
+			for _, h := range req.Headers {
+				asked.Headers = append(asked.Headers, rulematch.Header{Name: h.Name, Value: h.Value})
+			}
+			var got []string
+			for _, h := range rules.MatchRequest(asked) {
+				got = append(got, key(h.ID, h.Where))
+			}
+			sort.Strings(door)
+			sort.Strings(got)
+			if strings.Join(got, ", ") != strings.Join(door, ", ") {
+				t.Errorf("%s:%d: the front door finds [%s], telemetry/check [%s]", name, r.line, strings.Join(door, ", "), strings.Join(got, ", "))
+			}
+			// What the rolling match alone finds is in it.
+			for _, id := range ids(match(t, m, r, 7)) {
+				if !strings.Contains(strings.Join(got, ", ")+" ", id+" at ") {
+					t.Errorf("%s:%d: telemetry/check does not find %s", name, r.line, id)
+				}
+			}
+			lines++
+			if len(got) > 0 {
+				withHits++
+			}
+		}
+	}
+	if lines < 250 || withHits < 150 {
+		t.Fatalf("%d lines compared, %d of them with a hit", lines, withHits)
+	}
+	t.Logf("%d lines compared, %d with a hit", lines, withHits)
 }
 
 func escapeAll(data []byte) string {
