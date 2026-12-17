@@ -332,13 +332,21 @@ func TestOrdinaryValuesPass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values := 0
+	values, bodyOnly := 0, false
 	for n, line := range strings.Split(string(data), "\n") {
-		if line == "" || strings.HasPrefix(line, "# ") {
+		if strings.HasPrefix(line, "# ") {
+			// A section whose note says so is for a body only.
+			bodyOnly = strings.Contains(line, "(body only")
+			continue
+		}
+		if line == "" {
 			continue
 		}
 		values++
 		for place, raw := range ordinaryRequests(line) {
+			if bodyOnly && place == "query" {
+				continue
+			}
 			for _, w := range []int{1 << 16, 7} {
 				if got := contentRules(t, m, raw, w); len(got) > 0 {
 					t.Errorf("ordinary.txt:%d: refused as %s by %v: %s", n+1, place, got, line)

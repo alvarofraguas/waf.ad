@@ -421,14 +421,20 @@ xss.event-onfocus-query	GET /view?v=%3Cinput+onfocus=fixture()+autofocus%3E
 xss.event-onfocus-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cinput+onfocus=fixture()+autofocus%3E
 xss.js-scheme-query	GET /view?v=javascript:fixture()
 xss.anchor-href-query	GET /view?v=%3Ca+href=javascript:fixture()%3Ea%3C/a%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Ca+href=javascript:fixture()%3Ea%3C/a%3E
 xss.anchor-href-query	GET /view?v=%3Ca+href=https://other.example/%3Efixture%3C/a%3E
 xss.iframe-tag-query	GET /view?v=%3Ciframe+src=//other.example/%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Ciframe+src=//other.example/%3E
 xss.object-tag-query	GET /view?v=%3Cobject+data=//other.example/a%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cobject+data=//other.example/a%3E
 xss.embed-tag-query	GET /view?v=%3Cembed+src=//other.example/a%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cembed+src=//other.example/a%3E
 xss.form-tag-query	GET /view?v=%3Cform+action=//other.example/%3E%3Cinput+name=a%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cform+action=//other.example/%3E%3Cinput+name=a%3E
 xss.base-tag-query	GET /view?v=%3Cbase+href=//other.example/%3E
 xss.base-tag-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cbase+href=//other.example/%3E
 xss.link-tag-query	GET /view?v=%3Clink+rel=stylesheet+href=//other.example/a.css%3E
+xss.active-markup !comment	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Clink+rel=stylesheet+href=//other.example/a.css%3E
 xss.meta-refresh-query	GET /view?v=%3Cmeta+http-equiv=refresh+content=0%3Burl=//other.example/%3E
 xss.meta-refresh-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cmeta+http-equiv=refresh+content=0%3Burl=//other.example/%3E
 xss.meta-refresh-query	GET /view?v=%3Cmeta+content=0%3Burl=//other.example/+http-equiv=refresh%3E
@@ -617,3 +623,16 @@ cmdi.pipe-sp-type-arg-body	POST /api/v1/files	Content-Type: text/plain	BODY see 
 traversal.dotdot-slash-path	GET /static/..%2f..%2fnotes.txt
 traversal.dotdot-semicolon-path	GET /static/..;/notes.txt
 traversal.short-name	GET /a/REPORT~1.DOC
+xss.active-markup	GET /view?v=%3Cp+onclick=fixture()%3Ea%3C/p%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cp+onclick=fixture()%3Ea%3C/p%3E
+xss.active-markup	GET /view?v=%3Cx-fixture+onpointerenter=fixture()%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cx-fixture+onpointerenter=fixture()%3E
+xss.active-markup	GET /view?v=%3Ca+href=%22%26%23106%3Bavascript:fixture()%22%3Ea%3C/a%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Ca+href=%22%26%23106%3Bavascript:fixture()%22%3Ea%3C/a%3E
+xss.active-markup	GET /view?v=%3Cbutton+formaction=//other.example/%3Ea%3C/button%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cbutton+formaction=//other.example/%3Ea%3C/button%3E
+xss.active-markup	GET /view?v=%3Ciframe+srcdoc=%22a%22%3E
+xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Ciframe+srcdoc=%22a%22%3E
+xss.active-markup	POST /api/v1/comments	Content-Type: application/json	BODYESC {"text":"<iframe src=\\"//other.example/\\">"}
+xss.active-markup	POST /api/v1/comments	Content-Type: application/json	BODYESC {"text":"<a href=\\"javascript:fixture()\\">a</a>"}
+xss.active-markup	POST /api/v1/comments	Content-Type: text/html	BODY <p>a</p><form action="//other.example/"><input name=a></form>

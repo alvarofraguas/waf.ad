@@ -185,6 +185,9 @@ func valueShapes(found []string, v []byte) []string {
 	if localURL(v) {
 		add(RuleLocalHost)
 	}
+	if activeMarkup(v) {
+		add(RuleActiveMarkup)
+	}
 	return found
 }
 
@@ -220,6 +223,9 @@ func fieldShapes(found []string, v []byte) []string {
 		}
 		if localURL(d) {
 			add(RuleLocalHost)
+		}
+		if activeMarkup(d) {
+			add(RuleActiveMarkup)
 		}
 	}
 	return found

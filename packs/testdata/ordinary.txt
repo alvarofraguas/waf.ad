@@ -535,3 +535,37 @@ Merhaba, siparişim ne zaman gelir?
 שלום, מתי תגיע ההזמנה?
 नमस्ते, मेरा ऑर्डर कब आएगा?
 สวัสดีครับ สินค้ามาถึงเมื่อไหร่
+
+# Rich text an editor posts (body only: markup in the query is refused)
+<p>Hello <b>world</b>, and <i>welcome</i>.</p>
+<p class="lead">Our <strong>spring</strong> catalogue is <em>out now</em>.</p>
+<h1>Release notes</h1>
+<h2 id="whats-new">What's new</h2>
+<h3>Known issues</h3>
+<ul><li>Faster search</li><li>New colours</li></ul>
+<ol start="3"><li>Open the settings page</li><li>Press Save</li></ol>
+<a href="https://www.fixture.example/guide/install">Read the installation guide</a>
+<a href="/help/faq" title="Frequently asked questions">FAQ</a>
+<a href="mailto:info@fixture.example">Write to us</a>
+<a href="#top">Back to the top</a>
+<a href="../index.html">Back to the index</a>
+<img src="images/logo.png" alt="Our logo" width="200" height="80">
+<img src="https://cdn.fixture.example/img/shop.jpg" alt="The shop">
+<table><thead><tr><th>Item</th><th>Qty</th></tr></thead><tbody><tr><td>Table lamp</td><td align="right">2</td></tr></tbody></table>
+<blockquote>Thanks to everyone who reported problems.</blockquote>
+<pre><code class="language-text">first line
+second line</code></pre>
+<p>Line one<br>Line two<br/>Line three</p>
+<hr>
+<span style="color: #c00; font-weight: bold">Sale ends Friday</span>
+<div class="note"><p>Opening hours: 9-18, Monday to Saturday.</p></div>
+<p>Use <code>Ctrl+S</code> to save, or <kbd>F5</kbd> to reload.</p>
+<p>H<sub>2</sub>O and E = mc<sup>2</sup></p>
+<p>Price: <s>59.80</s> <u>49.90</u> EUR</p>
+<p style="text-align:center"><small>All prices include VAT.</small></p>
+<figure><img src="a.jpg" alt=""><figcaption>The new shop front</figcaption></figure>
+<details><summary>More</summary><p>Only on weekdays.</p></details>
+<p>5 &lt; 7 &amp; 9 &gt; 3</p>
+<video src="clips/intro.mp4" controls width="640"></video>
+<p>The <abbr title="Value added tax">VAT</abbr> rate is 21%.</p>
+<p dir="rtl" lang="ar">مرحبا</p>
