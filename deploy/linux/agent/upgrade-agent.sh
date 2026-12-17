@@ -63,7 +63,7 @@ manifest="" release_pub="" release_pub_sha256="" packsign=""
 # --target and --dir are for the test beside this script: another program
 # path and another data directory.
 target=/usr/local/bin/wea-agent dir=/var/lib/wea-agent
-rules_placed=0
+rules_placed=0 auto_placed=0
 # shellcheck disable=SC2034 # release_pub_sha256 and packsign are read by verify_release
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -125,7 +125,8 @@ record_integrity() {
   [ -f "$dir/integrity.json" ] || return 0
   "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only binary:agent >/dev/null || return 1
   # The rules key this run placed is recorded too, and only then.
-  [ "$rules_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules.pub >/dev/null
+  [ "$rules_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules.pub >/dev/null || return 1
+  [ "$auto_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules-auto.pub >/dev/null
 }
 
 # restart_both: the agent first, because the notifier connects to its socket.
@@ -212,6 +213,13 @@ if [ -n "$manifest" ]; then
   if [ -d "$dir" ] && ! cmp -s "$release_pub" "$dir/rules.pub"; then
     install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
     rules_placed=1
+  fi
+  # The automation key of a release that has one, for automated rules
+  # updates. A release without one leaves the host's file as it is.
+  vr_auto_key
+  if [ -n "$rules_auto_pub" ] && [ -d "$dir" ] && ! cmp -s "$rules_auto_pub" "$dir/rules-auto.pub"; then
+    install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
+    auto_placed=1
   fi
 elif [ -n "$release_pub" ]; then
   die "--release-pub requires --manifest"

@@ -122,6 +122,9 @@ function Save-Integrity {
         if (-not $failed -and $script:rulesPlaced) {
             & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules.pub | Out-Null
         }
+        if (-not $failed -and $script:autoPlaced) {
+            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules-auto.pub | Out-Null
+        }
     } catch { $failed = $true }
     if ($failed) {
         Write-Output "upgrade-agent.ps1: warning: the integrity record was not updated; until it is, the agent reports binary:agent as drift: & '$agentExe' integrity -dir '$DataDir' -config '$(Join-Path $DataDir 'agent.json')' -accept -only binary:agent"
@@ -219,6 +222,7 @@ if ($Rollback) {
 # Set by the manifest when one is given, otherwise taken from -Sha256 below.
 $want = ''
 $script:rulesPlaced = $false
+$script:autoPlaced = $false
 if ($Manifest -ne '') {
     $newExe = Join-Path $BinDir 'agent.exe'
     if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Refuse "agent.exe was not found in $BinDir." }
@@ -235,6 +239,16 @@ if ($Manifest -ne '') {
         if (-not (Test-Path -LiteralPath $rulesPub -PathType Leaf) -or (Get-Sha256 $rulesPub) -ne (Get-Sha256 $ReleasePub)) {
             Copy-Item -LiteralPath $ReleasePub -Destination $rulesPub -Force
             $script:rulesPlaced = $true
+        }
+        # The automation key of a release that has one, for automated rules
+        # updates. A release without one leaves the host's file as it is.
+        try { $rulesAutoPub = Get-WeaRulesAutoKey $Manifest } catch { Refuse "$_" }
+        if ($rulesAutoPub -ne '') {
+            $autoPub = Join-Path $DataDir 'rules-auto.pub'
+            if (-not (Test-Path -LiteralPath $autoPub -PathType Leaf) -or (Get-Sha256 $autoPub) -ne (Get-Sha256 $rulesAutoPub)) {
+                Copy-Item -LiteralPath $rulesAutoPub -Destination $autoPub -Force
+                $script:autoPlaced = $true
+            }
         }
     }
 } elseif ($ReleasePub -ne '') {

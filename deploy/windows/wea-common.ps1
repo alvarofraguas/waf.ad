@@ -106,6 +106,22 @@ function Invoke-WeaReleaseVerify {
     return "release manifest signature verified ($verifier, key $pin)"
 }
 
+# The automation key of the release, the key automated rules updates are
+# verified with (SPEC section 11.6). A release that has one ships it beside
+# the manifest as rules-auto.pub, and the signed manifest lists it on a line
+# "HASH  rules-auto.pub". Call it after Invoke-WeaReleaseVerify: it returns
+# the file, or '' for a release without one. A file that is there and that
+# the manifest does not list is not the release's.
+function Get-WeaRulesAutoKey([string] $Manifest) {
+    $file = Join-Path (Split-Path -Parent $Manifest) 'rules-auto.pub'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
+    $sum = Get-WeaSha256 $file
+    if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  rules-auto.pub")) {
+        throw "$file SHA-256 $sum is not in $Manifest as rules-auto.pub. The release is not authentic. Nothing was changed."
+    }
+    return $file
+}
+
 # Move one file and see that it moved: a move that a file lock or another
 # program refuses must not pass for done.
 function Move-WeaFile([string] $From, [string] $To) {

@@ -314,3 +314,59 @@ func TestWindowsUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 		t.Error("upgrade-frontdoor.ps1 accepts the whole record")
 	}
 }
+
+// The automation key of a release is the file rules-auto.pub beside the
+// manifest, and only when the signed manifest lists it under that name. The
+// agent's install and upgrade scripts place it after the release verified,
+// and the upgrade records it in the integrity record by itself.
+func TestWindowsAutomationKey(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "SHA256SUMS")
+	key := []byte("-----BEGIN PUBLIC KEY-----\nZml4dHVyZSBhdXRvbWF0aW9uIGtleQ==\n-----END PUBLIC KEY-----\n")
+	sum := sha256.Sum256(key)
+	listed := hex.EncodeToString(sum[:]) + "  rules-auto.pub\n"
+	ask := func(lines string) (string, bool) {
+		t.Helper()
+		if err := os.WriteFile(manifest, []byte(strings.Repeat("0", 64)+"  windows-amd64/agent.exe\n"+lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return harness(t, fmt.Sprintf(`    "KEY=[$(Get-WeaRulesAutoKey '%s')]"`, manifest), "WEA_T_LOG="+filepath.Join(t.TempDir(), "icacls.log"))
+	}
+	// A release without the file has no automation key.
+	if out, ok := ask(listed); !ok || !strings.Contains(out, "KEY=[]") {
+		t.Fatalf("no file beside the manifest:\n%s", out)
+	}
+	file := filepath.Join(dir, "rules-auto.pub")
+	if err := os.WriteFile(file, key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, ok := ask(listed); !ok || !strings.Contains(out, "KEY=["+file+"]") {
+		t.Fatalf("a listed key:\n%s", out)
+	}
+	for name, lines := range map[string]string{
+		"not listed":          "",
+		"listed as a program": hex.EncodeToString(sum[:]) + "  windows-amd64/rules-auto.pub\n",
+		"another hash":        strings.Repeat("1", 64) + "  rules-auto.pub\n",
+	} {
+		if out, ok := ask(lines); ok || !strings.Contains(out, "as rules-auto.pub. The release is not authentic") {
+			t.Errorf("%s: want a refusal:\n%s", name, out)
+		}
+	}
+
+	install := code(read(t, filepath.Join("agent", "install-agent.ps1")))
+	verified := strings.Index(install, "Invoke-WeaReleaseVerify")
+	asked := strings.Index(install, "Get-WeaRulesAutoKey $Manifest")
+	placed := strings.Index(install, "Join-Path $DataDir 'rules-auto.pub'")
+	if verified < 0 || asked < verified || placed < asked || strings.Count(install, "Get-WeaRulesAutoKey") != 1 {
+		t.Errorf("install-agent.ps1: verified at %d, the automation key read at %d and placed at %d", verified, asked, placed)
+	}
+	upgrade := code(read(t, filepath.Join("agent", "upgrade-agent.ps1")))
+	verified = strings.Index(upgrade, "Invoke-WeaReleaseVerify")
+	asked = strings.Index(upgrade, "Get-WeaRulesAutoKey $Manifest")
+	if verified < 0 || asked < verified || !strings.Contains(upgrade, "Join-Path $DataDir 'rules-auto.pub'") {
+		t.Errorf("upgrade-agent.ps1: verified at %d, the automation key read at %d", verified, asked)
+	}
+	if !strings.Contains(upgrade, "-accept -only key:rules-auto.pub") || !strings.Contains(upgrade, "$script:autoPlaced = $true") {
+		t.Error("upgrade-agent.ps1 does not record the automation key it placed")
+	}
+}

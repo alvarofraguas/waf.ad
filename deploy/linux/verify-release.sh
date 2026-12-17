@@ -87,6 +87,26 @@ vr_listed() {
     END { exit !found }' "$1" 2>/dev/null
 }
 
+# vr_auto_key: the automation key of the release, the key automated rules
+# updates are verified with (SPEC section 11.6). A release that has one
+# ships it beside the manifest as rules-auto.pub, and the signed manifest
+# lists it on a line "HASH  rules-auto.pub". Call it after verify_release:
+# it sets rules_auto_pub to the file, or to nothing for a release without
+# one. A file that is there and that the manifest does not list is not the
+# release's: the install stops.
+vr_auto_key() {
+  local file got
+  # shellcheck disable=SC2034 # read by the caller
+  rules_auto_pub=""
+  file="$(dirname "$manifest")/rules-auto.pub"
+  [ -f "$file" ] || return 0
+  got="$(vr_hash "$file")"
+  awk -v hash="$got" 'NF == 2 && $1 == hash && $2 == "rules-auto.pub" { found = 1 } END { exit !found }' "$manifest" 2>/dev/null \
+    || die "$file SHA-256 $got is not in $manifest as rules-auto.pub. The release is not authentic. Nothing was changed."
+  # shellcheck disable=SC2034
+  rules_auto_pub="$file"
+}
+
 verify_release() {
   local dirs=() files=() pin got sig cand verifier="" f
   while [ $# -gt 0 ]; do

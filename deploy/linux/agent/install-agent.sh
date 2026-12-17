@@ -399,6 +399,7 @@ if [ -n "$manifest" ]; then
   # shellcheck disable=SC2034 # read by verify_release
   vr_name=install-agent.sh
   verify_release "$bin" "$here" -- "$bin/agent"
+  vr_auto_key
 elif [ "$unverified" -eq 1 ]; then
   [ -z "$release_pub" ] || die "--release-pub requires --manifest"
   echo "install-agent.sh: WARNING: --unverified: $bin/agent is installed without a signed release manifest"
@@ -434,6 +435,11 @@ install -d -m 0750 -o root -g wea-notify "$etc"
 # updates are verified with (SPEC section 11.6). An unverified install
 # places none, and that host takes no rules update.
 [ -z "$manifest" ] || install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
+# The automation key of a release that has one (rules-auto.pub beside the
+# manifest, listed in it): the key automated rules updates are verified
+# with. A release without one places none, and the host takes no automated
+# update.
+[ -z "${rules_auto_pub:-}" ] || install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
 
 front_door_pack="" front_door_group=""
 if [ -d /etc/wea-frontdoor ]; then
