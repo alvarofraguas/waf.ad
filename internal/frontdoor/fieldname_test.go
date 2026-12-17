@@ -122,15 +122,15 @@ func longName() string {
 }
 
 // A field name with white space at an end or a control byte in it is
-// reported, and refused when the pack arms the rule.
+// refused, and reported only when the pack arms the rule alert_only.
 func TestFieldNameRule(t *testing.T) {
 	const formType = "application/x-www-form-urlencoded"
-	s := newSite(t, nil)
+	s := newSite(t, func(p *pack.Pack) { p.Site.Arming[RuleFieldName] = cases.AlertOnly })
 	want(t, s.do(srcA, get("/search?q%20=shoes")), 200)
 	if ev, ok := s.event(RuleFieldName); !ok || ev.Action != cases.AlertOnly || ev.Detail != "query" {
 		t.Fatalf("request.field-name = %+v, %v", ev, ok)
 	}
-	a := newSite(t, func(p *pack.Pack) { p.Site.Arming[RuleFieldName] = cases.Reject })
+	a := newSite(t, nil)
 	multi := func(name string) []byte {
 		return post("/form", "multipart/form-data; boundary=b", []byte("--b\r\nContent-Disposition: form-data; name=\""+name+"\"\r\n\r\nvalue\r\n--b--\r\n"))
 	}

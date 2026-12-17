@@ -17,9 +17,10 @@ import (
 //	                    multipart body that begins or ends with white
 //	                    space, or holds a control byte
 //
-// It is reported when seen and refused when the pack arms it. A space
-// inside a name ("first name") is ordinary, and so is the key of a JSON
-// document, which is data and not the name of a control.
+// It is refused, and reported only when the pack arms it alert_only; like
+// any rule it can be excepted on a path. A space inside a name ("first
+// name") is ordinary, and so is the key of a JSON document, which is data
+// and not the name of a control.
 
 // oddFieldName reports a name that begins or ends with white space or holds
 // a control byte.

@@ -1367,7 +1367,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// The shape of a field name (fieldname.go).
 	for _, f := range queryFields {
 		if oddFieldName(f.Name) {
-			if tx.judge(RuleFieldName, cases.AlertOnly, cases.SourceFrontDoor, "query") {
+			if tx.judge(RuleFieldName, cases.Reject, cases.SourceFrontDoor, "query") {
 				refused = true
 			}
 			break
@@ -1830,7 +1830,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					break
 				}
 				if oddFieldName(f.Name) {
-					if tx.judge(RuleFieldName, cases.AlertOnly, cases.SourceFrontDoor, "body") {
+					if tx.judge(RuleFieldName, cases.Reject, cases.SourceFrontDoor, "body") {
 						refused = true
 					}
 					break
