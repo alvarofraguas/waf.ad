@@ -22,12 +22,14 @@ const (
 	MaxRules = 320 << 10
 )
 
-// RulesGet asks for the published rules update.
+// RulesGet asks for the published rules update. Auto asks for the
+// automated one, which is another file with a sequence of its own.
 type RulesGet struct {
 	Type string `json:"type"`
 	V    int    `json:"v"`
 	ID   uint64 `json:"id"`
 	Have uint64 `json:"have"`
+	Auto bool   `json:"auto,omitempty"`
 }
 
 // RulesGot answers a RulesGet. Read is false when the file could not be
@@ -57,9 +59,10 @@ func (r RulesGot) check() error {
 	return nil
 }
 
-// EncodeRulesGet returns the line that asks for the published update.
-func EncodeRulesGet(id, have uint64) ([]byte, error) {
-	q := RulesGet{Type: TypeRulesGet, V: Version, ID: id, Have: have}
+// EncodeRulesGet returns the line that asks for the published update, or
+// with auto for the published automated update.
+func EncodeRulesGet(id, have uint64, auto bool) ([]byte, error) {
+	q := RulesGet{Type: TypeRulesGet, V: Version, ID: id, Have: have, Auto: auto}
 	if err := q.check(); err != nil {
 		return nil, err
 	}

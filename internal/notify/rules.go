@@ -12,6 +12,10 @@ import (
 // agent as it is: the agent checks the signature and the content.
 const rulesAddress = "https://raw.githubusercontent.com/alvarofraguas/waf.ad/main/packs/rules/core.rules"
 
+// rulesAutoAddress is where the automated rules update is published: the
+// patterns added between two releases, signed with the automation key.
+const rulesAutoAddress = "https://raw.githubusercontent.com/alvarofraguas/waf.ad/main/packs/rules/auto.rules"
+
 // rulesTime bounds the download.
 const rulesTime = 60 * time.Second
 
@@ -20,11 +24,14 @@ const rulesTime = 60 * time.Second
 // quotes a reply.
 func (n *Notifier) rulesGot(ctx context.Context, m wire.RulesGet) []byte {
 	n.advice.mu.Lock()
-	address := n.advice.rules
+	address, what := n.advice.rules, "rules update"
+	if m.Auto {
+		address, what = n.advice.rulesAuto, "automated rules update"
+	}
 	n.advice.mu.Unlock()
 	data, err := n.fetch(ctx, address, wire.MaxRules, rulesTime)
 	if err != nil {
-		n.logf("rulesget %d: the published rules update was not read: %v", m.ID, err)
+		n.logf("rulesget %d: the published %s was not read: %v", m.ID, what, err)
 		data = nil
 	}
 	line, err := wire.EncodeRulesGot(m.ID, data)

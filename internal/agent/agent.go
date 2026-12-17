@@ -252,6 +252,11 @@ type Agent struct {
 	// rulesPlaced is true once the rules update in force was handed to the
 	// front doors after this start.
 	rulesPlaced bool
+	// autoRulesPlaced is the same for the automated rules update, and
+	// autoRules what the front doors last said of its patterns
+	// (rulesauto.go).
+	autoRulesPlaced bool
+	autoRules       *AutoRulesStatus
 	// routes remembers, per site and request path, the file that declares
 	// the route, or "" for none. Memory only.
 	routes map[string]string

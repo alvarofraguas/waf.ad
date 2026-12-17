@@ -55,12 +55,15 @@ type runStatus struct {
 	Drift     []string `json:"drift,omitempty"`
 	// Rings holds, per site, what the front door's ring last showed.
 	Rings map[string]RingRate `json:"rings,omitempty"`
+	// AutoRules is what the front doors last said of the patterns of the
+	// automated rules update; nil when none is in force.
+	AutoRules *AutoRulesStatus `json:"auto_rules,omitempty"`
 }
 
 // runStatus returns what "agent run" writes for "agent status".
 func (a *Agent) runStatus(now time.Time) runStatus {
 	return runStatus{PID: a.env.pid(), At: now.UTC(), NotifierConnected: a.link != nil, NotifierSending: a.link != nil && a.sending,
-		Version: build.Stamp(), BinaryHash: a.binaryHash, Integrity: a.Heartbeat(now).Integrity, Drift: a.drift, Rings: a.rates}
+		Version: build.Stamp(), BinaryHash: a.binaryHash, Integrity: a.Heartbeat(now).Integrity, Drift: a.drift, Rings: a.rates, AutoRules: a.autoRules}
 }
 
 // Tick is one pass of the agent. slow also runs the passes that read a log
@@ -86,6 +89,7 @@ func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 		a.checkReleases(ctx, now)
 		a.watchFixes(ctx, now)
 		a.measureRings(now)
+		a.pollProbation(now)
 		a.recheckEgressSIDs(ctx, now)
 	}
 	every := a.cfg.checksEvery()
@@ -322,6 +326,17 @@ func Status(dir string, w io.Writer, now time.Time) error {
 	fmt.Fprintf(w, "host: %s\n", orDash(host.Host))
 	fmt.Fprintf(w, "host state: %s\n", orDash(host.State))
 	fmt.Fprintf(w, "pack sequence: %s\n", sequence)
+	if u, err := RulesInForce(dir); err == nil && u != nil {
+		fmt.Fprintf(w, "rules update: %d\n", u.Sequence)
+	}
+	if u, err := AutoRulesInForce(dir); err == nil && u != nil {
+		line := fmt.Sprintf("automated rules update: %d", u.Sequence)
+		var run runStatus
+		if ok, _ := readJSON(filepath.Join(dir, FileRun), &run); ok && run.AutoRules != nil && run.AutoRules.Sequence == u.Sequence {
+			line += " (" + run.AutoRules.String() + ")"
+		}
+		fmt.Fprintln(w, line)
+	}
 	fmt.Fprintf(w, "open cases: %d\n", open)
 	for _, s := range cases.States() {
 		if counts[s] > 0 {

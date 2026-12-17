@@ -22,6 +22,12 @@ import (
 // rulesKey installs a throwaway rules key in the agent's directory.
 func rulesKey(t *testing.T, dir string) ed25519.PrivateKey {
 	t.Helper()
+	return keyFile(t, dir, FileRulesKey)
+}
+
+// keyFile writes the public half of a throwaway key as name in dir.
+func keyFile(t *testing.T, dir, name string) ed25519.PrivateKey {
+	t.Helper()
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +36,7 @@ func rulesKey(t *testing.T, dir string) ed25519.PrivateKey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, FileRulesKey), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return key

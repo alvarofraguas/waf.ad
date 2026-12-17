@@ -517,6 +517,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			if err != nil {
 				return err
 			}
+			if agent.IsAutoRules(raw) {
+				u, err := agent.OfferAutoRules(*dir, raw)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(stdout, "automated rules update %d of %s (%d patterns) verified; the running agent checks what it adds and takes it on its next pass\n",
+					u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
+				return nil
+			}
 			u, err := agent.OfferRules(*dir, raw)
 			if err != nil {
 				return err
@@ -525,16 +534,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 				u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
 			return nil
 		}
-		u, err := agent.RulesInForce(*dir)
-		switch {
-		case err != nil:
-			return err
-		case u == nil:
-			fmt.Fprintln(stdout, "no rules update is in force")
-		default:
-			fmt.Fprintf(stdout, "rules update %d of %s (%d patterns) is in force\n", u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
-		}
-		return nil
+		return agent.PrintRules(*dir, stdout)
 	case "egress":
 		remove := fs.Bool("remove", false, "remove the agent's egress table instead of loading it")
 		print := fs.Bool("print", false, "print the commands and run nothing")

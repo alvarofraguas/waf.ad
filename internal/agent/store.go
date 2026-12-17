@@ -163,6 +163,8 @@ type savedState struct {
 	CVE cveState `json:"cve,omitzero"`
 	// Rules is the state of the rules updates (rules.go).
 	Rules rulesState `json:"rules,omitzero"`
+	// RulesAuto is the state of the automated rules updates.
+	RulesAuto rulesState `json:"rules_auto,omitzero"`
 	// DroppedHits counts the hits that were not filed because the book held
 	// its limit of cases.
 	DroppedHits uint64 `json:"dropped_hits,omitempty"`
