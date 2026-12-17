@@ -128,14 +128,19 @@ type Server struct {
 	// probation holds the states of the patterns an automated rules
 	// update brought (probation.go).
 	probation *probation
-	cfgMu     sync.Mutex
-	volume    *volume
-	once      *onceSet
-	share     *concentration
-	misses    *misses // shapes of what passed (misses.go)
-	fixes     atomic.Pointer[edgeSet]
-	fixMu     sync.Mutex
-	Stats     Stats
+	// told is the second tracker, of what telemetry tells of those
+	// patterns: it is given the matches counted for telemetry only.
+	// toldOn is true while the level of the setting is not 0.
+	told   *probation
+	toldOn atomic.Bool
+	cfgMu  sync.Mutex
+	volume *volume
+	once   *onceSet
+	share  *concentration
+	misses *misses // shapes of what passed (misses.go)
+	fixes  atomic.Pointer[edgeSet]
+	fixMu  sync.Mutex
+	Stats  Stats
 
 	mu       sync.Mutex
 	dedupe   map[string]dedupeEntry
@@ -222,7 +227,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		opt.WriteTimeout = min(opt.BackendTimeout, 60*time.Second)
 	}
 	s := &Server{
-		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
+		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), told: newTold(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
 		dedupe: map[string]dedupeEntry{}, inflight: map[string]bool{}, conns: map[net.Conn]bool{},
 		busy: make(chan struct{}, busySlots), rejectBuckets: map[string]*rejectBucket{},
 	}
@@ -275,6 +280,9 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		// pattern then starts in observe again.
 		if rec, err := ReadProbation(opt.StateDir); err == nil {
 			s.probation.restore(rec)
+			if rec != nil && cfg.Telemetry != TelemetryOff {
+				s.told.restore(rec.Told)
+			}
 		}
 		if cfg.Telemetry == TelemetryOff {
 			// Nothing is kept at level 0, also not from a run before.
@@ -316,6 +324,14 @@ func (s *Server) SetConfig(cfg *Config) {
 	}
 	s.observe.Sync(cfg, s.opt.Now())
 	s.probation.Sync(cfg, s.opt.Now())
+	if cfg.Telemetry != TelemetryOff {
+		s.told.Sync(cfg, s.opt.Now())
+	} else if s.told.reset() {
+		// Off: the states and the counts kept for telemetry are dropped,
+		// and the record is written without them.
+		s.probation.touch(true)
+	}
+	s.toldOn.Store(cfg.Telemetry != TelemetryOff)
 	s.hold.SetShare(cfg.HoldShare)
 	s.rt.Store(rt)
 }
@@ -358,7 +374,11 @@ func (s *Server) SaveState() error {
 		}
 	}
 	s.observe.mu.Unlock()
-	perr := s.probation.save(s.opt.StateDir)
+	var told *probation
+	if s.toldOn.Load() {
+		told = s.told
+	}
+	perr := s.probation.save(s.opt.StateDir, told)
 	if err := writeState(s.opt.StateDir, st); err != nil {
 		return err
 	}
@@ -397,6 +417,7 @@ func (s *Server) Tick() {
 		fmt.Fprintln(s.opt.Log, "frontdoor: the day's shapes were not written:", err)
 	}
 	s.probation.Tick(now)
+	s.told.Tick(now)
 }
 
 // emit copies a hit into the reserved queue. An identical hit inside the
@@ -1081,6 +1102,11 @@ type txn struct {
 	// autoSeen are the automated patterns that matched this request and
 	// did not refuse it (probation.go).
 	autoSeen []string
+	// autoTold are the automated patterns whose match in this request is
+	// counted for telemetry, and autoRefused is true when such a pattern
+	// refused the request.
+	autoTold    []string
+	autoRefused bool
 	// reflect holds the markup this request carries, for the response to
 	// be searched for (reflect.go). Nil when it carries none.
 	reflect *reflection
@@ -1116,11 +1142,17 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
 	auto := autoSum != ""
-	if auto && !tx.s.probation.match(rule, autoSum, tx.src, tx.now, tx.hitCounted(rule, detail)) {
+	if auto && tx.s.told.active.Load() && tx.hitCounted(rule, detail) {
+		// A match that is counted for telemetry is given to the tracker
+		// of what telemetry tells; no other match is.
+		tx.s.told.Match(rule, autoSum, tx.src, tx.now)
+		tx.autoTold = append(tx.autoTold, rule)
+	}
+	if auto && !tx.s.probation.Match(rule, autoSum, tx.src, tx.now) {
 		// A pattern on probation that does not refuse yet is counted in
-		// the probation record, per day, and nowhere else: its match is
-		// no record of the hit queue, no line of the event log and not
-		// the rule the reject log names for this request.
+		// the probation record and nowhere else: its match is no record
+		// of the hit queue, no line of the event log and not the rule
+		// the reject log names for this request.
 		tx.autoSeen = append(tx.autoSeen, rule)
 		return false
 	}
@@ -1159,6 +1191,12 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	}
 	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) {
 		tx.s.probation.Refused(tx.src, tx.now)
+		if tx.s.told.active.Load() && tx.refusalRead(rule, from, detail) {
+			tx.s.told.Refused(tx.src, tx.now)
+		}
+	}
+	if auto {
+		tx.autoRefused = true
 	}
 	return true
 }
@@ -1320,7 +1358,9 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	tx := &txn{s: s, rt: rt, cfg: cfg, now: s.opt.Now(), req: req}
 	tx.src = source(cfg, cs.peer.Addr(), req)
 	s.Stats.Requests.Add(1)
-	s.probation.Request(tx.src, tx.now, relayed(cfg, cs.peer.Addr(), req))
+	relay := relayed(cfg, cs.peer.Addr(), req)
+	s.probation.Request(tx.src, tx.now, relay)
+	s.told.Request(tx.src, tx.now, relay)
 	if tx.src != cs.peer.Addr() && s.opt.Refused != nil && s.opt.Refused(tx.src) {
 		// A refused source is closed as it connects. One that comes
 		// through a trusted hop shares the hop's connection, so it is
@@ -1387,6 +1427,12 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped))
 		if tx.flags&FlagRejected == 0 {
 			s.probation.Done(tx.now, tx.autoSeen)
+		}
+		if tx.flags&FlagRejected == 0 || tx.autoRefused {
+			// What an automated pattern refused is a request the tracker
+			// of what telemetry tells takes as forwarded: there the
+			// pattern may still be observed.
+			s.told.Done(tx.now, tx.autoTold)
 		}
 		s.logRequest(cfg, tx.now, tx.src, req.Method, path, status, tx.flags)
 	}()

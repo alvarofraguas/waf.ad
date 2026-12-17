@@ -330,6 +330,11 @@ func probationFile(t *testing.T, dir string, seq uint64, patterns map[string]*fr
 
 func probationRecord(t *testing.T, dir string, rec frontdoor.ProbationRecord) {
 	t.Helper()
+	if rec.Told == nil && len(rec.Patterns) > 0 {
+		// The fixture's front door told of its patterns what it does on
+		// them.
+		rec.Told = &frontdoor.ProbationRecord{Schema: rec.Schema, Sequence: rec.Sequence, Patterns: rec.Patterns}
+	}
 	data, err := json.Marshal(rec)
 	if err != nil {
 		t.Fatal(err)

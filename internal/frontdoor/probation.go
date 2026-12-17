@@ -76,6 +76,19 @@ import (
 // The states are kept per pattern id in FileProbation and survive a
 // restart. A pattern an update no longer carries loses its state, and with
 // no automated update in force there are none.
+//
+// What telemetry tells of a pattern is not read from these states. A second
+// tracker (Server.told) is given the matches that are counted for telemetry
+// and nothing of the others (txn.hitCounted): a match on a path that takes
+// credentials, in a header that is never read or in a field that is not to
+// be read does not reach it, and neither does the refusal by another rule
+// in such a place. It follows the same rules from the same start, and its
+// states and its counts of the day are the "told" part of the record. The
+// agent makes the "hits" records from that part alone, so the state such a
+// record names, and the day it changes on, are those of a pattern that the
+// uncounted matches never touched. The second tracker runs while the level
+// of the setting "telemetry" is not 0, and starts every pattern in observe
+// when the level leaves 0.
 const (
 	// ProbationWindow is how long before or after a match the refusal by
 	// another rule may be.
@@ -150,9 +163,9 @@ type ProbationPattern struct {
 	Since   time.Time `json:"since"`
 	Changed time.Time `json:"changed,omitzero"`
 	Until   time.Time `json:"until,omitzero"`
-	// Matched counts the requests it matched in all, Seen those of its
-	// time in observe, and Days those of the last days, by UTC date,
-	// without the matches in a place that is never read for telemetry.
+	// Matched counts the requests it matched in all, and Seen those of
+	// its time in observe. Days counts those of the last days, by UTC
+	// date, and is kept in the told part of the record only.
 	Matched uint64            `json:"matched,omitempty"`
 	Seen    uint64            `json:"seen,omitempty"`
 	Days    map[string]uint64 `json:"days,omitempty"`
@@ -244,6 +257,10 @@ type ProbationRecord struct {
 	Noted map[string]*ProbationNoted `json:"noted,omitempty"`
 	// LeftOut is set when an automated update could not be loaded.
 	LeftOut *ProbationLeftOut `json:"left_out,omitempty"`
+	// Told is the record of the second tracker, the one that is given the
+	// matches counted for telemetry and no others. It is there while the
+	// level of the setting "telemetry" is not 0, and holds no Told itself.
+	Told *ProbationRecord `json:"told,omitempty"`
 }
 
 // Counts returns how many patterns are in each state.
@@ -283,8 +300,22 @@ func ReadProbation(dir string) (*ProbationRecord, error) {
 	if r.Schema != probationSchema {
 		return nil, errors.New("frontdoor: the probation record has another schema")
 	}
+	if err := r.check(); err != nil {
+		return nil, err
+	}
+	if r.Told != nil {
+		if err := r.Told.check(); err != nil {
+			return nil, err
+		}
+		r.Told.Told = nil
+	}
+	return &r, nil
+}
+
+// check bounds one part of a record that was read and settles its states.
+func (r *ProbationRecord) check() error {
 	if len(r.Patterns) > pack.MaxAutoPatterns || len(r.Held) > maxHeldSums || len(r.Noted) > maxNoted {
-		return nil, errors.New("frontdoor: the probation record holds more than an automated update may bring")
+		return errors.New("frontdoor: the probation record holds more than an automated update may bring")
 	}
 	for id, p := range r.Patterns {
 		if p == nil {
@@ -297,7 +328,7 @@ func ReadProbation(dir string) (*ProbationRecord, error) {
 			p.State = ProbationObserve
 		}
 	}
-	return &r, nil
+	return nil
 }
 
 // SetAuto marks the patterns an automated rules update added to this
@@ -328,6 +359,9 @@ type probation struct {
 	// active is false while no automated update is in force: a request
 	// then pays one atomic read.
 	active atomic.Bool
+	// days is true for the tracker that keeps the count of each day (the
+	// one of what telemetry tells).
+	days bool
 
 	mu       sync.Mutex
 	sequence uint64
@@ -530,6 +564,36 @@ func (p *probation) shared(src netip.Addr, now time.Time) bool {
 	}
 	total := p.reqTotal.sum()
 	return total >= sharedMin && c.n.sum()*100 > sharedPercent*total
+}
+
+// newTold returns the tracker of what telemetry tells.
+func newTold() *probation {
+	p := newProbation()
+	p.days = true
+	return p
+}
+
+// reset drops everything the tracker holds: the tracker of what telemetry
+// tells, when the level is 0. It reports whether there was anything.
+func (p *probation) reset() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	had := len(p.live)+len(p.held)+len(p.noted) > 0 || p.sequence != 0
+	p.active.Store(false)
+	p.sequence, p.nAwaited, p.heldBytes, p.leftOut, p.dirty = 0, 0, 0, nil, false
+	clear(p.live)
+	clear(p.awaited)
+	clear(p.waiting)
+	clear(p.refused)
+	clear(p.held)
+	clear(p.noted)
+	clear(p.content)
+	clear(p.reqs)
+	clear(p.passed)
+	p.reqSlot, p.reqTotal, p.forwarded = 0, buckets{}, buckets{}
+	return had
 }
 
 // restore takes the record of the state directory.
@@ -841,15 +905,6 @@ func (p *probation) forget(id string, now time.Time) {
 // configuration that is on its way in or out) is in observe: it never
 // refuses.
 func (p *probation) Match(id, sum string, src netip.Addr, now time.Time) (refuses bool) {
-	return p.match(id, sum, src, now, true)
-}
-
-// match is Match. counted says whether the match adds to the count of the
-// day, the number the agent reads for telemetry: a match in a place that is
-// never read for telemetry (a path that takes credentials, a header or a
-// field that holds a secret) does not. Everything else the match does, it
-// does either way: the pattern is judged, noted and moved as before.
-func (p *probation) match(id, sum string, src netip.Addr, now time.Time, counted bool) (refuses bool) {
 	if !p.active.Load() {
 		return false
 	}
@@ -860,7 +915,7 @@ func (p *probation) match(id, sum string, src netip.Addr, now time.Time, counted
 		return false
 	}
 	e.Matched++
-	if counted {
+	if p.days {
 		if e.Days == nil {
 			e.Days = map[string]uint64{}
 		}
@@ -992,12 +1047,44 @@ func (p *probation) Tick(now time.Time) {
 // record returns what is written to the state directory, or nil when
 // nothing changed since the last one.
 func (p *probation) record() []byte {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.dirty {
+	return probationFile(p, nil)
+}
+
+// probationFile is the record of a tracker and, when told is not nil, of
+// the tracker of what telemetry tells with it. It returns nil when neither
+// changed since the last one.
+func probationFile(p, told *probation) []byte {
+	r, changed := p.snapshot()
+	if told != nil {
+		t, c := told.snapshot()
+		r.Told, changed = t, changed || c
+	}
+	if !changed {
 		return nil
 	}
-	r := ProbationRecord{Schema: probationSchema, Sequence: p.sequence, Patterns: make(map[string]*ProbationPattern, len(p.live)),
+	data, err := json.Marshal(r)
+	if err != nil {
+		p.touch(true)
+		return nil
+	}
+	return data
+}
+
+// touch marks the tracker as changed since its last record, or not.
+func (p *probation) touch(changed bool) {
+	p.mu.Lock()
+	p.dirty = p.dirty || changed
+	p.mu.Unlock()
+}
+
+// snapshot returns the tracker's record and whether it changed since the
+// last one, and takes it as written.
+func (p *probation) snapshot() (*ProbationRecord, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	changed := p.dirty
+	p.dirty = false
+	r := &ProbationRecord{Schema: probationSchema, Sequence: p.sequence, Patterns: make(map[string]*ProbationPattern, len(p.live)),
 		LeftOut: p.leftOut}
 	for _, h := range p.held {
 		r.Held = append(r.Held, *h)
@@ -1025,24 +1112,19 @@ func (p *probation) record() []byte {
 			c.Awaited[src.String()] = at
 		}
 	}
-	data, err := json.Marshal(r)
-	if err != nil {
-		return nil
-	}
-	p.dirty = false
-	return data
+	return r, changed
 }
 
-// save writes the record, whole or not at all.
-func (p *probation) save(dir string) error {
-	data := p.record()
+// save writes the record, whole or not at all. told is the tracker of what
+// telemetry tells, or nil when the level is 0: the record then has no such
+// part.
+func (p *probation) save(dir string, told *probation) error {
+	data := probationFile(p, told)
 	if data == nil {
 		return nil
 	}
 	if err := writeDurable(filepath.Join(dir, FileProbation), data, 0o600); err != nil {
-		p.mu.Lock()
-		p.dirty = true
-		p.mu.Unlock()
+		p.touch(true)
 		return err
 	}
 	return nil

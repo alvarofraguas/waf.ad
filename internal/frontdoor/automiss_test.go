@@ -1,6 +1,7 @@
 package frontdoor
 
 import (
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func TestAutomatedPatternAndTheShapesOfWhatPassed(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, err := ReadProbation(dir)
-	if err != nil || rec == nil || rec.Patterns[autoQueryID] == nil || rec.Patterns[autoQueryID].Days[day] != 1 || rec.Patterns[autoCommandID].Days[day] != 1 {
+	if err != nil || rec == nil || rec.Told == nil || rec.Told.Patterns[autoQueryID] == nil || rec.Told.Patterns[autoQueryID].Days[day] != 1 || rec.Told.Patterns[autoCommandID].Days[day] != 1 {
 		t.Fatalf("the day's counts: %+v, %v", rec, err)
 	}
 
@@ -193,7 +194,7 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 		}
 		matched, counted = map[string]uint64{}, map[string]uint64{}
 		for id, pt := range rec.Patterns {
-			matched[id], counted[id] = pt.Matched, pt.Days[day]
+			matched[id], counted[id] = pt.Matched, rec.Told.Patterns[id].Days[day]
 		}
 		return matched, counted
 	}
@@ -230,5 +231,166 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 		if step.counted && grew != 1 || !step.counted && grew != 0 {
 			t.Fatalf("%s: the count of the day grew by %d", step.what, grew)
 		}
+	}
+}
+
+// What telemetry tells of a pattern follows from its counted matches only.
+// A pattern that matched nowhere but in places that are never read (a
+// field named as a secret, a path that takes credentials, each header that
+// is never read) has, from one source and from three, the told record of a
+// pattern that matched nothing: the same state, the same times, on every
+// day up to the one both move to refuse. As a rule it is judged as before:
+// it waits, or is held, on the matches it had.
+func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
+	type place struct {
+		id, where string
+		req       func(mark string) []byte
+	}
+	esc := url.QueryEscape
+	header := func(line string) func(string) []byte {
+		return func(mark string) []byte { return get("/search?q=1", line+mark) }
+	}
+	places := []place{
+		{"auto.sqli-fixture-field", "query", func(m string) []byte { return get("/search?page=2&password=" + esc(m)) }},
+		{"auto.sqli-fixture-login", "query", func(m string) []byte { return get("/login?q=" + esc(m)) }},
+		{"auto.sqli-fixture-cookie", "header", header("Cookie: note=")},
+		{"auto.sqli-fixture-setcookie", "header", header("Set-Cookie: note=")},
+		{"auto.sqli-fixture-authz", "header", header("Authorization: Bearer ")},
+		{"auto.sqli-fixture-proxyauthz", "header", header("Proxy-Authorization: Basic ")},
+		{"auto.sqli-fixture-named", "header", header("X-Api-Key: ")},
+	}
+	const never = "auto.sqli-fixture-never"
+	for _, sources := range []int{1, 3} {
+		t.Run(strconv.Itoa(sources), func(t *testing.T) {
+			dir := t.TempDir()
+			s := newSite(t, nil, func(o *Options) { o.StateDir = dir })
+			p := fixturePack(t)
+			mark := func(id string) string { return "<fixture|" + strings.TrimPrefix(id, "auto.sqli-fixture-") + ">" }
+			added := []pack.Pattern{{ID: never, Where: "query", Match: []byte(mark(never))}}
+			for _, pl := range places {
+				pt := pack.Pattern{ID: pl.id, Where: pl.where, Match: []byte(mark(pl.id))}
+				if pl.where == "header" {
+					pt.Header = "*"
+				}
+				added = append(added, pt)
+			}
+			p.Rule.Patterns = append(p.Rule.Patterns, added...)
+			cfg, err := FromPack(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.SetAuto(1, added)
+			cfg.Telemetry = TelemetrySend
+			s.cfg = cfg
+			s.srv.SetConfig(cfg)
+
+			same := func(when string) *ProbationRecord {
+				t.Helper()
+				s.srv.Tick()
+				if err := s.srv.SaveState(); err != nil {
+					t.Fatal(err)
+				}
+				rec, err := ReadProbation(dir)
+				if err != nil || rec == nil || rec.Told == nil || rec.Told.Patterns[never] == nil {
+					t.Fatalf("%s: the record: %+v, %v", when, rec, err)
+				}
+				told := func(id string) string {
+					c := *rec.Told.Patterns[id]
+					c.Sum = ""
+					data, _ := json.Marshal(c)
+					return string(data)
+				}
+				for _, pl := range places {
+					if got, want := told(pl.id), told(never); got != want {
+						t.Fatalf("%s: telemetry tells of %s\n%s\nand of a pattern that matched nothing\n%s", when, pl.id, got, want)
+					}
+					if rec.Patterns[pl.id].Matched == 0 {
+						t.Fatalf("%s: %s was not judged as a rule", when, pl.id)
+					}
+				}
+				if len(rec.Told.Held) != 0 || len(rec.Told.Noted) != 0 {
+					t.Fatalf("%s: held %+v and noted %+v are kept for telemetry", when, rec.Told.Held, rec.Told.Noted)
+				}
+				return rec
+			}
+			for round := 0; round < 2; round++ {
+				for _, pl := range places {
+					for n := 0; n < sources; n++ {
+						want(t, s.do("203.0.113."+strconv.Itoa(10+n), pl.req(mark(pl.id))), 200)
+					}
+				}
+				s.advance(time.Minute)
+			}
+			same("after the matches")
+			s.advance(ProbationWindow + time.Minute)
+			rec := same("after the window")
+			for _, pl := range places {
+				// The rule itself is where its matches put it.
+				e := rec.Patterns[pl.id]
+				if sources == 1 && !e.Waiting() || sources == 3 && (e.State != ProbationHeld || e.Reason != HeldSources) {
+					t.Fatalf("%s as a rule, %d sources: %+v", pl.id, sources, e)
+				}
+			}
+			if got := rec.Told.Patterns[never].State; got != ProbationObserve {
+				t.Fatalf("a pattern that matched nothing is told as %s", got)
+			}
+			s.advance(ProbationAge)
+			if got := same("after a day").Told.Patterns[places[0].id].State; got != ProbationObserve {
+				t.Fatalf("after a day it is told as %s", got)
+			}
+			s.advance(ProbationQuiet - ProbationAge)
+			if got := same("after a week").Told.Patterns[places[0].id].State; got != ProbationRefuse {
+				t.Fatalf("after a week it is told as %s", got)
+			}
+		})
+	}
+}
+
+// The states and counts kept for telemetry are there while the level is not
+// 0: at 0 the record holds the states of the rules and nothing else, also
+// when the level was higher before.
+func TestToldPartIsNotKeptAtLevelZero(t *testing.T) {
+	const id, mark = "auto.sqli-fixture-q", "<fixture|counted>"
+	dir := t.TempDir()
+	s := newSite(t, nil, func(o *Options) { o.StateDir = dir })
+	p := fixturePack(t)
+	added := []pack.Pattern{{ID: id, Where: "query", Match: []byte(mark)}}
+	p.Rule.Patterns = append(p.Rule.Patterns, added...)
+	at := func(level int) *ProbationRecord {
+		t.Helper()
+		cfg, err := FromPack(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.SetAuto(1, added)
+		cfg.Telemetry = level
+		s.cfg = cfg
+		s.srv.SetConfig(cfg)
+		want(t, s.do(srcA, get("/search?q="+url.QueryEscape(mark))), 200)
+		if err := s.srv.SaveState(); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := ReadProbation(dir)
+		if err != nil || rec == nil || rec.Patterns[id] == nil {
+			t.Fatalf("level %d: %+v, %v", level, rec, err)
+		}
+		if rec.Patterns[id].Days != nil {
+			t.Fatalf("level %d: the record of the rule counts days: %+v", level, rec.Patterns[id])
+		}
+		return rec
+	}
+	day := s.now.UTC().Format(time.DateOnly)
+	if rec := at(TelemetryOff); rec.Told != nil {
+		t.Fatalf("level 0: %+v is kept for telemetry", rec.Told)
+	}
+	if rec := at(TelemetryKeep); rec.Told == nil || rec.Told.Patterns[id].Days[day] != 1 {
+		t.Fatalf("level 1: %+v", rec.Told)
+	}
+	if rec := at(TelemetryOff); rec.Told != nil || rec.Patterns[id].Matched != 3 {
+		t.Fatalf("back at level 0: %+v is kept for telemetry, the rule matched %d", rec.Told, rec.Patterns[id].Matched)
+	}
+	// And nothing of before comes back with the level.
+	if rec := at(TelemetrySend); rec.Told == nil || rec.Told.Patterns[id].Days[day] != 1 || rec.Told.Patterns[id].Matched != 1 {
+		t.Fatalf("level 2 again: %+v", rec.Told.Patterns[id])
 	}
 }

@@ -1189,6 +1189,17 @@ func (tx *txn) hitCounted(rule, place string) bool {
 	return held || !unread
 }
 
+// refusalRead reports whether the refusal by another rule at place is one
+// the tracker of what telemetry tells is given as a second opinion: not on
+// a path that takes credentials, and for a pattern only where its match
+// would be counted (hitCounted).
+func (tx *txn) refusalRead(rule string, from cases.Source, place string) bool {
+	if tx.flags&FlagAuthPath != 0 {
+		return false
+	}
+	return from != cases.SourcePackPattern || tx.hitCounted(rule, place)
+}
+
 // maxHeaderWindow is the longest path or header value a match is looked for
 // in.
 const maxHeaderWindow = 16 << 10

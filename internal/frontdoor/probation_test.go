@@ -389,7 +389,7 @@ func TestProbationSurvivesRestart(t *testing.T) {
 	p.Tick(stop)
 	probMatch(p, d, probC, stop)
 	probMatch(p, a, probC, stop)
-	if err := p.save(dir); err != nil {
+	if err := p.save(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -400,8 +400,8 @@ func TestProbationSurvivesRestart(t *testing.T) {
 	if o, r, h := rec.Counts(); o != 1 || r != 1 || h != 1 {
 		t.Fatalf("counts: observe %d, refuse %d, held %d", o, r, h)
 	}
-	if n := rec.Patterns[a].Days[stop.Format(time.DateOnly)]; n != 1 {
-		t.Fatalf("hits of the day: %d", n)
+	if rec.Told != nil || rec.Patterns[a].Days != nil {
+		t.Fatalf("the record of the rules holds what is kept for telemetry: %+v", rec.Patterns[a])
 	}
 
 	q := newProbation()
@@ -708,7 +708,7 @@ func TestProbationRecordsAnUpdateLeftOut(t *testing.T) {
 	without := probConfig(0)
 	without.AutoLeftOut, without.AutoLeftOutWhy = 7, "a fixture reason"
 	p.Sync(without, probStart)
-	if err := p.save(dir); err != nil {
+	if err := p.save(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	rec, err := ReadProbation(dir)
@@ -716,7 +716,7 @@ func TestProbationRecordsAnUpdateLeftOut(t *testing.T) {
 		t.Fatalf("record: %+v, %v", rec, err)
 	}
 	p.Sync(probConfig(8, "auto.fixture-a-path"), probStart.Add(time.Hour))
-	if err := p.save(dir); err != nil {
+	if err := p.save(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rec, err := ReadProbation(dir); err != nil || rec == nil || rec.LeftOut != nil || rec.Sequence != 8 {
@@ -799,7 +799,7 @@ func TestProbationNotedSourcesOutliveAWithdrawal(t *testing.T) {
 		// A match whose answer is still open when the pattern leaves.
 		p.Match(one.ID, one.Sum(), probB, probStart.Add(time.Hour))
 		p.Sync(probConfigOf(2, probPattern("auto.fixture-other-path")), probStart.Add(time.Hour+time.Minute))
-		if err := p.save(dir); err != nil {
+		if err := p.save(dir, nil); err != nil {
 			t.Fatal(err)
 		}
 		rec, err := ReadProbation(dir)
@@ -1001,10 +1001,9 @@ func TestAutomatedMatchesLeaveTheHitQueueAlone(t *testing.T) {
 			t.Fatalf("an event of %s", ev.Rule)
 		}
 	}
-	day := s.now.UTC().Format(time.DateOnly)
 	for _, id := range []string{"auto.fixture-seen-marker", "auto.fixture-held-marker"} {
-		if n := s.srv.probation.live[id].Days[day]; n < 500 {
-			t.Fatalf("%s: %d matches of the day in the probation record", id, n)
+		if n := s.srv.probation.live[id].Matched; n < 500 {
+			t.Fatalf("%s: %d matches in the probation record", id, n)
 		}
 	}
 
@@ -1311,7 +1310,7 @@ func TestReadProbationDoesNotFollowALink(t *testing.T) {
 	dir, elsewhere := t.TempDir(), t.TempDir()
 	p := newProbation()
 	p.Sync(probConfig(1, probID), probStart)
-	if err := p.save(elsewhere); err != nil {
+	if err := p.save(elsewhere, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rec, err := ReadProbation(elsewhere); err != nil || rec == nil {

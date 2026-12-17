@@ -398,18 +398,29 @@ func (a *Agent) autoIDs() (uint64, map[string]bool) {
 }
 
 // AutoRuleHits returns, for each pattern of the automated update in force,
-// its state on this host (observe, waiting, refuse or held) and how many
-// requests it matched on day (a UTC date, "2006-01-02"), over all front
-// doors. The telemetry sender calls it
-// for the day that ended; it holds a pattern id, a state and a number, and
-// nothing of a request. An id a front door's record holds that the update
-// in force does not carry is left out. The list is sorted by id.
+// the state telemetry tells of it (observe, waiting, refuse or held) and
+// how many counted requests it matched on day (a UTC date, "2006-01-02"),
+// over all front doors. The telemetry sender calls it for the day that
+// ended; it holds a pattern id, a state and a number, and nothing of a
+// request. Both the state and the number are read from the told part of a
+// front door's record, which follows from the matches counted for
+// telemetry and from no others: the state the pattern has as a rule, which
+// "agent status" and the case of a held pattern tell the operator, is not
+// read here. A front door whose record has no such part adds nothing. An
+// id a record holds that the update in force does not carry is left out.
+// The list is sorted by id.
 func (a *Agent) AutoRuleHits(day string) []AutoRuleHits {
 	_, ids := a.autoIDs()
 	if ids == nil {
 		return nil
 	}
-	return autoRuleHits(probationRecords(a.cfg.Sites), ids, day)
+	var told []siteProbation
+	for _, r := range probationRecords(a.cfg.Sites) {
+		if r.rec.Told != nil {
+			told = append(told, siteProbation{r.site, r.rec.Told})
+		}
+	}
+	return autoRuleHits(told, ids, day)
 }
 
 func autoRuleHits(recs []siteProbation, ids map[string]bool, day string) []AutoRuleHits {
