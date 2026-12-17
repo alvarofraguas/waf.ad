@@ -1402,3 +1402,67 @@ func TestAutomatedPatternThroughARelay(t *testing.T) {
 	want(t, s.do(srcC, get("/-one-marker")), 200)
 	want(t, s.do(srcC, get("/-two-marker")), 200)
 }
+
+// The record is written while requests are judged: one goroutine matches
+// and one saves, for the tracker of the rules and for the one of what
+// telemetry tells. What is written shares no map and no slice with a
+// tracker, so the two never touch the same memory (run with -race).
+func TestProbationIsSavedWhileRequestsMatch(t *testing.T) {
+	const a, b = "auto.fixture-a-path", "auto.fixture-b-path"
+	dir := t.TempDir()
+	p, told := newProbation(), newTold()
+	for _, tr := range []*probation{p, told} {
+		tr.Sync(probConfig(4, a, b), probStart)
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			// A new day every few matches, a new source every match: the
+			// counts of the day, the sources that wait and the ones nobody
+			// refused all change.
+			now := probStart.Add(time.Duration(i) * 7 * time.Hour)
+			src := netip.AddrFrom4([4]byte{203, 0, 113, byte(i)})
+			for _, tr := range []*probation{p, told} {
+				for _, id := range []string{a, b} {
+					probMatch(tr, id, src, now)
+				}
+				tr.Tick(now)
+				tr.Sync(probConfig(4+uint64(i/50), a, b), now)
+			}
+		}
+	}()
+	for i := 0; i < 400; i++ {
+		if err := p.save(dir, told); err != nil {
+			t.Error(err)
+			break
+		}
+		if i%20 == 0 {
+			if _, err := ReadProbation(dir); err != nil {
+				t.Errorf("the record that was written: %v", err)
+				break
+			}
+		}
+	}
+	close(stop)
+	<-done
+	// What a snapshot holds is its own: a match after it changes nothing
+	// of it.
+	now := probStart.Add(1000 * 24 * time.Hour)
+	fresh := newTold()
+	fresh.Sync(probConfig(9, a), now)
+	probMatch(fresh, a, probA, now)
+	rec, _ := fresh.snapshot()
+	day := now.UTC().Format(time.DateOnly)
+	probMatch(fresh, a, probB, now)
+	fresh.Tick(now.Add(ProbationWindow + time.Minute))
+	if e := rec.Patterns[a]; e.Days[day] != 1 || len(e.Unanswered) != 0 {
+		t.Fatalf("a snapshot changed after it was taken: %+v", e)
+	}
+}

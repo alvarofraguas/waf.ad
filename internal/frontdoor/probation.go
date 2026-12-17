@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1078,26 +1080,37 @@ func (p *probation) touch(changed bool) {
 }
 
 // snapshot returns the tracker's record and whether it changed since the
-// last one, and takes it as written.
+// last one, and takes it as written. The record shares nothing with the
+// tracker: every map and slice of it is a copy, so it is written out after
+// the lock is released while requests go on being judged.
 func (p *probation) snapshot() (*ProbationRecord, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	changed := p.dirty
 	p.dirty = false
-	r := &ProbationRecord{Schema: probationSchema, Sequence: p.sequence, Patterns: make(map[string]*ProbationPattern, len(p.live)),
-		LeftOut: p.leftOut}
+	r := &ProbationRecord{Schema: probationSchema, Sequence: p.sequence, Patterns: make(map[string]*ProbationPattern, len(p.live))}
+	if p.leftOut != nil {
+		l := *p.leftOut
+		r.LeftOut = &l
+	}
 	for _, h := range p.held {
-		r.Held = append(r.Held, *h)
+		c := *h
+		c.Match = bytes.Clone(h.Match)
+		r.Held = append(r.Held, c)
 	}
 	if len(p.noted) > 0 {
 		r.Noted = make(map[string]*ProbationNoted, len(p.noted))
 		for sum, n := range p.noted {
-			r.Noted[sum] = n
+			c := *n
+			c.Sources = slices.Clone(n.Sources)
+			r.Noted[sum] = &c
 		}
 	}
 	for id, e := range p.live {
 		c := *e
 		c.Awaited = nil
+		c.Days = maps.Clone(e.Days)
+		c.Unanswered = slices.Clone(e.Unanswered)
 		r.Patterns[id] = &c
 	}
 	for src, m := range p.awaited {
