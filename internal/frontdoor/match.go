@@ -21,16 +21,25 @@ type automaton struct {
 	count  int
 }
 
-func newAutomaton(patterns [][]byte) *automaton {
+func newAutomaton(patterns [][]byte) *automaton { return newAutomatonWith(patterns, nil) }
+
+// spelling is one more byte string that is found as the pattern idx.
+type spelling struct {
+	idx   int32
+	bytes []byte
+}
+
+// newAutomatonWith is newAutomaton with more spellings of some patterns.
+func newAutomatonWith(patterns [][]byte, more []spelling) *automaton {
 	type node struct {
 		next map[byte]int32
 		fail int32
 		out  []int32
 	}
 	nodes := []*node{{next: map[byte]int32{}}}
-	for idx, p := range patterns {
+	insert := func(idx int32, p []byte) {
 		if len(p) == 0 {
-			continue
+			return
 		}
 		s := int32(0)
 		for _, b := range p {
@@ -42,7 +51,13 @@ func newAutomaton(patterns [][]byte) *automaton {
 			}
 			s = t
 		}
-		nodes[s].out = append(nodes[s].out, int32(idx))
+		nodes[s].out = append(nodes[s].out, idx)
+	}
+	for idx, p := range patterns {
+		insert(int32(idx), p)
+	}
+	for _, sp := range more {
+		insert(sp.idx, sp.bytes)
 	}
 	queue := make([]int32, 0, len(nodes))
 	for _, t := range nodes[0].next {
@@ -191,17 +206,68 @@ func shellPattern(p pack.Pattern, folded []byte) []byte {
 	return folded
 }
 
+// noArgument are the commands that do nothing without an argument: "type"
+// with no file name prints nothing and reads nothing.
+var noArgument = map[string]bool{"type": true}
+
+// needsArgument reports a command pattern that is a separator, one of the
+// commands of noArgument and a space: "| type ", "&type ". Such a pattern
+// is found when an argument follows it, and not when the next byte is the
+// "|" that ends the command: "| type | default |" is a row of a table, and
+// the same bytes on a command line run nothing. It is matched on the folded
+// copies only, where a run of white space is one space; every exact match
+// is also one there, since the pattern holds no byte a decoding changes.
+func needsArgument(p pack.Pattern, folded []byte) bool {
+	if !strings.HasPrefix(p.ID, shellPrefix) || len(folded) < 3 || folded[len(folded)-1] != ' ' {
+		return false
+	}
+	word := folded[1 : len(folded)-1]
+	if folded[0] != '|' && folded[0] != '&' {
+		return false
+	}
+	if len(word) > 0 && word[0] == ' ' {
+		word = word[1:]
+	}
+	return noArgument[string(word)]
+}
+
+// withArgument returns the spellings of the pattern idx with each byte that
+// can follow it as an argument: any byte but "|".
+func withArgument(more []spelling, idx int, folded []byte) []spelling {
+	for c := 0; c < 256; c++ {
+		if c == '|' {
+			continue
+		}
+		more = append(more, spelling{int32(idx), append(append(make([]byte, 0, len(folded)+1), folded...), byte(c))})
+	}
+	return more
+}
+
 func buildSet(patterns []pack.Pattern) *patternSet {
 	if len(patterns) == 0 {
 		return nil
 	}
 	set := &patternSet{}
 	var lits, folded, shell, markup, kept, keptShell [][]byte
+	var moreFolded, moreShell, moreKept, moreKeptShell []spelling
 	any, anyMarkup, anyKeptShell, same := false, false, false, true
-	for _, p := range patterns {
+	for idx, p := range patterns {
 		set.ids = append(set.ids, p.ID)
-		lits = append(lits, p.Match)
 		f := foldPattern(p.Match)
+		if needsArgument(p, f) {
+			// Found one byte later, with its argument; at the end of
+			// a value it is an end pattern (NewMatcher).
+			lits, folded, kept = append(lits, nil), append(folded, nil), append(kept, nil)
+			markup = append(markup, nil)
+			moreFolded, moreKept = withArgument(moreFolded, idx, f), withArgument(moreKept, idx, f)
+			if sh := shellPattern(p, f); sh != nil {
+				any, anyKeptShell = true, true
+				moreShell, moreKeptShell = withArgument(moreShell, idx, sh), withArgument(moreKeptShell, idx, sh)
+			}
+			shell, keptShell = append(shell, nil), append(keptShell, nil)
+			continue
+		}
+		lits = append(lits, p.Match)
 		folded = append(folded, f)
 		sh := shellPattern(p, f)
 		shell = append(shell, sh)
@@ -228,9 +294,9 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		}
 	}
 	set.auto = newAutomaton(lits)
-	set.folded = newAutomaton(folded)
+	set.folded = newAutomatonWith(folded, moreFolded)
 	if any {
-		set.shell = newAutomaton(shell)
+		set.shell = newAutomatonWith(shell, moreShell)
 	}
 	if anyMarkup {
 		set.markup = newAutomaton(markup)
@@ -238,9 +304,9 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 	set.same = same
 	set.kept, set.keptShell = set.folded, set.shell
 	if !same {
-		set.kept, set.keptShell = newAutomaton(kept), nil
+		set.kept, set.keptShell = newAutomatonWith(kept, moreKept), nil
 		if anyKeptShell {
-			set.keptShell = newAutomaton(keptShell)
+			set.keptShell = newAutomatonWith(keptShell, moreKeptShell)
 		}
 	}
 	return set
@@ -252,8 +318,11 @@ type Matcher struct {
 	method, host, path, query, body *patternSet
 	// queryEnd holds the patterns of place "query-end": they match only
 	// at the end of the decoded query, of a held body, or of one of their
-	// values.
+	// values. bodyEnd is the same list for a held body: the patterns that
+	// need an argument (needsArgument) are also matched at the end of a
+	// value, where the page may go on with one, each under its own id.
 	queryEnd []endPattern
+	bodyEnd  []endPattern
 	headers  map[string]*patternSet // lower-case header name
 	// anyHeader holds the patterns of header "*": every header value.
 	anyHeader *patternSet
@@ -279,6 +348,17 @@ func NewMatcher(patterns []pack.Pattern) *Matcher {
 	for _, p := range by["query-end"] {
 		f := foldPattern(p.Match)
 		m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
+	}
+	m.bodyEnd = m.queryEnd[:len(m.queryEnd):len(m.queryEnd)]
+	for _, p := range by["query"] {
+		if f := foldPattern(p.Match); needsArgument(p, f) {
+			m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
+		}
+	}
+	for _, p := range by["body"] {
+		if f := foldPattern(p.Match); needsArgument(p, f) {
+			m.bodyEnd = append(m.bodyEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
+		}
 	}
 	for name, list := range headers {
 		if name == pack.AnyHeader {
@@ -517,7 +597,7 @@ type BodyScan struct {
 
 // NewBodyScan starts the match for one body.
 func (m *Matcher) NewBodyScan() *BodyScan {
-	return newBodyScan(m.body, m.queryEnd)
+	return newBodyScan(m.body, m.bodyEnd)
 }
 
 func newBodyScan(set *patternSet, ends []endPattern) *BodyScan {

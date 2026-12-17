@@ -187,7 +187,7 @@ func contentRules(t testing.TB, m *Matcher, raw []byte, window int) []string {
 				scan.Value(f.Value)
 			}
 			shapes = fieldShapes(shapes, f.Value)
-			if !f.Key && oddFieldName(f.Name) {
+			if !f.Key && namedFields(ct) && oddFieldName(f.Name) {
 				seen[RuleFieldName] = true
 			}
 		}
@@ -281,4 +281,82 @@ func TestRefusedRequestsStayRefused(t *testing.T) {
 		}
 	}
 	t.Logf("refused.txt: %d requests, %d readings", len(lines), checked)
+}
+
+// valueEscape writes a value for a query or a form body.
+func valueEscape(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '~':
+			b.WriteByte(c)
+		case c == ' ':
+			b.WriteByte('+')
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
+}
+
+// ordinaryRequests are the requests one ordinary value is sent as: a query
+// value, a form field, a JSON string, a body of plain text and, for a JSON
+// document, the body.
+func ordinaryRequests(value string) map[string][]byte {
+	post := func(contentType, body string) []byte {
+		return []byte("POST /form HTTP/1.1\r\nHost: " + ruleHost + "\r\nContent-Type: " + contentType +
+			"\r\nContent-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n" + body)
+	}
+	quoted, _ := json.Marshal(value)
+	out := map[string][]byte{
+		"query": []byte("GET /search?q=" + valueEscape(value) + " HTTP/1.1\r\nHost: " + ruleHost + "\r\n\r\n"),
+		"form":  post("application/x-www-form-urlencoded", "comment="+valueEscape(value)),
+		"JSON":  post("application/json", `{"comment":`+string(quoted)+`}`),
+		"text":  post("text/plain", value),
+	}
+	if json.Valid([]byte(value)) && (value[0] == '{' || value[0] == '[') {
+		out["JSON body"] = post("application/json", value)
+	}
+	return out
+}
+
+// TestOrdinaryValuesPass is the other floor: no rule refuses a line of
+// ordinary.txt, in the query or in a body, read whole or in small windows.
+func TestOrdinaryValuesPass(t *testing.T) {
+	m := NewMatcher(corePatterns(t))
+	data, err := os.ReadFile(filepath.Join("..", "..", "packs", "testdata", "ordinary.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := 0
+	for n, line := range strings.Split(string(data), "\n") {
+		if line == "" || strings.HasPrefix(line, "# ") {
+			continue
+		}
+		values++
+		for place, raw := range ordinaryRequests(line) {
+			for _, w := range []int{1 << 16, 7} {
+				if got := contentRules(t, m, raw, w); len(got) > 0 {
+					t.Errorf("ordinary.txt:%d: refused as %s by %v: %s", n+1, place, got, line)
+					break
+				}
+			}
+		}
+	}
+	// The file as one document, as a text editor posts it.
+	doc := "POST /form HTTP/1.1\r\nHost: " + ruleHost + "\r\nContent-Type: text/markdown\r\nContent-Length: " +
+		strconv.Itoa(len(data)) + "\r\n\r\n" + string(data)
+	for _, w := range []int{1 << 16, 7} {
+		if got := contentRules(t, m, []byte(doc), w); len(got) > 0 {
+			t.Errorf("ordinary.txt as one document, window %d: refused by %v", w, got)
+		}
+	}
+	if values < 400 {
+		t.Fatalf("ordinary.txt holds %d values", values)
+	}
+	t.Logf("ordinary.txt: %d values", values)
 }

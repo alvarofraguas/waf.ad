@@ -41,6 +41,10 @@ var whereSuffix = map[string]string{"path": "-path", "query": "-query", "query-e
 
 var whitespaceRun = regexp.MustCompile(`[ \t\r\n\v\f]+`)
 
+// needsArgument is the folded form of a command pattern the matcher finds
+// only with an argument after it: a separator, "type" and a space.
+var needsArgument = regexp.MustCompile(`^[|&] ?type $`)
+
 // folded is the case and whitespace folding the matcher applies to a pattern.
 func folded(match []byte) string {
 	return whitespaceRun.ReplaceAllString(strings.ToLower(string(match)), " ")
@@ -443,18 +447,24 @@ func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 			}
 			continue
 		}
+		text := p.Match
+		if category(p.ID) == "cmdi" && needsArgument.MatchString(folded(text)) {
+			// Found with the argument the command needs (README, "How
+			// a pattern is matched").
+			text = append(bytes.Clone(text), "notes"...)
+		}
 		spellings := map[string][]byte{
-			"upper case":    asciiCase(p.Match, true),
-			"lower case":    asciiCase(p.Match, false),
-			"spaces as run": bytes.ReplaceAll(asciiCase(p.Match, true), []byte(" "), []byte(" \t ")),
+			"upper case":    asciiCase(text, true),
+			"lower case":    asciiCase(text, false),
+			"spaces as run": bytes.ReplaceAll(asciiCase(text, true), []byte(" "), []byte(" \t ")),
 		}
 		if p.Where != "query-end" {
 			// Inside an inline comment, which the folded copy reads as one
 			// space. A pattern for the end of a value cannot stand there:
 			// the comment's own end follows it.
-			spellings["upper case in a comment"] = []byte("/*" + string(asciiCase(p.Match, true)) + "*/")
-			spellings["upper case in a comment with text"] = []byte("/* a " + string(asciiCase(p.Match, true)) + " b */")
-			spellings["upper case between comments"] = []byte("/* a */" + string(asciiCase(p.Match, true)) + "/* b */")
+			spellings["upper case in a comment"] = []byte("/*" + string(asciiCase(text, true)) + "*/")
+			spellings["upper case in a comment with text"] = []byte("/* a " + string(asciiCase(text, true)) + " b */")
+			spellings["upper case between comments"] = []byte("/* a */" + string(asciiCase(text, true)) + "/* b */")
 		}
 		for name, spelled := range spellings {
 			var raw string

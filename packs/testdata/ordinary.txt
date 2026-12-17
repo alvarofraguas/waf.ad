@@ -1,0 +1,537 @@
+# Ordinary values for internal/frontdoor/refused_test.go: what a person
+# types into a form and what an API client sends. One value per line; the
+# test sends each as a query value, as a form field, as a JSON string, as a
+# body of plain text and, when the line is a JSON document, as a JSON body,
+# then the whole file as one document, and wants no rule to refuse any.
+# Lines starting with # are notes. Names, addresses and numbers are made up.
+
+# Sentences and messages
+The parcel arrived two days late, but everything inside was fine.
+Could you tell me when the spring catalogue will be available?
+I would like to change the delivery address for my last order.
+Thanks for the quick reply, that solved it.
+Please cancel my subscription at the end of this month.
+Is the blue one available in a larger size?
+My invoice shows the wrong company name; can you correct it?
+We are a team of five and need three more licences.
+I can't log in since yesterday evening.
+It's been a week and I haven't heard back.
+Don't send the newsletter to this address any more.
+The kids loved it. We'll come back next summer!
+Great value for the price - would buy again.
+Not what I expected: the colour is darker than in the photos.
+Five stars. Fast shipping, careful packaging, friendly support.
+Battery life is about 9 hours; the charger gets warm, though.
+"Excellent" is the only word I have for this.
+It works... most of the time.
+Do you ship to Canada? And how much is it?
+Meeting moved to Thursday at 10:30, room 4B.
+Call me back after 6 pm, please (not before).
+Lunch on Friday? I'm free between 12 and 2.
+See you at the station - platform 3, front of the train.
+The total came to 1,250.00 EUR including VAT at 21%.
+Order #48213 was charged twice on 12/03.
+50% off the second item; offer ends on 31 March.
+We need 2 x 4 metres of the grey fabric & matching thread.
+Temperature must stay between -5 and +8 degrees.
+A + B = C is what the manual says, but step 3 fails.
+Rated 4/5 by our readers.
+Either/or: pick the morning slot or the evening one.
+Rock & roll night, doors open at 8.
+Q&A session with the authors after the talk.
+R&D budget for next year (draft).
+Terms & conditions apply; see the last page.
+Tom & Jerry's ice cream stand
+This is my first post here. Hello everyone :)
+LOL that was unexpected!!!
+wait, what? no way...
+ok thx, will do
+I typed my password wrong three times and now the account is locked.
+The select box on the checkout page does not open on my phone.
+I tried to update my profile and the page just reloads.
+When I delete an item from the basket the total does not change.
+Please drop me a line when the table is back in stock.
+We would like to insert a short notice into the next issue.
+Union members get a ten percent discount, right?
+The script for the school play is attached.
+Can I select more than one option, or just one?
+Where do I find the order history from last year?
+Our union and the management reached an agreement.
+He said "drop it" and walked away.
+I'd like one or two samples before ordering.
+Yes or no, and why?
+One or more of the fields are empty.
+Black and white, or colour?
+It was cold and wet, and nobody came.
+More or less the same as before.
+My cat sleeps all day and hunts at night.
+Cat food, 12 tins, chicken flavour
+Type of room: double, with a sea view
+What type of paper do you recommend for watercolour?
+Echo of the mountains - a walking guide
+The exec board meets on Monday.
+Sleep well and see you tomorrow.
+I need a table for six at eight.
+Please delete my account and all my data.
+How do I update the app on an old phone?
+We met at the union hall on 5th Street.
+The command of English required for this job is high.
+Shell fish allergy: please confirm the menu.
+Ping me when you are ready.
+Who am I speaking to, please?
+Which key opens the back door?
+Print two copies, double sided.
+The system is down again, third time this week.
+Ask the host for the wifi name.
+Script writers wanted for a short film.
+Find the attached file and let me know.
+Kill the lights when you leave, please.
+Sort by price, lowest first.
+Head office is closed on public holidays.
+Less sugar, more lemon.
+Time flies when you are busy.
+A date in May would suit us best.
+Cut the cake into twelve pieces.
+Touch screen does not respond in the top corner.
+More information needed about the warranty.
+
+# Messages that mention technical words in passing
+I ran the update and then the select menu disappeared.
+The error says "table not found" when I open the report.
+Your form asks for a user name or an e-mail, I tried both.
+I pressed delete and then union of the two lists was gone.
+Our admin said to drop the old table and import the new one.
+Is it true that you can select all rows with Ctrl+A?
+The page told me to run the installer as root; is that safe?
+My son wrote a small script in Python for his homework.
+I read that the cat command shows a file; which app do I use on Windows?
+Someone told me to type ls in the terminal, but nothing happened.
+The manual mentions a config file under etc, where is that?
+I get "permission denied" when I open the passwd dialog.
+After the upgrade the admin panel shows a 500 error.
+The export has a column called id and one called type.
+How do I pipe the output into a file? I'm new to this.
+The docs say to pass the flag --force, is that right?
+Use the --help option to see all commands.
+Add --no-cache to the build line if it fails.
+The option is called --dry-run in the new version.
+He wrote "it's a 'special' case -- handle with care".
+The '90s were a good decade -- or so they say.
+Rock 'n' roll -- the early years
+Is O'Brien's order ready -- or should I call tomorrow?
+In SQL you write select name from users, at least that is what the course says.
+The course covers select, insert, update and delete statements.
+A union of two sets contains every element of both.
+The lecture on joins and unions starts at nine.
+My query with "order by" is slow, any advice?
+What is the difference between where and having?
+I learned about the sleep function in class today.
+Localhost is what my teacher calls his own computer.
+The address bar shows http and then a colon and two slashes.
+Javascript is disabled in my browser, is that a problem?
+Do I need Java or JavaScript for the online banking?
+The alert box pops up twice on the payment page.
+There is a script error on line 12, says the browser.
+The onload time of the page is too long on mobile.
+Your site uses cookies; where can I see the document about that?
+Windows asks me to open cmd and type a command, is that normal?
+I opened the command prompt and typed dir as you said.
+Should I use PowerShell or the old command prompt?
+The base href of our site changed last week.
+Our iframe-free embed option is on the roadmap.
+Eval of the new supplier is due next week.
+The template has a placeholder for the customer name.
+Dollar signs in the price field ($25) are removed, why?
+Percent signs like 100% disappear from my comment.
+Curly braces {like these} show up fine.
+Square brackets [like these] too.
+Pipe characters | between words | are kept?
+A backslash \ in my folder name breaks the upload.
+Tilde ~ and caret ^ are on the same key here.
+Semicolons; they are underrated.
+An ampersand & a plus + an equals = sign.
+Angle brackets are shown as < and > on my screen.
+5 < 7 and 9 > 3, as everybody knows.
+If a < b then b > a.
+x <= y is what the formula needs.
+Temperatures <0 are rare here.
+Scores >90 get a prize.
+I <3 this shop.
+->  next step: payment
+<- back to the list
+Price: <100 EUR
+a << b means much smaller in my textbook
+3 > 2 > 1
+
+# Search phrases
+red running shoes size 42
+cheap flights to lisbon in may
+how to reset my password
+opening hours sunday
+best pizza near me
+return policy
+garden table and four chairs
+select committee report 2023
+union square hotels
+drop shipping guide
+insert molding supplier
+delete facebook account
+update windows 11
+table lamp
+script font free
+shell necklace
+cat tree large
+who is the author
+type c charger
+echo dot 5
+time zone converter
+sleep mask silk
+where to buy stamps
+order by phone
+group by age
+python course for beginners
+java developer jobs madrid
+c++ books
+c# tutorial
+.net framework download
+node.js vs deno
+what is 2+2
+50% discount code
+"exact phrase" search
+rock -metal
+jazz OR blues
+site map
+at&t store
+h&m kids
+3/4 sleeve shirt
+1/2 inch pipe
+size 10-12
+iphone 15 pro max case
+tv 55" 4k
+2x4 lumber
+5w-30 oil
+o'neill wetsuit
+l'oreal shampoo
+d'addario strings
+mcdonald's menu
+levi's 501
+women's jackets
+children's books age 5-7
+
+# Names
+Mary O'Connor
+Patrick O'Brien-Smith
+Seán Ó Briain
+D'Angelo Russell
+Jean-Luc d'Aubigné
+Chloé L'Hermitte
+María José García-López
+Núria Puigdemont i Vila
+João da Silva
+Björn Åkesson
+Zoë van der Berg
+François Lefèvre
+Łukasz Wiśniewski
+Dvořák, Antonín
+Nguyễn Thị Hoa
+Renée Müller-Weiß
+Dr. A. N. Other, PhD
+Smith, John Jr.
+Mr & Mrs Taylor
+Anne-Marie (née Dupont)
+Kwame Nkrumah-Acheampong
+Ng
+Li Wei
+佐藤 花子
+Ольга Иванова
+Αλέξανδρος Παπαδόπουλος
+محمد العلي
+김민준
+王小明
+Jose "Pepe" Martinez
+O'Neil & Sons Ltd.
+Ben & Jerry's
+Marks & Spencer plc
+Smith + Nephew
+Müller GmbH & Co. KG
+L'Occitane en Provence
+Toys"R"Us
+E*Trade
+Yahoo!
+Procter & Gamble (P&G)
+3M Company
+7-Eleven, Inc.
+A.P. Møller - Mærsk A/S
+Häagen-Dazs
+C&A
+AT&T Inc.
+Johnson & Johnson
+Barnes & Noble
+
+# Addresses and phone numbers
+221B Baker Street, London NW1 6XE
+10 Downing St., Westminster
+Flat 3/2, 14 Queen's Road
+1600 Pennsylvania Ave NW, Washington, DC 20500
+Apt. #4C, 350 5th Ave, New York, NY 10118
+Calle de Alcalá, 45, 3º B, 28014 Madrid
+C/ Major, 12 - 2n 1a, 08001 Barcelona
+Av. da Liberdade 110, 1269-046 Lisboa
+12 rue de l'Église, 75015 Paris
+Hauptstraße 5a, 10827 Berlin
+Via Roma 21/A, 00184 Roma
+Plaça de Sant Jaume, s/n
+P.O. Box 1234, Station A
+c/o J. Smith, 4 King's Court
+Bldg 7, Room 201 (2nd floor)
+Corner of 5th & Main
+Km 12, Carretera N-340
+Unit 5, St. Mary's Industrial Estate
++34 600 123 456
+(555) 010-0199
++1-555-010-0142 ext. 12
+0044 20 7946 0000
+555.010.0175
+tel. 93 555 01 23 / 93 555 01 24
+
+# E-mail addresses, dates, numbers and codes
+mary.oconnor@fixture.example
+o'brien@fixture.example
+first.last+news@mail.fixture.example
+info@münchen.example
+2024-03-15
+15/03/2024
+03/15/24
+15.03.2024
+March 15th, 2024
+15 de marzo de 2024
+2024-03-15T10:30:00Z
+2024-03-15T10:30:00+01:00
+Mon, 15 Mar 2024 10:30:00 GMT
+10:30 AM
+22:15:07
+Q1 2024
+1,234,567.89
+1.234.567,89
+-42
++3.5
+3.14159
+1e-9
+0x1F
+#ff8800
+rgb(255, 136, 0)
+50%
+€ 49,99
+$1,299.00
+£5.50
+1/2
+3 x 4
+16:9
+1:1000
+N 41° 23' 6" E 2° 10' 24"
+41.3851, 2.1734
+ES91 2100 0418 4502 0005 1332
+978-3-16-148410-0
+A1B2-C3D4-E5F6
+SKU-000123/BL/XL
+REF: 2024/000187
+v2.14.3
+1.0.0-beta.3+build.7
+550e8400-e29b-41d4-a716-446655440000
+QmFzZTY0IHZhbHVl
+dGhpcyBpcyBhIHRva2Vu.c2Vjb25kIHBhcnQ
+3f2a9c1e5b7d4f608192a3b4c5d6e7f8
+
+# URLs
+https://www.fixture.example/
+https://www.fixture.example/products/shoes?colour=red&size=42
+https://www.fixture.example/search?q=garden+table&page=2&sort=price_asc
+https://shop.fixture.example/en-gb/category/men/shoes/trainers/
+https://www.fixture.example/blog/2024/03/15/spring-news.html#comments
+https://www.fixture.example/a/b/c/index.php?id=12&lang=es
+https://docs.fixture.example/guide/getting-started#step-2
+https://www.fixture.example/files/report%202024.pdf
+https://www.fixture.example/path/with-dash/and_underscore/and.dot/
+https://www.fixture.example:8443/app/login?next=%2Fdashboard
+http://www.fixture.example/index.html
+https://www.fixture.example/wiki/Caf%C3%A9_(disambiguation)
+https://user.fixture.example/~mary/photos/
+https://www.fixture.example/api/v2/items/123/reviews?limit=10&offset=20
+https://maps.fixture.example/?ll=41.3851,2.1734&z=12
+https://www.fixture.example/redirect?to=https%3A%2F%2Fother.fixture.example%2Fwelcome
+https://cdn.fixture.example/img/logo@2x.png
+https://www.fixture.example/tag/c%2B%2B
+https://www.fixture.example/q?a=1;b=2
+www.fixture.example/contact
+fixture.example
+/dashboard
+/account/orders/48213
+/products/shoes?colour=red
+/search?q=table+lamp&page=3
+/en/help/returns-and-refunds
+/images/2024/03/photo-001.jpg
+/static/css/site.min.css?v=20240315
+/blog/tags/c-sharp/
+images/logo.png
+docs/guide/index.html
+css/site.css
+./images/logo.png
+../images/logo.png
+../about.html
+mailto:info@fixture.example
+tel:+34600123456
+
+# File names
+report.pdf
+Annual Report 2024 (final).docx
+photo_001.JPG
+IMG-20240315-WA0007.jpg
+Screenshot 2024-03-15 at 10.30.15.png
+résumé - María García.pdf
+invoice#48213.pdf
+budget v2 (copy).xlsx
+notes.txt
+archive.tar.gz
+backup-2024-03-15.zip
+my.file.name.with.dots.txt
+presentation_final_FINAL2.pptx
+song - artist (live).mp3
+data.csv
+index.html
+style.css
+app.js
+README.md
+Makefile
+letter to the bank.odt
+contract_signed.pdf
+~/Documents/letter.txt
+Documents/2024/taxes/receipt 12.pdf
+
+# JSON an API client sends
+{"name":"Mary O'Connor","email":"mary@fixture.example","age":34}
+{"items":[{"sku":"A-100","qty":2},{"sku":"B-205","qty":1}],"coupon":null}
+{"query":"garden table","page":1,"filters":{"colour":["red","blue"],"price":{"min":10,"max":50}}}
+{"title":"Hello","body":"First line\nSecond line","tags":["news","spring"],"draft":false}
+{"lat":41.3851,"lng":2.1734,"zoom":12}
+{"id":"550e8400-e29b-41d4-a716-446655440000","type":"order","status":"paid"}
+{"user":{"first":"Jean-Luc","last":"d'Aubigné"},"locale":"fr-FR"}
+{"comment":"It's great -- thanks!","rating":5}
+{"message":"He said \"hello\" and left.","read":true}
+{"url":"https://www.fixture.example/products/shoes?colour=red&size=42"}
+{"path":"/account/orders/48213","method":"GET"}
+{"file":"images/logo.png","width":200,"height":80}
+{"from":"2024-03-01","to":"2024-03-31","timezone":"Europe/Madrid"}
+{"amount":"1,250.00","currency":"EUR","note":"50% deposit"}
+{"select":["name","email"],"order":"name","limit":20}
+{"op":"update","table":"A","fields":{"seats":6}}
+{"action":"delete","ids":[1,2,3]}
+{"type":"text","text":"What type of paper do you recommend?"}
+{"jsonrpc":"2.0","method":"items.list","params":{"limit":5},"id":1}
+{"data":{"attributes":{"title":"Rock & roll night","starts":"20:00"}}}
+{"expr":"a + b = c","ok":true}
+{"html":false,"text":"5 < 7 and 9 > 3"}
+{"where":"city","equals":"Paris"}
+{"sort":[{"field":"price","dir":"asc"}],"q":"shoes"}
+{"token":"dGhpcyBpcyBhIHRva2Vu.c2Vjb25kIHBhcnQ","remember":true}
+{"address":{"line1":"12 rue de l'Église","city":"Paris","zip":"75015"}}
+{"phones":["+34 600 123 456","(555) 010-0199"]}
+{"note":"Use the --help option to see all commands."}
+{"empty":"","zero":0,"list":[],"object":{}}
+["red","green","blue"]
+[1,2,3,5,8,13]
+[{"id":1,"done":true},{"id":2,"done":false}]
+
+# Markdown
+# Release notes
+## What's new in 2.4
+### Known issues
+- Faster search results
+- Fixed: the basket total after removing an item
+* Works on tablets now
+1. Open the settings page
+2. Choose "Notifications"
+3. Press **Save**
+> Thanks to everyone who reported problems.
+This is **bold**, this is *italic* and this is ~~struck~~.
+Read the [installation guide](https://docs.fixture.example/guide/install) first.
+See [the FAQ](/help/faq) or [contact us](mailto:info@fixture.example).
+![Our logo](images/logo.png)
+![Photo of the shop](../images/shop.jpg "The shop")
+[Back to the index](../index.md)
+Press `Ctrl+S` to save.
+Set the `timeout` option to `30`.
+The `name` and `email` fields are required.
+| Name | Price |
+| Item | Qty | Total |
+|------|-----|-------|
+| Table lamp | 2 | 59.80 |
+| Type | Default | Description |
+| Setting | Type | Required |
+| type | notes |
+|type|notes|
+| Name     | Type     | Notes    |
+| field | type |
+| `limit` | number | no |
+---
+***
+Term
+: Its definition
+Footnote reference[^1]
+[^1]: The footnote text.
+- [x] Write the announcement
+- [ ] Send it to the list
+Line one  
+Line two
+A horizontal rule follows -- and then a list.
+H~2~O and E = mc^2^
+<https://www.fixture.example/>
+
+# Comma-separated values
+name,email,age
+Mary O'Connor,mary@fixture.example,34
+"Smith, John",john@fixture.example,41
+A-100,Table lamp,2,29.90
+2024-03-15,10:30,Room 4B,Weekly meeting
+red;green;blue
+one|two|three
+id,type,status
+1,order,paid
+
+# Other languages
+Hola, quería saber si el pedido ya ha salido.
+¿Cuándo abrirán la tienda de la calle Mayor?
+No he recibido el correo de confirmación; ¿pueden reenviarlo?
+Me gustaría cambiar la talla: de la 40 a la 42.
+El niño tiene 3 años y pesa 15 kg.
+¡Muchas gracias por todo!
+Bon dia, voldria reservar una taula per a quatre.
+L'entrega s'ha fet a casa d'una veïna.
+Què he de fer si no m'arriba el paquet?
+Bonjour, j'aimerais savoir si l'article est encore disponible.
+Je n'ai pas reçu ma commande; pouvez-vous m'aider ?
+C'est l'adresse de mes parents, pas la mienne.
+Qu'est-ce que c'est que ce « supplément » sur la facture ?
+L'été dernier, nous avons adoré l'hôtel.
+Guten Tag, ich möchte meine Bestellung ändern.
+Können Sie mir bitte die Rechnung noch einmal schicken?
+Die Größe passt nicht - ich brauche eine Nummer größer.
+Olá, gostaria de saber o prazo de entrega.
+Não consigo entrar na minha conta desde ontem.
+Buongiorno, vorrei sapere se c'è ancora posto per sabato.
+L'ordine non è ancora arrivato, potete controllare?
+Dzień dobry, czy mogę zmienić adres dostawy?
+Goedemiddag, ik wil graag mijn abonnement opzeggen.
+Hej, när öppnar ni på lördag?
+Merhaba, siparişim ne zaman gelir?
+Здравствуйте, когда будет доставка?
+Спасибо, всё получил!
+Καλημέρα, θα ήθελα να αλλάξω την παραγγελία μου.
+こんにちは、注文の配送状況を教えてください。
+ありがとうございます!
+你好,我想修改我的收货地址。
+谢谢你的帮助!
+안녕하세요, 배송은 언제 되나요?
+مرحبا، متى يصل الطلب؟
+שלום, מתי תגיע ההזמנה?
+नमस्ते, मेरा ऑर्डर कब आएगा?
+สวัสดีครับ สินค้ามาถึงเมื่อไหร่
