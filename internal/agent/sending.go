@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -150,9 +152,9 @@ type sendingState struct {
 	// Day is the day the times below were drawn for: the minute of the day
 	// each kind of message is due, and whether it was dealt with.
 	Day       string `json:"day,omitempty"`
-	BatchAt   int    `json:"batch_at"`
-	WrongAt   int    `json:"wrong_at"`
-	UsageAt   int    `json:"usage_at"`
+	BatchAt   int    `json:"batch_at,omitempty"`
+	WrongAt   int    `json:"wrong_at,omitempty"`
+	UsageAt   int    `json:"usage_at,omitempty"`
 	BatchDone bool   `json:"batch_done,omitempty"`
 	WrongDone bool   `json:"wrong_done,omitempty"`
 	UsageDone bool   `json:"usage_done,omitempty"`
@@ -197,6 +199,14 @@ func loadSending(dir string) (*sendingState, error) {
 	}
 	st.Spool = kept
 	return st, nil
+}
+
+// same reports whether two states with nothing in the spool are the same
+// file.
+func (st *sendingState) same(o *sendingState) bool {
+	x, _ := json.Marshal(st)
+	y, _ := json.Marshal(o)
+	return bytes.Equal(x, y)
 }
 
 func (st *sendingState) took(take uint64) bool {
@@ -425,11 +435,15 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 	if a.telemetry() != frontdoor.TelemetrySend {
 		// Not 2: nothing waits to be sent, and the next time it reads 2
 		// the operator is told again and the 24 hours start again.
-		if st.Noticed != 0 {
-			st.Noticed, changed = 0, true
-		}
 		if a.stopSending(st, "the setting is no longer 2") {
 			changed = true
+		}
+		// What stays in the file is two days and nothing of a schedule:
+		// the day the agent first ran here and the day the project last
+		// took a message. The drawn minutes, the counts of the day, the
+		// minute a message was last handed over and the notice given go.
+		if rest := (sendingState{Schema: 1, FirstRun: st.FirstRun, LastSent: st.LastSent}); !st.same(&rest) {
+			*st, changed = rest, true
 		}
 		if changed {
 			a.saveSending()

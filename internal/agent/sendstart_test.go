@@ -133,6 +133,22 @@ func TestSendingBeginsWhenTheKeyIsThere(t *testing.T) {
 	if left[markShape(3, 40)] != 5 || len(left) != 1 {
 		t.Fatalf("what left on the first day: %v", left)
 	}
+	// "agent misses" says which days stay on the host.
+	var out bytes.Buffer
+	if err := PrintMisses(s.f.dir, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for day, stays := range map[string]bool{dayOf(t0): true, dayOf(arrived): true, dayOf(first.Add(-time.Hour)): false} {
+		at := strings.Index(text, day+": ")
+		if at < 0 {
+			t.Fatalf("no day %s:\n%s", day, text)
+		}
+		line, _, _ := strings.Cut(text[at:], "\n{")
+		if strings.Contains(line, "stay on this host") != stays {
+			t.Fatalf("day %s: said to stay is %v:\n%s", day, !stays, text)
+		}
+	}
 	// The key goes away: what waits is dropped and nothing is taken; back
 	// again, the 24 hours begin again.
 	if err := os.Remove(keyFile); err != nil {

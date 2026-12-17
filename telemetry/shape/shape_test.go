@@ -820,3 +820,24 @@ func TestDenseIsOfTheShape(t *testing.T) {
 		t.Fatal("two words side by side and three marks are dense")
 	}
 }
+
+// "data" is a scheme before a media type, also in the form a stream wrapper
+// has, and a word like any other before an address.
+func TestDataBeforeAMediaType(t *testing.T) {
+	for value, want := range map[string]string{
+		"data:text/html,x":             "data:W/W,W",
+		"data://text/plain,fixture":    "data://W/W,W",
+		"data://text/plain;base64,eA":  "data://W/W;W,W",
+		"data://www.fixture.example/a": "W://W.W.W/W",
+		"data://reports/2026":          "W://W/9",
+		"my data: text/plain":          "W W: W/W",
+	} {
+		got, _, _ := Of(nil, []byte(value), Product())
+		if string(got) != want {
+			t.Errorf("%q gives %q, want %q", value, got, want)
+		}
+		if !Valid(got, Product()) {
+			t.Errorf("the shape %q of %q is not valid", got, value)
+		}
+	}
+}

@@ -736,11 +736,21 @@ func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
 // in it, the refusals marked as wrong that wait, and each front door's file
 // of records, also when the front door does not run to remove it itself.
 // It runs at every pass at level 0, so an agent that starts at 0 does it
-// too. What stays is what is not this section's to take back: the lines
-// the operator's own event file already holds, and telemetry.json, which
-// says 0.
+// too. The cases of refusals lose the name of the shape that was kept for
+// them. What stays is telemetry.json, which says 0, sending.json with two
+// days in it (pollSending), and what is not this section's to take back:
+// the lines the operator's own event file and the front doors' hit queues
+// already hold.
 func (a *Agent) forgetMisses() {
 	a.misses, a.missSeen = nil, nil
+	// A case of a refusal names the kept shape of the refused value by 12
+	// hex digits of a digest. The shapes are removed below, and the names
+	// with them.
+	for _, x := range a.extras {
+		if x != nil && x.Refused != "" {
+			x.Refused, a.dirty = "", true
+		}
+	}
 	names := []string{filepath.Join(a.dir, FileMisses), filepath.Join(a.dir, FileWrongOffered), filepath.Join(a.dir, fileWrongTaking)}
 	dirs, _ := a.doorDirs()
 	for _, dir := range dirs {
@@ -1173,6 +1183,12 @@ func PrintMisses(dir string, w io.Writer) error {
 	}
 	sort.Strings(days)
 	pack := rulesInForce(dir)
+	// The misses and counts of a day that had begun when the 24 hours
+	// before the first send began are kept and not sent (sending.go).
+	stays := ""
+	if sending, _ := loadSending(dir); !sending.Since.IsZero() {
+		stays = missDate(sending.Since)
+	}
 	printed := false
 	for _, day := range days {
 		recs := st.records(day)
@@ -1181,6 +1197,9 @@ func PrintMisses(dir string, w io.Writer) error {
 		}
 		printed = true
 		fmt.Fprintf(w, "%s: %d records\n", day, len(recs))
+		if day <= stays {
+			fmt.Fprintf(w, "  (of this day only a refusal marked as wrong is sent: its misses and counts stay on this host, because the day had begun before the host was told it sends)\n")
+		}
 		for len(recs) > 0 {
 			text, n, err := batchText(pack, recs, st.names)
 			if err != nil {

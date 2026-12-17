@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"web-edge-agent/internal/agent/wire"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 )
@@ -133,5 +135,48 @@ func TestIssueFormTakesTheShapeAsText(t *testing.T) {
 	}
 	if !strings.Contains(link, "&shape=W%27+OR+W%3D%27W") {
 		t.Fatalf("the link does not fill the shape: %s", link)
+	}
+}
+
+// With the level at 0, what the agent's directory still holds of telemetry
+// is two days in sending.json, and no case names a kept shape any more.
+func TestWhatStaysAtLevelZero(t *testing.T) {
+	s := newSender(t, 2)
+	now := s.settle()
+	s.door(now, nearRecord(1, 40, 3))
+	s.reply = func(sent) string { return wire.TelemetryLater }
+	s.run(now, now.Add(26*time.Hour))
+	st := s.state()
+	if len(st.Handed) == 0 || st.Next == 0 || st.Since.IsZero() || st.Noticed == 0 || st.Day == "" {
+		t.Fatalf("the fixture kept no schedule: %+v", st)
+	}
+	st.LastSent = dayOf(now)
+	x := s.a.extra(77)
+	x.RefusedWhere, x.Refused = "query", "0123456789ab"
+	if err := SetHostSetting(s.f.dir, ThresholdTelemetry, 0); err != nil {
+		t.Fatal(err)
+	}
+	at := now.Add(27 * time.Hour)
+	s.a.pollSettings(at)
+	s.a.pollMisses(ctxb, at, true)
+	s.pass(at)
+	raw, err := os.ReadFile(filepath.Join(s.f.dir, FileSending))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept map[string]any
+	if err := json.Unmarshal(raw, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 3 || kept["schema"] != float64(1) || kept["first_run"] != dayOf(t0) || kept["last_sent"] != dayOf(now) {
+		t.Fatalf("%s holds %s", FileSending, raw)
+	}
+	if x := s.a.extra(77); x.Refused != "" {
+		t.Fatalf("a case still names a kept shape: %q", x.Refused)
+	}
+	for _, name := range []string{FileMisses, FileWrongOffered} {
+		if _, err := os.Lstat(filepath.Join(s.f.dir, name)); err == nil {
+			t.Fatalf("%s is still there", name)
+		}
 	}
 }

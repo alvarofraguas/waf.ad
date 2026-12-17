@@ -670,7 +670,10 @@ func (r *reduction) decide() {
 			// word, as in a title.
 			r.keep(i, cScheme2)
 		case c&cSchemeData != 0 && right == ':' &&
-			(r.mark(i+2) == ',' || r.mark(i+2) == ';' || r.wordLike(i+2) && r.mark(i+3) == '/' && r.wordLike(i+4)):
+			(r.mark(i+2) == ',' || r.mark(i+2) == ';' || r.wordLike(i+2) && r.mark(i+3) == '/' && r.wordLike(i+4) ||
+				r.mark(i+2) == '/' && r.mark(i+3) == '/' && r.wordLike(i+4) && r.mark(i+5) == '/' && r.wordLike(i+6) && (r.mark(i+7) == ',' || r.mark(i+7) == ';')):
+			// A media type, "," or ";": also after "//", as a stream
+			// wrapper writes it ("data://text/plain,"). No address has it.
 			r.keep(i, cScheme2)
 		case c&cDunder != 0 && left == '_' && r.mark(at-1) == '_' && right == '_' && r.mark(i+2) == '_':
 			r.keep(i, cDunder)
@@ -1105,8 +1108,8 @@ func stringsToWords(toks []token) int {
 //     handler directly before "=" anywhere;
 //   - a scheme directly before "://"; "javascript", "vbscript" and "jndi"
 //     before ":" and a kept word, punctuation or another address; "data"
-//     before ":" and a media type, "," or ";"; an entity between "&" and
-//     ";";
+//     before ":" and a media type, "," or ";", also with "//" between
+//     ("data://text/plain,"); an entity between "&" and ";";
 //   - a directory or file of the system directly after "/" or "\" when what
 //     is before that separator is nothing, white space, punctuation or a
 //     kept directory; a directory of a drive ("windows") only after the
