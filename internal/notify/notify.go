@@ -285,6 +285,12 @@ type Notifier struct {
 	// draftMu makes the model calls for fixes one at a time.
 	draftMu sync.Mutex
 
+	// telemetryMu makes the telemetry posts one at a time, and bareHTTP is
+	// the client they are made with (telemetry.go).
+	telemetryMu sync.Mutex
+	bareOnce    sync.Once
+	bareHTTP    *http.Client
+
 	// advice is the public security data read for the agent (advise.go).
 	advice advice
 	// nvd is the public vulnerability data read for the agent (nvd.go).
@@ -1245,6 +1251,16 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 			case wire.RulesGet:
 				go func() {
 					if line := n.rulesGot(ctx, m); line != nil && ctx.Err() == nil {
+						writeLine(line)
+					}
+				}()
+				continue
+			case wire.Telemetry:
+				// One post for one message, beside the messages; the
+				// answer goes to the agent, which keeps its copy until
+				// then.
+				go func() {
+					if line := n.telemetrySent(ctx, m); line != nil && ctx.Err() == nil {
 						writeLine(line)
 					}
 				}()
