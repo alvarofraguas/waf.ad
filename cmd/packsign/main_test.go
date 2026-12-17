@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -566,5 +567,115 @@ func TestSignAndVerifyRules(t *testing.T) {
 	}
 	if code, _, _ := packsign(t, "sign-rules", "-key", key, "-rule", fixtures+"/rule.json", "-out", out); code == 0 {
 		t.Fatal("sign-rules without a sequence")
+	}
+}
+
+// autoRuleFile writes the rule file of an automated update: n fixture
+// patterns numbered from first, and the withdrawn ids.
+func autoRuleFile(t *testing.T, dir, name string, first, n int, withdrawn ...string) string {
+	t.Helper()
+	var part struct {
+		Patterns  []pack.Pattern `json:"patterns"`
+		Withdrawn []string       `json:"withdrawn,omitempty"`
+	}
+	for i := first; i < first+n; i++ {
+		part.Patterns = append(part.Patterns, pack.Pattern{ID: fmt.Sprintf("fixture.auto-%d-query", i), Where: "query", Match: []byte(fmt.Sprintf("fixture-auto-%d", i))})
+	}
+	part.Withdrawn = withdrawn
+	data, err := json.Marshal(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// sign-auto-rules writes an automated rules update a host with the
+// automation key accepts, verify-auto-rules reads it the same way, and
+// both check a step the way a host does. The keys are made for the test.
+func TestSignAndVerifyAutoRules(t *testing.T) {
+	dir := t.TempDir()
+	key, pub := newKeyPair(t, dir, "auto")
+	releaseKey, releasePub := newKeyPair(t, dir, "release")
+	first := filepath.Join(dir, "auto-1.rules")
+	if got := mustRun(t, "sign-auto-rules", "-key", key, "-rule", autoRuleFile(t, dir, "one.json", 0, 10), "-sequence", "1", "-out", first); !strings.Contains(got, "signed automated rules update 1: 10 patterns, 0 withdrawn") {
+		t.Fatalf("sign-auto-rules: %q", got)
+	}
+	if got := mustRun(t, "verify-auto-rules", "-pub", pub, "-rules", first); !strings.HasPrefix(got, "automated rules update 1 of ") {
+		t.Fatalf("verify-auto-rules: %q", got)
+	}
+	// Each kind of update verifies with its own command and its own key.
+	if code, _, stderr := packsign(t, "verify-auto-rules", "-pub", releasePub, "-rules", first); code == 0 || !strings.Contains(stderr, "not signed by a rules key") {
+		t.Fatalf("the release key: exit %d, %q", code, stderr)
+	}
+	if code, _, _ := packsign(t, "verify-rules", "-pub", pub, "-rules", first); code == 0 {
+		t.Fatal("an automated rules update verified as a release rules update")
+	}
+	core := filepath.Join(dir, "core.rules")
+	mustRun(t, "sign-rules", "-key", releaseKey, "-rule", fixtures+"/rule.json", "-sequence", "3", "-out", core)
+	if code, _, _ := packsign(t, "verify-auto-rules", "-pub", releasePub, "-rules", core); code == 0 {
+		t.Fatal("a release rules update verified as an automated one")
+	}
+	if code, _, _ := packsign(t, "verify", "-pub", pub, "-pack", first); code == 0 {
+		t.Fatal("an automated rules update verified as a pack")
+	}
+
+	// The step over the update before it.
+	second := filepath.Join(dir, "auto-2.rules")
+	for name, c := range map[string]struct {
+		rule string
+		seq  string
+		want string
+	}{
+		"fifty more":            {autoRuleFile(t, dir, "a.json", 0, 60), "2", ""},
+		"fifty-one more":        {autoRuleFile(t, dir, "b.json", 0, 61), "2", "the most it may add is 50"},
+		"a pattern dropped":     {autoRuleFile(t, dir, "c.json", 0, 9), "2", "without withdrawing it"},
+		"withdrawn":             {autoRuleFile(t, dir, "d.json", 0, 9, "fixture.auto-9-query"), "2", ""},
+		"the same sequence":     {autoRuleFile(t, dir, "e.json", 0, 10), "1", "not higher"},
+		"carried and withdrawn": {autoRuleFile(t, dir, "f.json", 0, 10, "fixture.auto-3-query"), "2", "both carried and withdrawn"},
+	} {
+		code, stdout, stderr := packsign(t, "sign-auto-rules", "-key", key, "-rule", c.rule, "-sequence", c.seq, "-previous", first, "-out", second)
+		if c.want == "" {
+			if code != 0 || !strings.Contains(stdout, "signed automated rules update 2") {
+				t.Fatalf("%s: exit %d, %q", name, code, stderr)
+			}
+			if got := mustRun(t, "verify-auto-rules", "-pub", pub, "-rules", second, "-previous", first); !strings.HasPrefix(got, "automated rules update 2 of ") {
+				t.Fatalf("%s: verify-auto-rules: %q", name, got)
+			}
+			continue
+		}
+		if code == 0 || !strings.Contains(stderr, c.want) {
+			t.Fatalf("%s: exit %d, %q", name, code, stderr)
+		}
+	}
+
+	// A pattern of the release rules is not the automation key's to change.
+	var rule pack.RulePart
+	data, err := os.ReadFile(fixtures + "/rule.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &rule); err != nil || len(rule.Patterns) == 0 {
+		t.Fatalf("the fixture rule part: %v", err)
+	}
+	own := rule.Patterns[0]
+	own.Match = []byte("fixture-not-the-release")
+	clash, _ := json.Marshal(map[string]any{"patterns": []pack.Pattern{own}})
+	clashPath := filepath.Join(dir, "clash.json")
+	if err := os.WriteFile(clashPath, clash, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	third := filepath.Join(dir, "auto-3.rules")
+	if code, _, stderr := packsign(t, "sign-auto-rules", "-key", key, "-rule", clashPath, "-sequence", "3", "-release", fixtures+"/rule.json", "-out", third); code == 0 || !strings.Contains(stderr, "changes pattern "+own.ID) {
+		t.Fatalf("a changed release pattern: exit %d, %q", code, stderr)
+	}
+	if _, err := os.Stat(third); !os.IsNotExist(err) {
+		t.Fatal("a refused update was written")
+	}
+	if code, _, _ := packsign(t, "sign-auto-rules", "-key", key, "-rule", autoRuleFile(t, dir, "g.json", 0, 2), "-out", third); code == 0 {
+		t.Fatal("sign-auto-rules without a sequence")
 	}
 }
