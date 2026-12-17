@@ -227,7 +227,18 @@ An `alert_only` case of this rule says one of two things.
 
 ### Shapes of requests that passed (`agent misses`)
 
-Nothing of this runs unless `telemetry` is set: `agent settings -dir DIR telemetry 1` keeps the shapes on the host, `2` will also send them once sending is part of the release. `0` (the default) stops it, and the front doors drop what they held.
+Nothing of this runs unless `telemetry` is set: `agent settings -dir DIR telemetry 1` keeps the shapes on the host, `2` also sends them to the project, sealed. `0` (the default) stops it, and the front doors drop what they held.
+
+At `2`, `agent status -dir DIR` says where sending stands:
+
+- `telemetry: 2 (...)` is the level in force, the host's setting over the pack's.
+- `telemetry key: present`. Without `telemetry.pub` in the agent's directory nothing is sent: the installer places it from a release that was verified with `--manifest` (`-Manifest`), and an upgrade with a manifest places it on a host that has none.
+- `telemetry first send: not before ...`. Nothing leaves in the first 24 hours after the level first reads 2. Setting it to 0 or 1 and back to 2 starts the 24 hours again and drops the messages that waited.
+- `telemetry last sent: DAY` is the day of the last message the project took, `never` before the first.
+- `telemetry messages waiting: N` counts the sealed messages not taken yet. A host whose notifier cannot reach `https://in.waf.ad` keeps at most 40 of them, each for at most 3 days, and seals nothing new while 40 wait; the notifier's log says `a sealed message (4 KiB) was not posted` and why. Nothing else of the product waits on it.
+- `telemetry records dropped: N` appears when records were not kept or not sent because they are not ones this version makes (a front door of another version, a file that was changed). It needs no action.
+
+A day at `2` sends at most one usage record, the batches of that day's shapes (one on most hosts, never more than 12) and, when a refusal was marked as wrong, a message with those. Each is 1, 4 or 16 KiB, sealed to a key only the project holds.
 
 `agent misses -dir DIR` prints the records of the last 7 days, one day after another: a line with the day and the number of records, then the records as the JSON a batch would hold, so what you read is what would leave the host at `2`. A record is a tier (`near` or `proven`), a rule family, `query` or `body`, a shape and a count. It names no source, no path, no site and no field. `no records are kept` means none were made: a shape is kept only when a source that was just refused on a path gets a request through to the same path, or when a shell of the site is tied to a page.
 
@@ -240,7 +251,7 @@ If the command prints records at `telemetry 0`, they are from before the setting
 1. Find the case of the refusal (the Telegram message or `wafad.case` line names its number).
 2. `agent report -dir DIR CASE` prints the rule, the place (`query`, `body`, `path`, `header`), the product version, the rules update in force (`u` and its number, `u0` with none; nothing of your own pack), and the shape of the refused value, then a link. The shape is not the value: every word that is not in the public rules is `W` and every number `9`. Read it before you send it.
 3. Open the link in a browser. It is a new issue in the public repository with the form filled in; nothing is sent until you submit it. The agent itself opens no connection.
-4. `agent report -dir DIR -wrong CASE` does the same and also keeps the refusal as a `wrong` record with the day's shapes, for hosts that run at `telemetry 2`.
+4. `agent report -dir DIR -wrong CASE` does the same and also keeps the refusal as a `wrong` record with the day's shapes, for hosts that run at `telemetry 2`. The **Refused wrongly** button on the notice of the case does the same from the chat. Such records leave in a message of their own.
 5. Until a rules update answers the report, except the rule on that path or set it to `alert_only` in the next pack, by its id.
 
 `shape: - (none was kept ...)` means the host ran at `telemetry 0` when the request was refused, the request was a sign-in, or the pattern matched across several values. The report can still be filed with the rule and the place; `-wrong` has nothing to keep and says so.

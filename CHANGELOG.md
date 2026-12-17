@@ -4,6 +4,30 @@
 
 ### Added
 
+- **Telemetry: sending.** With `telemetry` 2 and `telemetry.pub` in the
+  agent's directory, the agent seals the day's records and hands the
+  sealed bytes to the notifier, which posts them to
+  `https://in.waf.ad/v1/batch` with two fixed headers and nothing else.
+  Three kinds of message, each alone and at its own random time of the
+  day: the shapes that passed, the refusals marked as wrong, and the
+  usage record of five words. At most 12 batches a day; a full batch or
+  one with a `proven` record leaves after 5 to 60 minutes. Nothing leaves
+  in the first 24 hours after the setting first reads 2. A message that
+  was not taken waits in a bounded spool for at most 3 days. A record
+  leaves once: a restart between taking, sealing and keeping loses none
+  and repeats none. `agent status` says the level, whether the key is
+  there, when sending starts, the day of the last message taken and how
+  many wait (SPEC section 6.11).
+- **Telemetry: the key comes with the release.** The agent's installer
+  and upgrade script, on Linux and Windows, place `telemetry.pub` when
+  the signed manifest lists it, and print a short notice when the level
+  in force is 2. The integrity record covers the key.
+- **Refused wrongly.** The notice of a refused request whose shape the
+  host kept offers a **Refused wrongly** button: what
+  `agent report -wrong` does, from the chat.
+- **Rules updates from the project's own name.** The notifier asks
+  `https://in.waf.ad/v1/rules` first and reads the file from the
+  repository when that does not answer. The signature decides, as before.
 - **Telemetry: the shared parts.** The format of what a host records and
   sends when `telemetry` is 1 or 2, as public packages that import nothing
   else of the repository, so that whoever reads a message uses the code
