@@ -13,17 +13,15 @@ func TestFixFor(t *testing.T) {
 		"traversal.dot-dot":       TemplatePath,
 		"rfi.remote-include":      TemplatePath,
 		"cmdi.amp-whoami-body":    TemplateCommand,
-		// A pattern of an automated rules update names its family
-		// after the prefix.
-		"auto.sqli-fixture-query": TemplateSQL,
-		"auto.cmdi.fixture-body":  TemplateCommand,
 		"ssti.probe-dollar-query": TemplateExpression,
 	} {
 		if got, ok := FixFor(rule); !ok || got != want {
 			t.Errorf("%s: %q %v, want %q", rule, got, ok, want)
 		}
 	}
-	for _, rule := range []string{"scanner.tool-name", "deser.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
+	for _, rule := range []string{"scanner.tool-name", "deser.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", "",
+		// A pattern of an automated rules update sends no page for a fix.
+		"auto.sqli-fixture-query", "auto.cmdi.fixture-body"} {
 		if got, ok := FixFor(rule); ok && rule != "sqli" {
 			t.Errorf("%s: a fix of kind %q answers it", rule, got)
 		}

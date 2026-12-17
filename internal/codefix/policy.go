@@ -22,8 +22,13 @@ import (
 
 // FixFor returns the kind of fix that answers a rule: the rule's family
 // names the mistake. ok is false for a rule no kind of fix answers; a page
-// such a rule matched is not sent for a fix.
+// such a rule matched is not sent for a fix. A pattern of an automated rules
+// update answers none, whatever family it names: a change to the site's own
+// code follows only a pattern of the pack or of a release.
 func FixFor(rule string) (Template, bool) {
+	if strings.HasPrefix(rule, cases.AutoRulePrefix) {
+		return "", false
+	}
 	family := cases.Family(rule)
 	t, ok := familyFix[family]
 	return t, ok
