@@ -39,34 +39,6 @@ var pathOverrideHeaders = map[string]bool{
 	"x-original-url": true, "x-rewrite-url": true,
 }
 
-// methodOverrideHeaders name a method a framework serves the request as.
-// They are forwarded, and the front door judges the request as that method
-// too.
-var methodOverrideHeaders = []string{"x-http-method-override", "x-http-method", "x-method-override"}
-
-// headerKey folds a header name the way a CGI-style server names its
-// variable: case is ignored and "_" is "-" (X_Forwarded_For and
-// X-Forwarded-For are both HTTP_X_FORWARDED_FOR).
-func headerKey(name string) string {
-	return strings.ReplaceAll(strings.ToLower(name), "_", "-")
-}
-
-// methodOverrides returns the methods the request's override headers name.
-func methodOverrides(req *Request) []string {
-	var out []string
-	for _, h := range req.Headers {
-		key := headerKey(h.Name)
-		for _, name := range methodOverrideHeaders {
-			if key == name {
-				if v := strings.ToUpper(strings.TrimSpace(h.Value)); v != "" {
-					out = append(out, v)
-				}
-			}
-		}
-	}
-	return out
-}
-
 // RewriteOptions are the choices the front door makes for one outbound
 // request.
 type RewriteOptions struct {

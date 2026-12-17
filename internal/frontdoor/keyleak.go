@@ -216,7 +216,7 @@ func (k *keyScanner) scan(window []byte) (rule string) {
 		if len(tail) > maxMarker {
 			tail = tail[len(tail)-maxMarker:]
 		}
-		k.pemState = pemAutomaton.scan(0, tail, func(int32) {})
+		k.pemState = pemAutomaton.Scan(0, tail, func(int32) {})
 		return ""
 	}
 	var one [1]byte
@@ -251,7 +251,7 @@ func (k *keyScanner) scan(window []byte) (rule string) {
 			}
 		}
 		one[0] = c
-		k.pemState = pemAutomaton.scan(k.pemState, one[:], func(int32) {
+		k.pemState = pemAutomaton.Scan(k.pemState, one[:], func(int32) {
 			k.after, k.skip, k.run = 1, 0, 0
 		})
 	}

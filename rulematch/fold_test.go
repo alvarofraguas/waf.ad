@@ -1,12 +1,33 @@
-package frontdoor
+package rulematch
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-
-	"web-edge-agent/internal/pack"
 )
+
+// maxPattern is the largest pattern a pack holds.
+const maxPattern = 1024
+
+// requestSeeds are the front door's recorded requests, as the files hold
+// them: seeds for the fuzz targets.
+func requestSeeds(f *testing.F) [][]byte {
+	names, err := filepath.Glob(filepath.Join("..", "internal", "frontdoor", "testdata", "requests", "*.http"))
+	if err != nil || len(names) == 0 {
+		f.Fatalf("no request fixtures: %v", err)
+	}
+	var seeds [][]byte
+	for _, name := range names {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		seeds = append(seeds, data)
+	}
+	return seeds
+}
 
 func TestFoldBytes(t *testing.T) {
 	long := strings.Repeat("x", foldCommentMax)
@@ -49,7 +70,7 @@ func TestFoldBytes(t *testing.T) {
 		{"slash then comment", "a//**/b", "a/ b"},
 		{"space ends the run", "/ /", "/ /"},
 	} {
-		if got := string(foldBytes(nil, []byte(c.in))); got != c.want {
+		if got := string(FoldBytes(nil, []byte(c.in))); got != c.want {
 			t.Errorf("%s: fold(%q) = %q, want %q", c.name, c.in, got, c.want)
 		}
 	}
@@ -93,7 +114,7 @@ func bodyHits(m *Matcher, body []byte, window int) map[string]Hit {
 // TestFoldedMatching uses fixture markers, not indicators: the matcher is
 // the thing under test, not a pack.
 func TestFoldedMatching(t *testing.T) {
-	patterns := []pack.Pattern{
+	patterns := []Pattern{
 		{ID: "two-words", Where: "body", Match: []byte("fixture marker")},
 		{ID: "capitals", Where: "body", Match: []byte("Fixture-TOKEN")},
 		{ID: "empty-comment", Where: "body", Match: []byte("/**/")},
@@ -154,9 +175,9 @@ func TestFoldedMatching(t *testing.T) {
 		t.Errorf("View: %+v", view.Hits())
 	}
 
-	req := &Request{Method: "FIXTURE", Host: "www.fixture.example", Path: "/a/FIXTURE.dir/b",
-		RawQuery: "q=Fixture%09%0b+MARKER&r=1", HasQuery: true,
-		Headers: []Header{{"x-fixture", "curl FIXTURE   agent/1"}}}
+	req := &Head{Method: "FIXTURE", Host: "www.fixture.example", Path: "/a/FIXTURE.dir/b",
+		RawQuery: "q=Fixture%09%0b+MARKER&r=1",
+		Headers:  []Header{{"x-fixture", "curl FIXTURE   agent/1"}}}
 	got := map[string]Hit{}
 	for _, h := range m.MatchHead(req) {
 		got[h.ID] = h
@@ -168,7 +189,7 @@ func TestFoldedMatching(t *testing.T) {
 	}
 	for _, q := range []string{"f=/fixture/./dir/file", "f=/fixture//dir/file", "f=%2ffixture%2f.%2fdir%2f%2ffile", "a=1&f=/FIXTURE/././dir//./file"} {
 		hit := false
-		for _, h := range m.MatchHead(&Request{Method: "GET", Host: "www.fixture.example", Path: "/", RawQuery: q, HasQuery: true}) {
+		for _, h := range m.MatchHead(&Head{Method: "GET", Host: "www.fixture.example", Path: "/", RawQuery: q}) {
 			hit = hit || h.ID == "file-path-query" && h.Normalized
 		}
 		if !hit {
@@ -181,7 +202,7 @@ func TestFoldedMatching(t *testing.T) {
 	}
 
 	// Raw matching is unchanged: the bytes as signed, found as sent.
-	req = &Request{Method: "GET", Host: "www.fixture.example", Path: "/a/Fixture.Dir/b"}
+	req = &Head{Method: "GET", Host: "www.fixture.example", Path: "/a/Fixture.Dir/b"}
 	if hits := m.MatchHead(req); len(hits) != 1 || hits[0].ID != "capitals-path" || hits[0].Normalized {
 		t.Errorf("head, as signed: %+v", hits)
 	}
@@ -199,19 +220,19 @@ func TestFoldCarryIsBounded(t *testing.T) {
 	} {
 		for _, window := range []int{1, 5, foldCommentMax - 1, foldCommentMax, 1000} {
 			var f folder
-			tr := transform{fn: f.fold}
+			tr := Transform{Fn: f.fold}
 			var out []byte
 			data := []byte(body)
 			for len(data) > 0 {
 				n := min(window, len(data))
-				out = append(out, tr.feed(data[:n], false)...)
+				out = append(out, tr.Feed(data[:n], false)...)
 				data = data[n:]
 				if len(tr.pend) >= foldCommentMax {
 					t.Fatalf("window %d: %d bytes carried", window, len(tr.pend))
 				}
 			}
-			out = append(out, tr.feed(nil, true)...)
-			if want := foldBytes(nil, []byte(body)); !bytes.Equal(out, want) {
+			out = append(out, tr.Feed(nil, true)...)
+			if want := FoldBytes(nil, []byte(body)); !bytes.Equal(out, want) {
 				t.Fatalf("window %d: streamed and whole differ for %.20q", window, body)
 			}
 		}
@@ -247,7 +268,7 @@ func FuzzFold(f *testing.F) {
 	f.Add([]byte("Fixture  MARKER\x00 +Z"), uint16(0), uint16(8))
 
 	f.Fuzz(func(t *testing.T, data []byte, cut1, cut2 uint16) {
-		whole := foldBytes(nil, data)
+		whole := FoldBytes(nil, data)
 		if len(whole) > len(data) {
 			t.Fatalf("output grew from %d to %d bytes", len(data), len(whole))
 		}
@@ -264,31 +285,31 @@ func FuzzFold(f *testing.F) {
 		}
 
 		var st folder
-		tr := transform{fn: st.fold}
+		tr := Transform{Fn: st.fold}
 		var got []byte
 		last := 0
 		for _, cut := range []int{int(cut1), int(cut1) + int(cut2)} {
 			cut = min(max(cut, last), len(data))
-			got = append(got, tr.feed(data[last:cut], false)...)
+			got = append(got, tr.Feed(data[last:cut], false)...)
 			last = cut
 			if len(tr.pend) >= foldCommentMax {
 				t.Fatalf("%d bytes carried between windows", len(tr.pend))
 			}
 		}
-		got = append(got, tr.feed(data[last:], false)...)
+		got = append(got, tr.Feed(data[last:], false)...)
 		if len(tr.pend) >= foldCommentMax {
 			t.Fatalf("%d bytes carried between windows", len(tr.pend))
 		}
-		got = append(got, tr.feed(nil, true)...)
+		got = append(got, tr.Feed(nil, true)...)
 		if !bytes.Equal(got, whole) {
 			t.Fatalf("cut at %d and %d:\n%q\nwhole:\n%q", cut1, int(cut1)+int(cut2), got, whole)
 		}
 
-		if up := foldBytes(nil, asciiUpper(data)); !bytes.Equal(up, whole) {
+		if up := FoldBytes(nil, asciiUpper(data)); !bytes.Equal(up, whole) {
 			t.Fatalf("case changed the result:\n%q\n%q", up, whole)
 		}
 		// Folding in place, as View does, is the same.
-		if in := append([]byte(nil), data...); !bytes.Equal(foldBytes(in[:0], in), whole) {
+		if in := append([]byte(nil), data...); !bytes.Equal(FoldBytes(in[:0], in), whole) {
 			t.Fatal("folding in place differs")
 		}
 		plain := true
@@ -305,20 +326,20 @@ func FuzzFold(f *testing.F) {
 
 		// The data as a pattern: when anything is left of it folded, a body
 		// that holds it between two markers is a hit, in any window.
-		if len(data) == 0 || len(data) > pack.MaxPattern {
+		if len(data) == 0 || len(data) > maxPattern {
 			return
 		}
 		lit := foldPattern(data)
-		m := NewMatcher([]pack.Pattern{{ID: "p", Where: "body", Match: data}})
+		m := NewMatcher([]Pattern{{ID: "p", Where: "body", Match: data}})
 		if lit == nil {
-			m.body.folded.scan(0, []byte(" a  b "), func(int32) { t.Fatal("a pattern of whitespace only is in the folded pass") })
+			m.body.folded.Scan(0, []byte(" a  b "), func(int32) { t.Fatal("a pattern of whitespace only is in the folded pass") })
 			return
 		}
 		// "%" and "+" would be decoded ahead of the folder and "\" would be
 		// unescaped, so keep to bodies the decoders pass through; and to
 		// patterns whose folded bytes fold to themselves (a comment over
 		// the bound can come under it once its whitespace is collapsed).
-		if bytes.ContainsAny(lit, "%+\\") || !bytes.Equal(foldBytes(nil, lit), lit) {
+		if bytes.ContainsAny(lit, "%+\\") || !bytes.Equal(FoldBytes(nil, lit), lit) {
 			return
 		}
 		body := append(append([]byte("<"), asciiUpper(lit)...), '>')
@@ -335,7 +356,7 @@ func FuzzFold(f *testing.F) {
 // end of a value. No other pattern is, and a command pattern that itself
 // holds such a byte matches as written only.
 func TestCommandLineView(t *testing.T) {
-	m := NewMatcher([]pack.Pattern{
+	m := NewMatcher([]Pattern{
 		{ID: "cmdi.fixture-query", Where: "query", Match: []byte("&fixturecmd")},
 		{ID: "cmdi.fixture-body", Where: "body", Match: []byte("&fixturecmd")},
 		{ID: "cmdi.fixture-end", Where: "query-end", Match: []byte("&fxc")},
@@ -345,7 +366,7 @@ func TestCommandLineView(t *testing.T) {
 	})
 	query := func(q string) []string {
 		var out []string
-		for _, h := range m.MatchHead(&Request{Method: "GET", Path: "/", RawQuery: q}) {
+		for _, h := range m.MatchHead(&Head{Method: "GET", Path: "/", RawQuery: q}) {
 			out = append(out, h.ID)
 		}
 		return out

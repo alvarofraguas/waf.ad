@@ -2037,10 +2037,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 			if scanFailure {
-				failState = rt.failure.scan(failState, window, func(int32) { failed = true })
+				failState = rt.failure.Scan(failState, window, func(int32) { failed = true })
 			}
 			if scanText && rt.disclosure != nil {
-				discState = rt.disclosure.scan(discState, window, func(int32) {
+				discState = rt.disclosure.Scan(discState, window, func(int32) {
 					if tx.respRule(RuleDisclosure, RuleDisclosure+"\x00"+volumePath, "found", "") {
 						cut = true
 					}

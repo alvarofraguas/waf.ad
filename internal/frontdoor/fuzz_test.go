@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/rulematch"
 )
 
 // The three parsers of outside bytes in this package each have a fuzz target
@@ -134,16 +135,16 @@ func FuzzRewrite(f *testing.F) {
 
 // streamed runs a transform over data cut at every split point given.
 func streamed(fn func(dst, src []byte, final bool) ([]byte, int), data []byte, cuts ...int) []byte {
-	tr := &transform{fn: fn}
+	tr := &rulematch.Transform{Fn: fn}
 	var out []byte
 	last := 0
 	for _, cut := range cuts {
 		cut = min(max(cut, last), len(data))
-		out = append(out, tr.feed(data[last:cut], false)...)
+		out = append(out, tr.Feed(data[last:cut], false)...)
 		last = cut
 	}
-	out = append(out, tr.feed(data[last:], false)...)
-	return append(out, tr.feed(nil, true)...)
+	out = append(out, tr.Feed(data[last:], false)...)
+	return append(out, tr.Feed(nil, true)...)
 }
 
 // FuzzNormalize is the fuzz target for the normalizer. It must not panic or

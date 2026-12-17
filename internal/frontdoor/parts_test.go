@@ -270,7 +270,7 @@ func TestMatcher(t *testing.T) {
 	found := map[int32]int{}
 	state := int32(0)
 	for _, part := range []string{"us", "h", "ers"} {
-		state = a.scan(state, []byte(part), func(i int32) { found[i]++ })
+		state = a.Scan(state, []byte(part), func(i int32) { found[i]++ })
 	}
 	if fmt.Sprint(found) != "map[0:1 1:1 2:1 3:2]" {
 		t.Fatalf("automaton hits = %v", found)

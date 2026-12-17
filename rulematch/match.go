@@ -1,17 +1,15 @@
-package frontdoor
+package rulematch
 
 import (
 	"bytes"
 	"strings"
-
-	"web-edge-agent/internal/pack"
 )
 
-// automaton finds every one of a set of literal byte strings in a stream
+// Automaton finds every one of a set of literal byte strings in a stream
 // (Aho-Corasick). Its state is one integer, so a body is matched window by
 // window with nothing kept but that state: a pattern that straddles two
 // windows is still found, and memory per request is fixed (section 6.6).
-type automaton struct {
+type Automaton struct {
 	root   [256]int32 // dense row for state 0
 	start  []int32    // per state: first edge index
 	labels []byte
@@ -21,7 +19,7 @@ type automaton struct {
 	count  int
 }
 
-func newAutomaton(patterns [][]byte) *automaton {
+func NewAutomaton(patterns [][]byte) *Automaton {
 	type node struct {
 		next map[byte]int32
 		fail int32
@@ -66,7 +64,7 @@ func newAutomaton(patterns [][]byte) *automaton {
 			queue = append(queue, t)
 		}
 	}
-	a := &automaton{count: len(patterns)}
+	a := &Automaton{count: len(patterns)}
 	a.start = make([]int32, len(nodes)+1)
 	a.fail = make([]int32, len(nodes))
 	a.out = make([][]int32, len(nodes))
@@ -90,7 +88,7 @@ func newAutomaton(patterns [][]byte) *automaton {
 
 // scan advances state over data and calls found for each pattern index that
 // ends inside data. It returns the new state.
-func (a *automaton) scan(state int32, data []byte, found func(int32)) int32 {
+func (a *Automaton) Scan(state int32, data []byte, found func(int32)) int32 {
 	return a.scanSkipping(state, data, false, found)
 }
 
@@ -101,8 +99,8 @@ func shellSkipped(b byte) bool { return b == '"' || b == '\'' || b == '\\' }
 
 // scanSkipping is scan that, with shell set, reads the data as if the bytes
 // of shellSkipped were not there. It keeps no copy and no state beyond the
-// automaton's, so it is a stream like scan.
-func (a *automaton) scanSkipping(state int32, data []byte, shell bool, found func(int32)) int32 {
+// Automaton's, so it is a stream like scan.
+func (a *Automaton) scanSkipping(state int32, data []byte, shell bool, found func(int32)) int32 {
 	if a == nil {
 		return 0
 	}
@@ -154,9 +152,9 @@ type Hit struct {
 // patterns once more, for the copy read as a command line reads it (see
 // shellSkipped); nil when the set has none.
 type patternSet struct {
-	auto   *automaton
-	folded *automaton
-	shell  *automaton
+	auto   *Automaton
+	folded *Automaton
+	shell  *Automaton
 	ids    []string
 }
 
@@ -167,7 +165,7 @@ const shellPrefix = "cmdi."
 // shellPattern is the folded pattern p for the command line view, or nil
 // when the pattern is not a command pattern or itself holds a byte that view
 // skips: such a pattern matches as written only.
-func shellPattern(p pack.Pattern, folded []byte) []byte {
+func shellPattern(p Pattern, folded []byte) []byte {
 	if !strings.HasPrefix(p.ID, shellPrefix) || len(folded) == 0 {
 		return nil
 	}
@@ -179,7 +177,7 @@ func shellPattern(p pack.Pattern, folded []byte) []byte {
 	return folded
 }
 
-func buildSet(patterns []pack.Pattern) *patternSet {
+func buildSet(patterns []Pattern) *patternSet {
 	if len(patterns) == 0 {
 		return nil
 	}
@@ -195,10 +193,10 @@ func buildSet(patterns []pack.Pattern) *patternSet {
 		shell = append(shell, sh)
 		any = any || sh != nil
 	}
-	set.auto = newAutomaton(lits)
-	set.folded = newAutomaton(folded)
+	set.auto = NewAutomaton(lits)
+	set.folded = NewAutomaton(folded)
 	if any {
-		set.shell = newAutomaton(shell)
+		set.shell = NewAutomaton(shell)
 	}
 	return set
 }
@@ -217,12 +215,12 @@ type Matcher struct {
 }
 
 // NewMatcher compiles the patterns of a pack.
-func NewMatcher(patterns []pack.Pattern) *Matcher {
-	by := map[string][]pack.Pattern{}
-	headers := map[string][]pack.Pattern{}
+func NewMatcher(patterns []Pattern) *Matcher {
+	by := map[string][]Pattern{}
+	headers := map[string][]Pattern{}
 	for _, p := range patterns {
 		if p.Where == "header" {
-			name := headerKey(p.Header)
+			name := HeaderKey(p.Header)
 			headers[name] = append(headers[name], p)
 			continue
 		}
@@ -238,7 +236,7 @@ func NewMatcher(patterns []pack.Pattern) *Matcher {
 		m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
 	}
 	for name, list := range headers {
-		if name == pack.AnyHeader {
+		if name == AnyHeader {
 			m.anyHeader = buildSet(list)
 			continue
 		}
@@ -282,7 +280,7 @@ func endMatch(l *hitList, pats []endPattern, where string, value []byte) {
 	if len(value) == 0 || len(pats) == 0 {
 		return
 	}
-	folded := foldBytes(make([]byte, 0, len(value)), value)
+	folded := FoldBytes(make([]byte, 0, len(value)), value)
 	shell := shellView(folded)
 	for _, p := range pats {
 		if bytes.HasSuffix(value, p.match) || len(p.folded) > 0 && bytes.HasSuffix(folded, p.folded) ||
@@ -293,15 +291,15 @@ func endMatch(l *hitList, pats []endPattern, where string, value []byte) {
 }
 
 // endValues matches the "query-end" patterns against form data: the whole
-// data decoded twice, each value of formFields, and each value split on "&"
+// data decoded twice, each value of FormFields, and each value split on "&"
 // only. A web server that does not split on ";" (PHP is one) sees "x;id" as
 // one value, so a ";" inside a value must not hide its end.
 func endValues(l *hitList, pats []endPattern, where string, data []byte) {
 	if len(pats) == 0 || len(data) == 0 {
 		return
 	}
-	endMatch(l, pats, where, decodeTwice(data, true))
-	for _, f := range formFields(data) {
+	endMatch(l, pats, where, DecodeTwice(data, true))
+	for _, f := range FormFields(data) {
 		endMatch(l, pats, where, f.Value)
 	}
 	for rest := data; len(rest) > 0; {
@@ -312,7 +310,7 @@ func endValues(l *hitList, pats []endPattern, where string, data []byte) {
 			rest = nil
 		}
 		if i := bytes.IndexByte(pair, '='); i >= 0 {
-			v, _ := percentDecode(nil, pair[i+1:], true, true)
+			v, _ := PercentDecode(nil, pair[i+1:], true, true)
 			endMatch(l, pats, where, v)
 		}
 	}
@@ -339,7 +337,7 @@ func (s *patternSet) find(l *hitList, where string, data []byte, normalized bool
 	if s == nil || len(data) == 0 {
 		return
 	}
-	s.auto.scan(0, data, func(i int32) { l.add(s.ids[i], where, normalized) })
+	s.auto.Scan(0, data, func(i int32) { l.add(s.ids[i], where, normalized) })
 }
 
 // findNormalized matches a decoded copy exactly and then folded.
@@ -348,85 +346,143 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 		return
 	}
 	s.find(l, where, data, true)
-	folded := foldBytes(make([]byte, 0, len(data)), data)
-	s.folded.scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
+	folded := FoldBytes(make([]byte, 0, len(data)), data)
+	s.folded.Scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
 	s.shell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
 }
 
-// decodeTwice applies percent-decoding twice (section 6.5).
-func decodeTwice(data []byte, plus bool) []byte {
-	once, _ := percentDecode(nil, data, plus, true)
-	twice, _ := percentDecode(nil, once, false, true)
+// DecodeTwice applies percent-decoding twice (section 6.5).
+func DecodeTwice(data []byte, plus bool) []byte {
+	once, _ := PercentDecode(nil, data, plus, true)
+	twice, _ := PercentDecode(nil, once, false, true)
 	return twice
 }
+
+// HeadScan matches a request head part by part and collects the hits. It is
+// what MatchHead is made of, for a caller that holds the parts of a request
+// in its own types, or has one part only.
+type HeadScan struct {
+	m *Matcher
+	l hitList
+}
+
+// Head starts the match of one request head.
+func (m *Matcher) Head() HeadScan { return HeadScan{m: m} }
+
+// Method matches a method, as sent only.
+func (s *HeadScan) Method(method string) {
+	s.m.method.find(&s.l, "method", []byte(method), false)
+}
+
+// MethodOverride matches a method that a method override header names: the
+// method a framework serves the request as (review S-13).
+func (s *HeadScan) MethodOverride(method string) {
+	s.m.method.find(&s.l, "method", []byte(method), true)
+}
+
+// Host matches a host, as sent only.
+func (s *HeadScan) Host(host string) {
+	s.m.host.find(&s.l, "host", []byte(host), false)
+}
+
+// Path matches a raw path as sent, and decoded twice and then folded.
+func (s *HeadScan) Path(path string) {
+	if m := s.m; m.path != nil {
+		m.path.find(&s.l, "path", []byte(path), false)
+		m.path.findNormalized(&s.l, "path", DecodeTwice([]byte(path), false))
+	}
+}
+
+// Query matches a raw query, without its "?": as sent, decoded twice and
+// then folded, each of its values the same way, and the "query-end"
+// patterns at the end of the query and of each value.
+func (s *HeadScan) Query(rawQuery string) {
+	if m := s.m; m.query != nil && rawQuery != "" {
+		m.query.find(&s.l, "query", []byte(rawQuery), false)
+		m.query.findNormalized(&s.l, "query", DecodeTwice([]byte(rawQuery), true))
+		for _, f := range FormFields([]byte(rawQuery)) {
+			m.query.findNormalized(&s.l, "query", f.Value)
+		}
+	}
+	endValues(&s.l, s.m.queryEnd, "query", []byte(rawQuery))
+}
+
+// HasHeaders reports whether any pattern is for a header. When none is,
+// Header finds nothing and need not be called.
+func (s *HeadScan) HasHeaders() bool { return len(s.m.headers) > 0 || s.m.anyHeader != nil }
+
+// Header matches the value of one header against the patterns for that
+// header name and the patterns for every header: as sent, and decoded twice
+// and then folded.
+func (s *HeadScan) Header(name, value string) {
+	m := s.m
+	if len(m.headers) == 0 && m.anyHeader == nil {
+		return
+	}
+	// "_" and "-" name one header to a CGI-style server.
+	key := HeaderKey(name)
+	for _, set := range [2]*patternSet{m.headers[key], m.anyHeader} {
+		if set == nil {
+			continue
+		}
+		set.find(&s.l, "header", []byte(value), false)
+		set.findNormalized(&s.l, "header", DecodeTwice([]byte(value), false))
+		if key != "cookie" {
+			continue
+		}
+		// A quoted cookie value, as a parser that reads its
+		// escapes hands it to the application.
+		for _, pair := range strings.Split(value, ";") {
+			_, v, _ := strings.Cut(pair, "=")
+			if u, ok := CookieUnquoted(strings.TrimSpace(v)); ok {
+				set.findNormalized(&s.l, "header", DecodeTwice([]byte(u), false))
+			}
+		}
+	}
+}
+
+// Hits returns every hit so far, each pattern once.
+func (s *HeadScan) Hits() []Hit { return s.l.hits }
 
 // MatchHead matches the method, host, path, query, and the headers the pack
 // names, on the bytes as sent and on the normalized copy. The normalized copy
 // of the path, the query and a header is matched decoded and then folded;
 // the method and the host are matched as sent only.
-func (m *Matcher) MatchHead(req *Request) []Hit {
-	var l hitList
-	m.method.find(&l, "method", []byte(req.Method), false)
-	// A method override header names the method a framework serves the
-	// request as (review S-13).
-	for _, o := range methodOverrides(req) {
-		m.method.find(&l, "method", []byte(o), true)
-	}
-	m.host.find(&l, "host", []byte(req.Host), false)
-	if m.path != nil {
-		m.path.find(&l, "path", []byte(req.Path), false)
-		m.path.findNormalized(&l, "path", decodeTwice([]byte(req.Path), false))
-	}
-	if m.query != nil && req.RawQuery != "" {
-		m.query.find(&l, "query", []byte(req.RawQuery), false)
-		m.query.findNormalized(&l, "query", decodeTwice([]byte(req.RawQuery), true))
-		for _, f := range formFields([]byte(req.RawQuery)) {
-			m.query.findNormalized(&l, "query", f.Value)
+func (m *Matcher) MatchHead(req *Head) []Hit {
+	s := m.Head()
+	s.Method(req.Method)
+	for _, h := range req.Headers {
+		if o, ok := MethodOverride(h.Name, h.Value); ok {
+			s.MethodOverride(o)
 		}
 	}
-	endValues(&l, m.queryEnd, "query", []byte(req.RawQuery))
-	if len(m.headers) > 0 || m.anyHeader != nil {
+	s.Host(req.Host)
+	s.Path(req.Path)
+	s.Query(req.RawQuery)
+	if s.HasHeaders() {
 		for _, h := range req.Headers {
-			// "_" and "-" name one header to a CGI-style server.
-			for _, set := range [2]*patternSet{m.headers[headerKey(h.Name)], m.anyHeader} {
-				if set == nil {
-					continue
-				}
-				set.find(&l, "header", []byte(h.Value), false)
-				set.findNormalized(&l, "header", decodeTwice([]byte(h.Value), false))
-				if headerKey(h.Name) != "cookie" {
-					continue
-				}
-				// A quoted cookie value, as a parser that reads its
-				// escapes hands it to the application.
-				for _, pair := range strings.Split(h.Value, ";") {
-					_, value, _ := strings.Cut(pair, "=")
-					if u, ok := cookieUnquoted(strings.TrimSpace(value)); ok {
-						set.findNormalized(&l, "header", decodeTwice([]byte(u), false))
-					}
-				}
-			}
+			s.Header(h.Name, h.Value)
 		}
 	}
-	return l.hits
+	return s.Hits()
 }
 
-// transform is one streaming normalization: bytes go in window by window and
+// Transform is one streaming normalization: bytes go in window by window and
 // an escape cut by a window edge is carried to the next window.
-type transform struct {
-	fn   func(dst, src []byte, final bool) ([]byte, int)
+type Transform struct {
+	Fn   func(dst, src []byte, final bool) ([]byte, int)
 	pend []byte
 	out  []byte
 }
 
-func (t *transform) feed(p []byte, final bool) []byte {
+func (t *Transform) Feed(p []byte, final bool) []byte {
 	src := p
 	if len(t.pend) > 0 {
 		t.pend = append(t.pend, p...)
 		src = t.pend
 	}
 	var n int
-	t.out, n = t.fn(t.out[:0], src, final)
+	t.out, n = t.Fn(t.out[:0], src, final)
 	rest := src[n:]
 	if len(t.pend) > 0 {
 		t.pend = t.pend[:copy(t.pend, rest)]
@@ -439,7 +495,7 @@ func (t *transform) feed(p []byte, final bool) []byte {
 // BodyScan is the rolling match over one body. Each window is matched as
 // sent, percent-decoded twice, and with JSON string escapes removed; the two
 // normalized forms are then matched again folded, and the folded forms once
-// more as a command line reads them. The seven automaton states
+// more as a command line reads them. The seven Automaton states
 // and a few carried bytes (an escape or a comment cut by a window edge) are
 // all it keeps.
 type BodyScan struct {
@@ -448,8 +504,8 @@ type BodyScan struct {
 	raw, decoded, quoted        int32
 	decodedFolded, quotedFolded int32
 	decodedShell, quotedShell   int32
-	pct1, pct2, js              transform
-	foldDecoded, foldQuoted     transform
+	pct1, pct2, js              Transform
+	foldDecoded, foldQuoted     Transform
 	foldDecodedSt, foldQuotedSt folder
 	list                        hitList
 	reported                    int
@@ -462,11 +518,11 @@ func (m *Matcher) NewBodyScan() *BodyScan {
 
 func newBodyScan(set *patternSet, ends []endPattern) *BodyScan {
 	s := &BodyScan{set: set, ends: ends}
-	s.pct1.fn = func(dst, src []byte, final bool) ([]byte, int) { return percentDecode(dst, src, true, final) }
-	s.pct2.fn = func(dst, src []byte, final bool) ([]byte, int) { return percentDecode(dst, src, false, final) }
-	s.js.fn = jsonUnescape
-	s.foldDecoded.fn = s.foldDecodedSt.fold
-	s.foldQuoted.fn = s.foldQuotedSt.fold
+	s.pct1.Fn = func(dst, src []byte, final bool) ([]byte, int) { return PercentDecode(dst, src, true, final) }
+	s.pct2.Fn = func(dst, src []byte, final bool) ([]byte, int) { return PercentDecode(dst, src, false, final) }
+	s.js.Fn = JSONUnescape
+	s.foldDecoded.Fn = s.foldDecodedSt.fold
+	s.foldQuoted.Fn = s.foldQuotedSt.fold
 	return s
 }
 
@@ -495,8 +551,8 @@ func (v *ViewScan) Finish() {
 	}
 }
 
-// viewWindow is the size of the windows View feeds a copy through.
-const viewWindow = 32 << 10
+// ViewWindow is the size of the windows View feeds a copy through.
+const ViewWindow = 32 << 10
 
 // Write matches the next window of the body.
 func (s *BodyScan) Write(p []byte) { s.feed(p, false) }
@@ -509,16 +565,16 @@ func (s *BodyScan) feed(p []byte, final bool) {
 		return
 	}
 	a := s.set.auto
-	s.raw = a.scan(s.raw, p, func(i int32) { s.list.add(s.set.ids[i], "body", false) })
-	d := s.pct2.feed(s.pct1.feed(p, final), final)
-	s.decoded = a.scan(s.decoded, d, func(i int32) { s.list.add(s.set.ids[i], "body", true) })
-	q := s.js.feed(p, final)
-	s.quoted = a.scan(s.quoted, q, func(i int32) { s.list.add(s.set.ids[i], "body", true) })
+	s.raw = a.Scan(s.raw, p, func(i int32) { s.list.add(s.set.ids[i], "body", false) })
+	d := s.pct2.Feed(s.pct1.Feed(p, final), final)
+	s.decoded = a.Scan(s.decoded, d, func(i int32) { s.list.add(s.set.ids[i], "body", true) })
+	q := s.js.Feed(p, final)
+	s.quoted = a.Scan(s.quoted, q, func(i int32) { s.list.add(s.set.ids[i], "body", true) })
 	f := s.set.folded
 	add := func(i int32) { s.list.add(s.set.ids[i], "body", true) }
-	df, qf := s.foldDecoded.feed(d, final), s.foldQuoted.feed(q, final)
-	s.decodedFolded = f.scan(s.decodedFolded, df, add)
-	s.quotedFolded = f.scan(s.quotedFolded, qf, add)
+	df, qf := s.foldDecoded.Feed(d, final), s.foldQuoted.Feed(q, final)
+	s.decodedFolded = f.Scan(s.decodedFolded, df, add)
+	s.quotedFolded = f.Scan(s.quotedFolded, qf, add)
 	sh := s.set.shell
 	s.decodedShell = sh.scanSkipping(s.decodedShell, df, true, add)
 	s.quotedShell = sh.scanSkipping(s.quotedShell, qf, true, add)
@@ -534,7 +590,7 @@ func (s *BodyScan) View(data []byte) {
 	}
 	v := s.NewView()
 	for len(data) > 0 {
-		n := min(len(data), viewWindow)
+		n := min(len(data), ViewWindow)
 		v.Write(data[:n])
 		data = data[n:]
 	}
@@ -552,7 +608,7 @@ func (s *BodyScan) Value(value []byte) {
 	v := s.NewView()
 	v.Write([]byte{'='})
 	for len(value) > 0 {
-		n := min(len(value), viewWindow)
+		n := min(len(value), ViewWindow)
 		v.Write(value[:n])
 		value = value[n:]
 	}
