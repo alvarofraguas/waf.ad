@@ -281,6 +281,9 @@ var thresholdRanges = map[string][2]uint64{
 	// Whether the host takes the project's signed rules updates by itself
 	// (SPEC section 11.6): off or on.
 	"rule-updates": {0, 1},
+	// What the host does with the shape of a request that passed after a
+	// refusal (SPEC section 6.11): none, kept on the host, or also sent.
+	"telemetry": {0, 2},
 }
 
 func (v *validator) thresholds() {

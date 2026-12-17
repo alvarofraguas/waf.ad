@@ -37,6 +37,14 @@ const (
 	// over the pack's, 0 pins every setting to the pack.
 	ThresholdHostSettings = "host-settings"
 
+	// ThresholdTelemetry says what the host keeps and sends about its own
+	// running (SPEC.md section 6.11): 0 nothing, 1 the shapes of requests
+	// that passed the front door from a source it had just refused are kept
+	// on the host and in the operator's own log, 2 those shapes and a daily
+	// usage record are also sent to the project, with nothing that names
+	// the host.
+	ThresholdTelemetry = "telemetry"
+
 	// RuleHostSetting is the rule of the case a changed setting opens.
 	RuleHostSetting = "host.setting-changed"
 )
@@ -60,6 +68,7 @@ func HostSettings() []HostSetting {
 		{ThresholdRebootWindowHours, 1, 24, 2, "length of the restart window in hours"},
 		{ThresholdCVELookup, 0, 1, 1, "ask the public catalogue about the software of the kinds of attack seen: 0 no, 1 yes"},
 		{ThresholdRuleUpdates, 0, 1, 1, "take the project's signed rules updates by itself: 0 no, 1 yes"},
+		{ThresholdTelemetry, 0, 2, 0, "what the host keeps and sends about its running: 0 nothing, 1 shapes of requests that passed after a refusal stay on this host and in your own log, 2 those shapes and a daily usage record also go to the project, with nothing that names the host"},
 	}
 }
 

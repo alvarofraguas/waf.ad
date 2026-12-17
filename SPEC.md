@@ -588,6 +588,7 @@ A short, closed list of thresholds says how the agent runs the host's own upkeep
 | `reboot-window-hours` | 1 to 24 |
 | `cve-lookup` | 0 or 1, as in section 11.3 |
 | `rule-updates` | 0 or 1, as in section 11.6 |
+| `telemetry` | 0, 1 or 2, as in section 6.11; 0 unless somebody sets it |
 
 Nothing else is on the list. What the front door refuses, what the agent contains and every limit of the site stay in the signed pack only, so an account on the host cannot loosen them through this file.
 
