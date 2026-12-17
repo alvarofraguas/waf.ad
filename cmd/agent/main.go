@@ -105,8 +105,8 @@
 // patterns, and a file of that kind is verified with the automation key.
 //
 // "agent misses" prints the shapes the host kept of requests that passed
-// after a refusal and the day's counts of the patterns an automated rules
-// update brought (SPEC.md section 6.11), for each day kept, as the plain
+// after a refusal and the range each pattern of an automated rules update
+// was seen in that day (SPEC.md section 6.11), for each day kept, as the plain
 // text of the batches that would hold them. "agent report CASE" prints what
 // a report of a wrong refusal holds (the rule, the place, the versions and
 // the shape of the refused value, never the value) and the address of the
