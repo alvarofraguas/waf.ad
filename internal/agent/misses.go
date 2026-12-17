@@ -19,6 +19,7 @@ import (
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/eventlog"
 	"web-edge-agent/internal/frontdoor"
+	"web-edge-agent/internal/pack"
 	"web-edge-agent/telemetry/batch"
 	"web-edge-agent/telemetry/shape"
 )
@@ -112,6 +113,19 @@ func (e *missEntry) record(n int) batch.Record {
 	return batch.Miss(e.Tier, e.Family, e.Where, e.Shape, n)
 }
 
+// hitEntry is the count of one day for one pattern an automated rules
+// update brought, with what the host did on its hits when the day was
+// counted (batch.Hits). It holds a pattern id, a state and a number. Taken
+// says a take has had it.
+type hitEntry struct {
+	Rule  string `json:"rule"`
+	State string `json:"state"`
+	N     int    `json:"n"`
+	Taken bool   `json:"taken,omitempty"`
+}
+
+func (h *hitEntry) record() batch.Record { return batch.Hits(h.Rule, h.State, h.N) }
+
 // refusedKept is the shape of a value a pattern rule refused, kept for
 // "agent report".
 type refusedKept struct {
@@ -165,6 +179,12 @@ type missStore struct {
 	Schema int `json:"schema"`
 	// Days holds the records by UTC date.
 	Days map[string][]*missEntry `json:"days,omitempty"`
+	// Hits holds, by UTC date, the counts of that day for the patterns an
+	// automated rules update brought: one entry a pattern, written once,
+	// after the day ended (noteHits). HitsDay is the last day that was
+	// counted, or the day the store began to count.
+	Hits    map[string][]*hitEntry `json:"hits,omitempty"`
+	HitsDay string                 `json:"hits_day,omitempty"`
 	// Refused holds the shapes of refused values by the id a hit names.
 	Refused map[string]refusedKept `json:"refused,omitempty"`
 	// Takes are the takes not confirmed yet, at most one of a class.
@@ -240,6 +260,12 @@ func (st *missStore) prune(now time.Time) bool {
 	for day := range st.Days {
 		if day < oldest {
 			delete(st.Days, day)
+			changed = true
+		}
+	}
+	for day := range st.Hits {
+		if day < oldest {
+			delete(st.Hits, day)
 			changed = true
 		}
 	}
@@ -393,7 +419,8 @@ func (st *missStore) addWrong(rec batch.Record, now time.Time) int {
 }
 
 // records returns the records of one day as a batch holds them, the most
-// counted first.
+// counted first: the misses and marked refusals of the day, and the day's
+// counts of the automated patterns.
 func (st *missStore) records(day string) []batch.Record {
 	var out []batch.Record
 	for _, e := range st.Days[day] {
@@ -401,6 +428,11 @@ func (st *missStore) records(day string) []batch.Record {
 		// not make, is in no batch.
 		if e.ok() {
 			out = append(out, e.record(e.N))
+		}
+	}
+	for _, h := range st.Hits[day] {
+		if rec := h.record(); rec.Check(shape.Product()) == nil {
+			out = append(out, rec)
 		}
 	}
 	sortRecords(out)
@@ -434,6 +466,8 @@ func (st *missStore) pendingTake(class string) *pendingTake {
 type candidate struct {
 	rec     batch.Record
 	entries []*missEntry
+	// hit is the entry of a hits record: one pattern on one day.
+	hit *hitEntry
 }
 
 // waiting returns the records of a class no take has had yet, the most
@@ -471,6 +505,32 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 		}
 		st.Days[day] = kept
 	}
+	if class == TakeMiss {
+		// The day's counts of the automated patterns go in the same
+		// message and wait in the same order, the most counted first. A
+		// pattern has one record a day: two days are two records.
+		days := make([]string, 0, len(st.Hits))
+		for day := range st.Hits {
+			days = append(days, day)
+		}
+		sort.Strings(days)
+		for _, day := range days {
+			kept := st.Hits[day][:0]
+			for _, h := range st.Hits[day] {
+				rec := h.record()
+				if rec.Check(shape.Product()) != nil {
+					st.drop("")
+					changed = true
+					continue
+				}
+				kept = append(kept, h)
+				if !h.Taken {
+					out = append(out, candidate{rec: rec, hit: h})
+				}
+			}
+			st.Hits[day] = kept
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool { return recordBefore(out[i].rec, out[j].rec) })
 	return out, changed
 }
@@ -479,11 +539,11 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 // same as it was handed out before, or a new one of the records no take has
 // had, the most counted first, as many as fit in budget bytes (each record
 // its batch.Record.Size and one byte). What does not fit stays untaken, for
-// a later take. more are records with no entry of their own (the counts of
-// patterns on probation), which join a new take first. A new take marks its
-// records taken and is kept with the store under id; it returns nil when
-// there is nothing to take.
-func (st *missStore) take(class string, budget int, id uint64, more []batch.Record, now time.Time) (t *pendingTake, changed bool) {
+// a later take. A TakeMiss take holds misses and the day's counts of the
+// automated patterns alike, in that one order. A new take marks its records
+// taken and is kept with the store under id; it returns nil when there is
+// nothing to take.
+func (st *missStore) take(class string, budget int, id uint64, now time.Time) (t *pendingTake, changed bool) {
 	if t := st.pendingTake(class); t != nil {
 		return t, false
 	}
@@ -497,20 +557,13 @@ func (st *missStore) take(class string, budget int, id uint64, more []batch.Reco
 		}
 		return false
 	}
-	for _, r := range more {
-		if r.Check(shape.Product()) != nil {
-			st.drop("")
-			changed = true
-			continue
-		}
-		if !add(r) {
-			break
-		}
-	}
 	for _, c := range found {
 		// The order is kept: the first that does not fit ends the take.
 		if !add(c.rec) {
 			break
+		}
+		if c.hit != nil {
+			c.hit.Taken = true
 		}
 		for _, e := range c.entries {
 			if e.Kind == batch.KindWrong {
@@ -608,6 +661,9 @@ func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
 		}
 	}
 	if a.takeWrongOffered(st, now) {
+		changed = true
+	}
+	if a.noteHits(st, now) {
 		changed = true
 	}
 	if a.logMisses(st, now) {
@@ -809,20 +865,19 @@ type Take struct {
 // loses no record, and a caller that remembers the ids it built a message
 // from sends none twice.
 //
-// A TakeMiss take holds misses and the day's counts of the patterns a rules
-// update brought (hitRecords); a TakeWrong take holds the refusals marked
-// as wrong and nothing else.
+// A TakeMiss take holds misses and the day's counts of the patterns an
+// automated rules update brought (noteHits); a TakeWrong take holds the
+// refusals marked as wrong and nothing else.
 func (a *Agent) TakeMisses(now time.Time, class string, budget int) *Take {
 	if a.telemetry() != frontdoor.TelemetrySend || class != TakeMiss && class != TakeWrong {
 		return nil
 	}
 	st := a.missStore()
 	changed := st.prune(now)
-	var more []batch.Record
-	if class == TakeMiss && st.pendingTake(class) == nil {
-		more = a.hitRecords(now)
+	if class == TakeMiss && st.pendingTake(class) == nil && a.noteHits(st, now) {
+		changed = true
 	}
-	t, took := st.take(class, budget, a.randID(), more, now)
+	t, took := st.take(class, budget, a.randID(), now)
 	if changed || took {
 		if err := a.misses.save(a.dir); err != nil {
 			// A take that is not on disk is not handed out: its records
@@ -845,9 +900,79 @@ func (a *Agent) ConfirmTake(id uint64) {
 	}
 }
 
-// hitRecords is where the day's counts of the patterns on probation join a
-// take. Nothing counts them yet.
-func (a *Agent) hitRecords(time.Time) []batch.Record { return nil }
+const (
+	// hitsSettle is how long after a day ended its counts are read: a
+	// front door writes its record once a minute, so by then the file has
+	// what was counted in the day's last minute.
+	hitsSettle = 5 * time.Minute
+	// hitsRetry is how long the agent keeps asking for the counts of a day
+	// when an automated update is in force and no front door's record gave
+	// one. After it the day is closed with what there is.
+	hitsRetry = time.Hour
+	// hitsBack is how many ended days are counted in one pass, for a host
+	// whose agent did not run for a day or two. The front doors keep the
+	// counts of a pattern for that long.
+	hitsBack = 3
+)
+
+// noteHits keeps the counts of each day that ended for the patterns the
+// automated rules update in force brought (SPEC.md sections 6.11 and 11.6):
+// one entry a pattern and day, with its count over all front doors and what
+// the host does on its hits now (AutoRuleHits). A pattern that matched
+// nothing has an entry too, with the count 0. A day is counted once, after
+// it ended, and only a day the store saw from its start: the day the store
+// begins on is not counted, so nothing from before the level left 0 is
+// kept. The entries wait in the store like the day's other records, for
+// "agent misses" and for a take. It reports whether the store changed.
+func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
+	now = now.UTC()
+	if st.HitsDay == "" {
+		st.HitsDay = missDate(now)
+		return true
+	}
+	due := now.Add(-hitsSettle)
+	last := missDate(due.AddDate(0, 0, -1))
+	if st.HitsDay >= last {
+		return false
+	}
+	for back := hitsBack - 1; back >= 0; back-- {
+		day := missDate(due.AddDate(0, 0, -1-back))
+		if day <= st.HitsDay {
+			continue
+		}
+		hits := a.AutoRuleHits(day)
+		if len(hits) == 0 && back == 0 {
+			// With an update in force a front door's record names its
+			// patterns. One that could not be read just now is read on a
+			// later pass, for a while.
+			start := time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, time.UTC).Add(hitsSettle)
+			if _, ids := a.autoIDs(); ids != nil && now.Sub(start) < hitsRetry {
+				return changed
+			}
+		}
+		if len(hits) > pack.MaxAutoPatterns {
+			hits = hits[:pack.MaxAutoPatterns]
+		}
+		var entries []*hitEntry
+		for _, h := range hits {
+			e := &hitEntry{Rule: h.Rule, State: h.State, N: int(min(h.N, batch.MaxCount))}
+			if e.record().Check(shape.Product()) != nil {
+				// Not a record this version makes: dropped and counted.
+				st.drop("")
+				continue
+			}
+			entries = append(entries, e)
+		}
+		if len(entries) > 0 {
+			if st.Hits == nil {
+				st.Hits = map[string][]*hitEntry{}
+			}
+			st.Hits[day] = entries
+		}
+		st.HitsDay, changed = day, true
+	}
+	return changed
+}
 
 // fileWrongTaking is FileWrongOffered while the agent takes it.
 const fileWrongTaking = FileWrongOffered + ".taking"
@@ -939,16 +1064,22 @@ func rulesInForce(dir string) string {
 }
 
 // PrintMisses is "agent misses": the records of each day kept, as the plain
-// text of the batches that would hold them. A day whose records do not fit
-// one batch is printed as several.
+// text of the batches that would hold them: the misses, the refusals marked
+// as wrong, and the day's counts of the patterns an automated rules update
+// brought. A day whose records do not fit one batch is printed as several.
 func PrintMisses(dir string, w io.Writer) error {
 	st, err := loadMisses(dir)
 	if err != nil {
 		return err
 	}
-	days := make([]string, 0, len(st.Days))
+	days := make([]string, 0, len(st.Days)+len(st.Hits))
 	for day := range st.Days {
 		days = append(days, day)
+	}
+	for day := range st.Hits {
+		if _, ok := st.Days[day]; !ok {
+			days = append(days, day)
+		}
 	}
 	sort.Strings(days)
 	pack := rulesInForce(dir)

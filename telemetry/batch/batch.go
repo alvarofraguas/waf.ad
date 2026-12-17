@@ -60,6 +60,17 @@ const (
 	KindUsage = "usage"
 )
 
+// The states a hits record names: what the host does on the hits of the
+// pattern. A pattern in observe counts its matches and refuses nothing; one
+// that is waiting is in observe and stays there for what it matched; one in
+// refuse refuses; a held one refuses nothing on that host.
+const (
+	StateObserve = "observe"
+	StateWaiting = "waiting"
+	StateRefuse  = "refuse"
+	StateHeld    = "held"
+)
+
 // ErrTooLarge is the error for a plain text of more than Large bytes.
 var ErrTooLarge = errors.New("telemetry batch: larger than 16 KiB")
 
@@ -81,8 +92,9 @@ type Record struct {
 	// Where is the part of the request: "query" or "body" for a miss;
 	// those, "path" or "header" for a wrong refusal.
 	Where string
-	// State is what a pattern on probation was doing when it was counted:
-	// "observe", "refuse" or "held".
+	// State is what the host does on the hits of a pattern an automated
+	// rules update brought, at the time its day is counted: "observe",
+	// "waiting", "refuse" or "held" (SPEC.md section 11.6).
 	State string
 	// Shape is the shape of a value (telemetry/shape). Never the value.
 	Shape string
@@ -101,7 +113,9 @@ func Wrong(rule, where, shape string) Record {
 	return Record{Kind: KindWrong, Rule: rule, Where: where, Shape: shape}
 }
 
-// Hits is the day's count of one pattern on probation.
+// Hits is the day's count of one pattern an automated rules update brought,
+// with what the host does on its hits. A pattern that matched nothing in
+// the day has a record too, with the count 0.
 func Hits(rule, state string, n int) Record {
 	return Record{Kind: KindHits, Rule: rule, State: state, N: n}
 }
@@ -230,7 +244,7 @@ func (r Record) Check(vocab *shape.Vocabulary) error {
 		switch {
 		case !ruleOK(r.Rule):
 			return invalid("hits: rule %q", r.Rule)
-		case !oneOf(r.State, "observe", "refuse", "held"):
+		case !oneOf(r.State, StateObserve, StateWaiting, StateRefuse, StateHeld):
 			return invalid("hits: state %q", r.State)
 		case r.N < 0 || r.N > MaxCount:
 			return invalid("hits: count %d", r.N)

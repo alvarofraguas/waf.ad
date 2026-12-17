@@ -284,10 +284,15 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 	// or a path.
 	store, _ := os.ReadFile(filepath.Join(f.dir, FileMisses))
 	events, _ := os.ReadFile(filepath.Join(f.dir, FileEvents))
-	for _, word := range []string{fixtureHost, "fixture-site", "203.0.113", f.stateDir(), "hits", "T10:"} {
+	for _, word := range []string{fixtureHost, "fixture-site", "203.0.113", f.stateDir(), "T10:"} {
 		if strings.Contains(out.String(), word) || bytes.Contains(store, []byte(word)) {
 			t.Fatalf("%q is in what is printed or kept:\n%s\n%s", word, out.String(), store)
 		}
+	}
+	// No automated pattern is in force here, so no count of one is printed
+	// or kept: the store holds only the day its counting starts from.
+	if strings.Contains(out.String(), "hits") || bytes.Contains(store, []byte(`"hits":`)) || !bytes.Contains(store, []byte(`"hits_day":"2026-12-06"`)) {
+		t.Fatalf("a count of an automated pattern is printed or kept:\n%s\n%s", out.String(), store)
 	}
 	lines := eventLines(t, f.dir, datasetMiss)
 	if len(lines) != 2 || lines[0]["wafad.miss.tier"] != "near" || lines[0]["wafad.miss.family"] != "sqli" || lines[0]["wafad.miss.where"] != "query" ||

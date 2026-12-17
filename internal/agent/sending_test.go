@@ -288,7 +288,8 @@ func TestSendingDailySchedule(t *testing.T) {
 	for d := 0; d < 6; d++ {
 		start := day.Add(time.Duration(d) * 24 * time.Hour)
 		s.door(start, nearRecord(d, 40, d+1))
-		s.pass(start)
+		// A time drawn at the day's first minute is due in this pass.
+		got := s.pass(start)
 		st := s.state()
 		p := plan{st.BatchAt, st.UsageAt, st.WrongAt}
 		plans = append(plans, p)
@@ -302,7 +303,7 @@ func TestSendingDailySchedule(t *testing.T) {
 		}
 		// The plan does not move during the day, nor with a restart.
 		half := start.Add(12 * time.Hour)
-		got := s.run(start.Add(time.Minute), half)
+		got = append(got, s.run(start.Add(time.Minute), half)...)
 		s.restart(half)
 		got = append(got, s.run(half, start.Add(24*time.Hour))...)
 		if st := s.state(); st.BatchAt != p.batch || st.UsageAt != p.usage || st.WrongAt != p.wrong {

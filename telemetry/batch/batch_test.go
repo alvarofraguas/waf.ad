@@ -21,6 +21,8 @@ func fixtureBatch() *Batch {
 		Wrong("sqli.union-select-query", "header", "9 UNION SELECT W,\r\nW\tFROM W"),
 		Hits("sqli.union-select-query", "observe", 12),
 		Hits("xss.fixture-body", "held", 0),
+		Hits("auto.cmdi-fixture-query", "waiting", 2),
+		Hits("auto.sqli-fixture-body", "refuse", 40),
 	}}
 }
 
@@ -39,7 +41,9 @@ func TestBatchRoundTrip(t *testing.T) {
 		`{"k":"miss","tier":"proven","family":"xss","where":"body","shape":"<script>W(9)</script>&amp;","n":1},` +
 		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"9 UNION SELECT W,\r\nW\tFROM W"},` +
 		`{"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12},` +
-		`{"k":"hits","rule":"xss.fixture-body","state":"held","n":0}]}`
+		`{"k":"hits","rule":"xss.fixture-body","state":"held","n":0},` +
+		`{"k":"hits","rule":"auto.cmdi-fixture-query","state":"waiting","n":2},` +
+		`{"k":"hits","rule":"auto.sqli-fixture-body","state":"refuse","n":40}]}`
 	if got := strings.TrimRight(string(plain), " "); got != want {
 		t.Fatalf("plain text:\n%s\nwant:\n%s", got, want)
 	}
@@ -216,67 +220,78 @@ func TestDecodeRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"nothing":                      "",
-		"spaces only":                  strings.Repeat(" ", Small),
-		"not JSON":                     "WAT1",
-		"a list":                       `[` + good + `]`,
-		"cut short":                    good[:len(good)-1],
-		"space in front":               " " + good,
-		"a second object":              good + good,
-		"a line feed after":            good + "\n",
-		"a tab in the padding":         good + " \t ",
-		"text after the padding":       good + "   x",
-		"no version":                   `{"product":"1.0.0","pack":"u12","records":[]}`,
-		"version 2":                    strings.Replace(good, `"v":1`, `"v":2`, 1),
-		"version as text":              strings.Replace(good, `"v":1`, `"v":"1"`, 1),
-		"version as a fraction":        strings.Replace(good, `"v":1`, `"v":1.0`, 1),
-		"version with an exponent":     strings.Replace(good, `"v":1`, `"v":1e0`, 1),
-		"an unknown field":             strings.Replace(good, `"pack"`, `"host":"www.fixture.example","pack"`, 1),
-		"a field twice":                strings.Replace(good, `"pack":"u12"`, `"pack":"u12","pack":"u12"`, 1),
-		"a field in another case":      strings.Replace(good, `"pack"`, `"Pack"`, 1),
-		"no product":                   `{"v":1,"pack":"u12","records":[]}`,
-		"no records":                   `{"v":1,"product":"1.0.0","pack":"u12"}`,
-		"records null":                 `{"v":1,"product":"1.0.0","pack":"u12","records":null}`,
-		"records an object":            `{"v":1,"product":"1.0.0","pack":"u12","records":{}}`,
-		"product a number":             strings.Replace(good, `"product":"1.0.0"`, `"product":1`, 1),
-		"product null":                 strings.Replace(good, `"product":"1.0.0"`, `"product":null`, 1),
-		"a record that is a string":    head + `"miss"]}`,
-		"a record of no kind":          head + `{"tier":"near"}]}`,
-		"a record of an unknown kind":  head + `{"k":"request","path":"/a"}]}`,
-		"a record kind in upper case":  head + strings.Replace(miss, `"miss"`, `"MISS"`, 1) + `]}`,
-		"a miss with a path":           head + strings.Replace(miss, `"n":3`, `"n":3,"path":"/a"`, 1) + `]}`,
-		"a miss with a source":         head + strings.Replace(miss, `"n":3`, `"n":3,"source":"192.0.2.7"`, 1) + `]}`,
-		"a miss with a rule":           head + strings.Replace(miss, `"n":3`, `"n":3,"rule":"sqli.a-query"`, 1) + `]}`,
-		"a miss with no count":         head + strings.Replace(miss, `,"n":3`, ``, 1) + `]}`,
-		"a miss with no shape":         head + strings.Replace(miss, `"shape":"W' OR W='W",`, ``, 1) + `]}`,
-		"count zero":                   head + strings.Replace(miss, `"n":3`, `"n":0`, 1) + `]}`,
-		"count negative":               head + strings.Replace(miss, `"n":3`, `"n":-3`, 1) + `]}`,
-		"count as text":                head + strings.Replace(miss, `"n":3`, `"n":"3"`, 1) + `]}`,
-		"count with a zero in front":   head + strings.Replace(miss, `"n":3`, `"n":03`, 1) + `]}`,
-		"count too large":              head + strings.Replace(miss, `"n":3`, `"n":99999999999`, 1) + `]}`,
-		"tier":                         head + strings.Replace(miss, `"near"`, `"maybe"`, 1) + `]}`,
-		"where":                        head + strings.Replace(miss, `"query"`, `"header"`, 1) + `]}`,
-		"family":                       head + strings.Replace(miss, `"sqli"`, `"sqli.union"`, 1) + `]}`,
-		"a shape with a private word":  head + strings.Replace(miss, `W' OR`, `alice' OR`, 1) + `]}`,
-		"a shape with a number":        head + strings.Replace(miss, `W' OR`, `42' OR`, 1) + `]}`,
-		"a shape outside ASCII":        head + strings.Replace(miss, `W' OR`, `é' OR`, 1) + `]}`,
-		"a shape with a zero byte":     head + strings.Replace(miss, `W' OR`, `\u0000' OR`, 1) + `]}`,
-		"a shape too long":             head + strings.Replace(miss, `W' OR`, strings.Repeat("(", shape.Max)+`' OR`, 1) + `]}`,
-		"an empty shape":               head + strings.Replace(miss, `W' OR W='W`, ``, 1) + `]}`,
-		"a wrong refusal with a count": head + `{"k":"wrong","rule":"sqli.a-query","where":"query","shape":"W'","n":1}]}`,
-		"hits with a shape":            head + `{"k":"hits","rule":"sqli.a-query","state":"observe","n":1,"shape":"W'"}]}`,
-		"hits in an unknown state":     head + `{"k":"hits","rule":"sqli.a-query","state":"on","n":1}]}`,
-		"a usage record in the list":   head + usage + `]}`,
-		"something after the list":     head + miss + `],"more":1}`,
-		"usage with records":           strings.Replace(usage, `}`, `,"records":[]}`, 1),
-		"usage with a host":            strings.Replace(usage, `}`, `,"host":"www.fixture.example"}`, 1),
-		"usage with no age":            strings.Replace(usage, `,"age":"30"`, ``, 1),
-		"usage of another os":          strings.Replace(usage, `linux`, `plan9`, 1),
-		"usage with a server version":  strings.Replace(usage, `nginx`, `nginx/1.24.0`, 1),
-		"usage with an age in days":    strings.Replace(usage, `"30"`, `"31"`, 1),
-		"usage age as a number":        strings.Replace(usage, `"30"`, `30`, 1),
-		"another message kind":         strings.Replace(usage, `"usage"`, `"miss"`, 1),
-		"message kind a number":        strings.Replace(usage, `"usage"`, `1`, 1),
+		"nothing":                       "",
+		"spaces only":                   strings.Repeat(" ", Small),
+		"not JSON":                      "WAT1",
+		"a list":                        `[` + good + `]`,
+		"cut short":                     good[:len(good)-1],
+		"space in front":                " " + good,
+		"a second object":               good + good,
+		"a line feed after":             good + "\n",
+		"a tab in the padding":          good + " \t ",
+		"text after the padding":        good + "   x",
+		"no version":                    `{"product":"1.0.0","pack":"u12","records":[]}`,
+		"version 2":                     strings.Replace(good, `"v":1`, `"v":2`, 1),
+		"version as text":               strings.Replace(good, `"v":1`, `"v":"1"`, 1),
+		"version as a fraction":         strings.Replace(good, `"v":1`, `"v":1.0`, 1),
+		"version with an exponent":      strings.Replace(good, `"v":1`, `"v":1e0`, 1),
+		"an unknown field":              strings.Replace(good, `"pack"`, `"host":"www.fixture.example","pack"`, 1),
+		"a field twice":                 strings.Replace(good, `"pack":"u12"`, `"pack":"u12","pack":"u12"`, 1),
+		"a field in another case":       strings.Replace(good, `"pack"`, `"Pack"`, 1),
+		"no product":                    `{"v":1,"pack":"u12","records":[]}`,
+		"no records":                    `{"v":1,"product":"1.0.0","pack":"u12"}`,
+		"records null":                  `{"v":1,"product":"1.0.0","pack":"u12","records":null}`,
+		"records an object":             `{"v":1,"product":"1.0.0","pack":"u12","records":{}}`,
+		"product a number":              strings.Replace(good, `"product":"1.0.0"`, `"product":1`, 1),
+		"product null":                  strings.Replace(good, `"product":"1.0.0"`, `"product":null`, 1),
+		"a record that is a string":     head + `"miss"]}`,
+		"a record of no kind":           head + `{"tier":"near"}]}`,
+		"a record of an unknown kind":   head + `{"k":"request","path":"/a"}]}`,
+		"a record kind in upper case":   head + strings.Replace(miss, `"miss"`, `"MISS"`, 1) + `]}`,
+		"a miss with a path":            head + strings.Replace(miss, `"n":3`, `"n":3,"path":"/a"`, 1) + `]}`,
+		"a miss with a source":          head + strings.Replace(miss, `"n":3`, `"n":3,"source":"192.0.2.7"`, 1) + `]}`,
+		"a miss with a rule":            head + strings.Replace(miss, `"n":3`, `"n":3,"rule":"sqli.a-query"`, 1) + `]}`,
+		"a miss with no count":          head + strings.Replace(miss, `,"n":3`, ``, 1) + `]}`,
+		"a miss with no shape":          head + strings.Replace(miss, `"shape":"W' OR W='W",`, ``, 1) + `]}`,
+		"count zero":                    head + strings.Replace(miss, `"n":3`, `"n":0`, 1) + `]}`,
+		"count negative":                head + strings.Replace(miss, `"n":3`, `"n":-3`, 1) + `]}`,
+		"count as text":                 head + strings.Replace(miss, `"n":3`, `"n":"3"`, 1) + `]}`,
+		"count with a zero in front":    head + strings.Replace(miss, `"n":3`, `"n":03`, 1) + `]}`,
+		"count too large":               head + strings.Replace(miss, `"n":3`, `"n":99999999999`, 1) + `]}`,
+		"tier":                          head + strings.Replace(miss, `"near"`, `"maybe"`, 1) + `]}`,
+		"where":                         head + strings.Replace(miss, `"query"`, `"header"`, 1) + `]}`,
+		"family":                        head + strings.Replace(miss, `"sqli"`, `"sqli.union"`, 1) + `]}`,
+		"a shape with a private word":   head + strings.Replace(miss, `W' OR`, `alice' OR`, 1) + `]}`,
+		"a shape with a number":         head + strings.Replace(miss, `W' OR`, `42' OR`, 1) + `]}`,
+		"a shape outside ASCII":         head + strings.Replace(miss, `W' OR`, `é' OR`, 1) + `]}`,
+		"a shape with a zero byte":      head + strings.Replace(miss, `W' OR`, `\u0000' OR`, 1) + `]}`,
+		"a shape too long":              head + strings.Replace(miss, `W' OR`, strings.Repeat("(", shape.Max)+`' OR`, 1) + `]}`,
+		"an empty shape":                head + strings.Replace(miss, `W' OR W='W`, ``, 1) + `]}`,
+		"a wrong refusal with a count":  head + `{"k":"wrong","rule":"sqli.a-query","where":"query","shape":"W'","n":1}]}`,
+		"hits with a shape":             head + `{"k":"hits","rule":"sqli.a-query","state":"observe","n":1,"shape":"W'"}]}`,
+		"hits in an unknown state":      head + `{"k":"hits","rule":"sqli.a-query","state":"on","n":1}]}`,
+		"hits in a state in upper case": head + `{"k":"hits","rule":"auto.a-query","state":"Waiting","n":1}]}`,
+		"hits with no state":            head + `{"k":"hits","rule":"auto.a-query","n":1}]}`,
+		"hits with an empty state":      head + `{"k":"hits","rule":"auto.a-query","state":"","n":1}]}`,
+		"hits in two states":            head + `{"k":"hits","rule":"auto.a-query","state":"waiting","state":"refuse","n":1}]}`,
+		"hits with a state as a list":   head + `{"k":"hits","rule":"auto.a-query","state":["waiting"],"n":1}]}`,
+		"hits with a negative count":    head + `{"k":"hits","rule":"auto.a-query","state":"waiting","n":-1}]}`,
+		"hits with no count":            head + `{"k":"hits","rule":"auto.a-query","state":"waiting"}]}`,
+		"hits with a family":            head + `{"k":"hits","rule":"auto.a-query","state":"waiting","n":1,"family":"sqli"}]}`,
+		"hits with a place":             head + `{"k":"hits","rule":"auto.a-query","state":"waiting","n":1,"where":"query"}]}`,
+		"hits with a day":               head + `{"k":"hits","rule":"auto.a-query","state":"waiting","n":1,"day":"2026-12-06"}]}`,
+		"a miss with a state":           head + strings.Replace(miss, `"n":3`, `"n":3,"state":"waiting"`, 1) + `]}`,
+		"a usage record in the list":    head + usage + `]}`,
+		"something after the list":      head + miss + `],"more":1}`,
+		"usage with records":            strings.Replace(usage, `}`, `,"records":[]}`, 1),
+		"usage with a host":             strings.Replace(usage, `}`, `,"host":"www.fixture.example"}`, 1),
+		"usage with no age":             strings.Replace(usage, `,"age":"30"`, ``, 1),
+		"usage of another os":           strings.Replace(usage, `linux`, `plan9`, 1),
+		"usage with a server version":   strings.Replace(usage, `nginx`, `nginx/1.24.0`, 1),
+		"usage with an age in days":     strings.Replace(usage, `"30"`, `"31"`, 1),
+		"usage age as a number":         strings.Replace(usage, `"30"`, `30`, 1),
+		"another message kind":          strings.Replace(usage, `"usage"`, `"miss"`, 1),
+		"message kind a number":         strings.Replace(usage, `"usage"`, `1`, 1),
 	} {
 		if b, u, err := Parse([]byte(text), v); err == nil {
 			t.Errorf("%s: read as %+v %+v", name, b, u)
@@ -315,6 +330,9 @@ func FuzzDecode(f *testing.F) {
 		nil, plain, usage, bytes.TrimRight(plain, " "), []byte("{"), []byte(`{"v":1`), []byte(`{"v":1,"records":[{`), []byte(`{"v":1,"k":"usage"}`),
 		[]byte(`{"v":1,"product":"1","pack":"u1","records":[[[[[[[[`), []byte(`{"v":1,"product":"\ud800","pack":"u1","records":[]}`),
 		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"a","state":"held","n":1e9}]}`),
+		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting","n":0}]}`),
+		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting","n":2},{"k":"hits","rule":"auto.a-query","state":"WAITING","n":2}]}`),
+		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting\u0000","n":2}]}`),
 		[]byte("{\"v\":1,\"product\":\"1\",\"pack\":\"1\",\"records\":[{\"k\":\"wrong\",\"rule\":\"a\",\"where\":\"path\",\"shape\":\"\xff\"}]}"),
 		bytes.Repeat([]byte("["), 4096), bytes.Repeat([]byte(`{"v":`), 2000), make([]byte, Large+1),
 	} {
@@ -387,5 +405,45 @@ func TestRoom(t *testing.T) {
 		if _, err := b.Encode(v); !errors.Is(err, ErrTooLarge) {
 			t.Fatalf("a batch past its room: %v", err)
 		}
+	}
+}
+
+// Every state the host can be in on the hits of a pattern is one a record
+// may name, written and read, and no other word is.
+func TestHitsStates(t *testing.T) {
+	head := `{"v":1,"product":"1.0.0","pack":"u12","records":[`
+	for _, state := range []string{StateObserve, StateWaiting, StateRefuse, StateHeld} {
+		for _, n := range []int{0, 1, MaxCount} {
+			r := Hits("auto.sqli-fixture-query", state, n)
+			if err := r.Check(nil); err != nil {
+				t.Fatalf("%s, %d: %v", state, n, err)
+			}
+			b := &Batch{Product: "1.0.0", Pack: "u12", Records: []Record{r}}
+			plain, err := b.Encode(nil)
+			if err != nil {
+				t.Fatalf("%s, %d: %v", state, n, err)
+			}
+			got, err := Decode(plain, nil)
+			if err != nil || !reflect.DeepEqual(got, b) {
+				t.Fatalf("%s, %d: read back as %+v, %v", state, n, got, err)
+			}
+		}
+		text := head + `{"k":"hits","rule":"auto.sqli-fixture-query","state":"` + state + `","n":7}]}`
+		if b, err := Decode([]byte(text), nil); err != nil || len(b.Records) != 1 || b.Records[0] != Hits("auto.sqli-fixture-query", state, 7) {
+			t.Fatalf("%s: %+v, %v", state, b, err)
+		}
+	}
+	for _, state := range []string{"", "on", "Waiting", "waiting ", " waiting", "wait", "observed", "refused", "hold", "observe,waiting"} {
+		if err := Hits("auto.sqli-fixture-query", state, 7).Check(nil); err == nil {
+			t.Errorf("state %q passed the check", state)
+		}
+		text := head + `{"k":"hits","rule":"auto.sqli-fixture-query","state":"` + state + `","n":7}]}`
+		if _, err := Decode([]byte(text), nil); err == nil {
+			t.Errorf("state %q was read", state)
+		}
+	}
+	// Only a hits record has a state.
+	if err := (Record{Kind: KindWrong, Rule: "sqli.a-query", Where: "query", Shape: "W'", State: StateWaiting}).Check(nil); err == nil {
+		t.Error("a wrong refusal with a state passed the check")
 	}
 }
