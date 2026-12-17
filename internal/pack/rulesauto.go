@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -13,11 +14,13 @@ import (
 // between two releases with no person signing it, so a host gives it less
 // than it gives the release key:
 //
-//   - it adds patterns and does nothing else. A pattern of the pack or of
-//     the release-key update keeps its bytes and its place whatever this
-//     file says;
-//   - one update adds at most MaxAutoNew patterns a day over the one before
-//     it, and carries at most MaxAutoPatterns;
+//   - it adds patterns and does nothing else. Its patterns have ids of
+//     their own, which start with AutoPrefix; no pattern of the pack or of
+//     the release-key update has such an id, and no rule of the front door
+//     itself. So nothing this file says names anything but its own patterns;
+//   - one update adds at most MaxAutoNew patterns for each whole day since
+//     the one before it, and carries at most MaxAutoPatterns;
+//   - its sequence is at most MaxAutoAhead above the one in force;
 //   - a pattern it brought leaves only by its list of withdrawn ids, and
 //     that list removes nothing the automation key did not bring;
 //   - a pattern it brings starts in observe on every host (the front door's
@@ -31,9 +34,15 @@ const (
 	AutoRulesFormat = "wea-rules-auto/1"
 	// KindAutoRules is the signature domain of an automated rules update.
 	KindAutoRules = "rules-auto"
+	// AutoPrefix starts the id of every automated pattern, and of no
+	// other pattern or rule.
+	AutoPrefix = "auto."
 	// MaxAutoNew is the most patterns one update may add over the update
-	// before it, for each day between the two.
+	// before it, for each whole day between the two.
 	MaxAutoNew = 50
+	// MaxAutoAhead is how far above the sequence in force the sequence of
+	// an update may be.
+	MaxAutoAhead = 1000
 	// MaxAutoPatterns is the most patterns an update may carry, and
 	// MaxAutoWithdrawn the most ids it may withdraw.
 	MaxAutoPatterns  = 5000
@@ -106,7 +115,7 @@ func (u *AutoRules) Validate() error {
 			return invalid("pattern id %q is malformed or repeated", p.ID)
 		}
 		carried[p.ID] = true
-		if err := p.check(); err != nil {
+		if err := p.checkFrom(true); err != nil {
 			return err
 		}
 	}
@@ -116,6 +125,9 @@ func (u *AutoRules) Validate() error {
 			return invalid("withdrawn id %q is malformed or repeated", id)
 		}
 		gone[id] = true
+		if !strings.HasPrefix(id, AutoPrefix) {
+			return invalid("withdrawn id %s: the id of an automated pattern starts with %q", id, AutoPrefix)
+		}
 		if carried[id] {
 			return invalid("pattern %s is both carried and withdrawn", id)
 		}
@@ -162,23 +174,32 @@ func OpenAutoRules(raw []byte, keys ...ed25519.PublicKey) (*AutoRules, error) {
 }
 
 // AutoStep checks next against prev, the automated update in force, as of
-// now. prev is nil on a host that has none: next then stands by itself.
+// now. took is when this host took prev, by its own clock; the zero time
+// when that is not known. prev is nil on a host that has none: next then
+// stands by itself.
 //
 //   - next is dated no earlier than prev and no more than a day after now;
+//   - its sequence is higher than prev's, by MaxAutoAhead at most;
 //   - a pattern of prev is carried by next with the same bytes and place,
 //     or named in next's withdrawn list: it does not change under its id
 //     and does not leave any other way;
-//   - next adds at most MaxAutoNew patterns for each day between the two
-//     dates (one day at least), so a host that was away for a week takes
-//     the week's patterns and no more.
-//
-// The sequence is the caller's to compare.
-func AutoStep(prev, next *AutoRules, now time.Time) error {
+//   - next adds at most MaxAutoNew patterns for each whole day between the
+//     two dates, and for each whole day since this host took prev,
+//     whichever is fewer. Inside the first whole day it adds none: it may
+//     withdraw. A host that was away for a week takes that week's patterns
+//     and no more.
+func AutoStep(prev, next *AutoRules, now, took time.Time) error {
 	if next.Issued.After(now.Add(autoAhead)) {
 		return invalid("automated rules update %d is dated %s, after this host's clock", next.Sequence, next.Issued.UTC().Format("2006-01-02"))
 	}
 	if prev == nil {
 		return nil
+	}
+	if next.Sequence <= prev.Sequence {
+		return fmt.Errorf("%w: it is update %d and update %d is in force", ErrRulesOld, next.Sequence, prev.Sequence)
+	}
+	if next.Sequence-prev.Sequence > MaxAutoAhead {
+		return invalid("automated rules update %d is more than %d above update %d, which is in force", next.Sequence, MaxAutoAhead, prev.Sequence)
 	}
 	if next.Issued.Before(prev.Issued) {
 		return invalid("automated rules update %d is dated before update %d, which is in force", next.Sequence, prev.Sequence)
@@ -208,41 +229,25 @@ func AutoStep(prev, next *AutoRules, now time.Time) error {
 			added++
 		}
 	}
-	days := int((next.Issued.Sub(prev.Issued) + 12*time.Hour) / (24 * time.Hour))
-	if days < 1 {
-		days = 1
+	days := int(next.Issued.Sub(prev.Issued) / (24 * time.Hour))
+	if !took.IsZero() {
+		if here := int(now.Sub(took) / (24 * time.Hour)); here < days {
+			days = here
+		}
+	}
+	if days < 0 {
+		days = 0
 	}
 	if allowed := days * MaxAutoNew; added > allowed {
-		return invalid("automated rules update %d adds %d patterns over update %d, the most it may add is %d", next.Sequence, added, prev.Sequence, allowed)
-	}
-	return nil
-}
-
-// AutoAgainst checks an automated update against p, the pack in force with
-// the release-key update laid over it: a pattern of the automated update
-// that has the id of a pattern of p must be that pattern, byte for byte.
-// The automation key adds; it does not change what the pack or the release
-// key brought.
-func AutoAgainst(p *Pack, u *AutoRules) error {
-	if p == nil || u == nil {
-		return nil
-	}
-	have := make(map[string]Pattern, len(p.Rule.Patterns))
-	for _, pt := range p.Rule.Patterns {
-		have[pt.ID] = pt
-	}
-	for _, pt := range u.Patterns {
-		if old, ok := have[pt.ID]; ok && !samePattern(old, pt) {
-			return invalid("automated rules update %d changes pattern %s of the pack or of the release rules update", u.Sequence, pt.ID)
-		}
+		return invalid("automated rules update %d adds %d patterns over update %d, the most it may add after %d whole days is %d", next.Sequence, added, prev.Sequence, days, allowed)
 	}
 	return nil
 }
 
 // WithAutoRules returns a copy of p with the patterns of the automated
 // update added after its own, and the patterns that were added. A pattern
-// whose id p already carries is left out: the pattern of the pack, or of
-// the release-key update, is the one in force, and it is not on probation.
+// whose id p already carries is left out. No valid file has one: the ids of
+// automated patterns are their own (AutoPrefix).
 // Nothing of p is removed or replaced. p is the pack with the release-key
 // update already laid over it, and is not changed. A nil update returns p.
 func WithAutoRules(p *Pack, u *AutoRules) (*Pack, []Pattern) {

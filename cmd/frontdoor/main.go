@@ -403,6 +403,10 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 			}
 			over.SetAuto(u.Sequence, added)
 			cfg = over
+		} else {
+			// The agent reads this in the probation record and tells
+			// the operator.
+			cfg.AutoLeftOut, cfg.AutoLeftOutWhy = u.Sequence, oerr.Error()
 		}
 	}
 	cfg.HTTPS = o.servesTLS()

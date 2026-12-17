@@ -256,7 +256,10 @@ type Agent struct {
 	// autoRules what the front doors last said of its patterns
 	// (rulesauto.go).
 	autoRulesPlaced bool
-	autoRules       *AutoRulesStatus
+	// autoRulesGone is true while this host has no automated update that
+	// verifies with its automation key.
+	autoRulesGone bool
+	autoRules     *AutoRulesStatus
 	// routes remembers, per site and request path, the file that declares
 	// the route, or "" for none. Memory only.
 	routes map[string]string

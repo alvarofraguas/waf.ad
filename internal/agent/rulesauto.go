@@ -26,11 +26,17 @@ import (
 //
 // The automation key is trusted with less. What this host accepts from it
 // is checked here, on the host, whatever the file says: it adds patterns
-// and nothing else, a bounded number a day, it changes no pattern of the
-// pack or of the release-key update, and it removes only what it brought.
-// A file that does anything else is refused as a whole, in one case. A
-// pattern it brings starts in observe in every front door and earns its
-// way to refuse there (the front door's probation).
+// and nothing else, under ids of their own, a bounded number for each whole
+// day, and it removes only what it brought. A file that does anything else
+// is refused as a whole, in one case. A pattern it brings starts in observe
+// in every front door and earns its way to refuse there (the front door's
+// probation).
+//
+// The front doors hold an automated update only while this host has the
+// automation key and the update kept here verifies with it. On every pass
+// the agent takes the update and the key away from each front door when
+// that is no longer so: the key file was removed, or replaced by another
+// key. The patterns then leave at once.
 
 // ErrNoAutoRulesKey says the host has no automation key.
 var ErrNoAutoRulesKey = errors.New("this host has no automation key (" + FileAutoRulesKey + "): it takes no automated rules update")
@@ -91,8 +97,12 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 		}
 		return
 	}
+	if st.Sequence != 0 && u.Sequence-st.Sequence > pack.MaxAutoAhead {
+		refuse(fmt.Sprintf("it is update %d, more than %d above update %d, which is in force", u.Sequence, pack.MaxAutoAhead, st.Sequence))
+		return
+	}
 	prev := autoInForce(a.dir, keys...)
-	if err := pack.AutoStep(prev, u, now); err != nil {
+	if err := pack.AutoStep(prev, u, now, st.TookAt); err != nil {
 		refuse(err.Error())
 		return
 	}
@@ -106,10 +116,6 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 					base, _ = pack.WithRules(p, ru)
 				}
 			}
-		}
-		if err := pack.AutoAgainst(base, u); err != nil {
-			refuse(err.Error())
-			return
 		}
 		with, _ := pack.WithAutoRules(base, u)
 		if _, err := frontdoor.FromPack(with); err != nil {
@@ -136,10 +142,11 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 		a.logf("automated rules update %d: not kept: %v", u.Sequence, err)
 		return
 	}
-	st.Sequence, st.Refused, a.dirty = u.Sequence, "", true
+	st.Sequence, st.Refused, st.TookAt, a.dirty = u.Sequence, "", now.UTC(), true
+	a.autoRulesGone = false
 	failed := a.placeRules(ctx, lane, raw)
 	detail := fmt.Sprintf("%d patterns, %d of them new, %d withdrawn", len(u.Patterns), added, withdrawn)
-	reason := fmt.Sprintf("Automated rules update %d of %s took force from %s: %s. A new pattern starts in observe: it is counted and refuses nothing until the front door has seen it match only sources that other rules refused.",
+	reason := fmt.Sprintf("Automated rules update %d of %s took force from %s: %s. A new pattern starts in observe: it is counted and refuses nothing until the front door has seen it match only sources that other rules refused, for a day at least.",
 		u.Sequence, u.Issued.UTC().Format("2006-01-02"), from, detail)
 	if len(failed) > 0 {
 		reason += " It could not be handed to the front door of " + strings.Join(failed, ", ") + "; the agent hands it over again when it starts."
@@ -223,10 +230,100 @@ func stateRank(state string) int {
 	return 0
 }
 
+// tendAutoRules keeps the front doors in step with the automation key of
+// this host. It runs on every pass, also with "rule-updates" 0.
+//
+//   - The key file is another key than the one the sequence was counted
+//     with: the sequence starts again, and the update kept here, which the
+//     new key did not sign, is dropped.
+//   - There is no key, or no update kept here that verifies with it: each
+//     front door has its copy of the update and of the key taken away and
+//     is told to read again. Its probation states go with the patterns.
+//
+// A key file that is only missing leaves the sequence and the kept update
+// as they are, so the same key put back brings the same update back and
+// nothing older.
+func (a *Agent) tendAutoRules(ctx context.Context) {
+	st := &a.st.RulesAuto
+	keyPath, kept := filepath.Join(a.dir, FileAutoRulesKey), filepath.Join(a.dir, FileAutoRulesUpdate)
+	keys, err := readKeyFile(keyPath)
+	have := err == nil && len(keys) > 0
+	if have {
+		raw, err := os.ReadFile(keyPath)
+		if err != nil {
+			return
+		}
+		if sum := sumOf(raw); st.Key != sum {
+			if st.Key != "" {
+				a.logf("automated rules update: the automation key changed; the sequence starts again and the patterns of the key before it leave")
+				*st = rulesState{}
+				os.Remove(kept)
+			}
+			st.Key, a.dirty = sum, true
+		}
+		switch raw, err := os.ReadFile(kept); {
+		case err == nil:
+			if _, err := pack.OpenAutoRules(raw, keys...); err == nil {
+				if a.autoRulesGone {
+					// The key is back: the update is handed over again.
+					a.autoRulesGone, a.autoRulesPlaced = false, false
+				}
+				return
+			}
+			os.Remove(kept)
+			fallthrough
+		default:
+			if st.Sequence != 0 {
+				st.Sequence, st.TookAt, a.dirty = 0, time.Time{}, true
+			}
+		}
+	}
+	a.autoRulesGone = true
+	lane := a.rulesLanes()[1]
+	done := map[string]bool{}
+	for _, site := range a.cfg.Sites {
+		if site.HitQueue == "" {
+			continue
+		}
+		dir := filepath.Dir(site.HitQueue)
+		if done[dir] {
+			continue
+		}
+		done[dir] = true
+		// The update goes first and the key last, after the front door
+		// read again: a pass that could not finish is taken up by the
+		// next one, which still finds the key.
+		update, key := filepath.Join(dir, lane.doorUpdate), filepath.Join(dir, lane.doorKey)
+		_, uerr := os.Stat(update)
+		_, kerr := os.Stat(key)
+		if uerr != nil && kerr != nil {
+			continue
+		}
+		if uerr == nil {
+			if err := os.Remove(update); err != nil {
+				a.logf("automated rules update: site %s: %v", site.Name, err)
+				continue
+			}
+		}
+		if err := a.run(ctx, ReloadCommands(a.env.GOOS, site.Port)); err != nil {
+			a.logf("automated rules update: site %s: the front door was not told to read again: %v", site.Name, err)
+			continue
+		}
+		os.Remove(key)
+		a.logf("automated rules update: site %s: this host has no automated update in force; its patterns left the front door", site.Name)
+	}
+}
+
+// siteProbation is the probation record of one front door.
+type siteProbation struct {
+	site string
+	rec  *frontdoor.ProbationRecord
+}
+
 // probationRecords reads the probation record of every front door of the
-// sites.
-func probationRecords(sites []Site) []*frontdoor.ProbationRecord {
-	var out []*frontdoor.ProbationRecord
+// sites. A record over the bound of its reader is not read.
+func probationRecords(sites []Site) []siteProbation {
+	var out []siteProbation
 	done := map[string]bool{}
 	for _, site := range sites {
 		if site.HitQueue == "" {
@@ -238,26 +335,52 @@ func probationRecords(sites []Site) []*frontdoor.ProbationRecord {
 		}
 		done[dir] = true
 		if rec, err := frontdoor.ReadProbation(dir); err == nil && rec != nil {
-			out = append(out, rec)
+			out = append(out, siteProbation{site.Name, rec})
 		}
 	}
 	return out
 }
 
-// AutoRuleHits returns, for each pattern the automated update brought, its
-// state on this host and how many requests it matched on day (a UTC date,
-// "2006-01-02"), over all front doors. The telemetry sender calls it for
-// the day that ended; it holds a pattern id, a state and a number, and
-// nothing of a request. The list is sorted by id.
-func (a *Agent) AutoRuleHits(day string) []AutoRuleHits {
-	return autoRuleHits(probationRecords(a.cfg.Sites), day)
+// autoIDs returns the ids of the automated update in force on this host,
+// verified with its key; nil when none is.
+func (a *Agent) autoIDs() (uint64, map[string]bool) {
+	keys, err := readKeyFile(filepath.Join(a.dir, FileAutoRulesKey))
+	if err != nil || len(keys) == 0 {
+		return 0, nil
+	}
+	u := autoInForce(a.dir, keys...)
+	if u == nil {
+		return 0, nil
+	}
+	ids := make(map[string]bool, len(u.Patterns))
+	for _, pt := range u.Patterns {
+		ids[pt.ID] = true
+	}
+	return u.Sequence, ids
 }
 
-func autoRuleHits(recs []*frontdoor.ProbationRecord, day string) []AutoRuleHits {
+// AutoRuleHits returns, for each pattern of the automated update in force,
+// its state on this host and how many requests it matched on day (a UTC
+// date, "2006-01-02"), over all front doors. The telemetry sender calls it
+// for the day that ended; it holds a pattern id, a state and a number, and
+// nothing of a request. An id a front door's record holds that the update
+// in force does not carry is left out. The list is sorted by id.
+func (a *Agent) AutoRuleHits(day string) []AutoRuleHits {
+	_, ids := a.autoIDs()
+	if ids == nil {
+		return nil
+	}
+	return autoRuleHits(probationRecords(a.cfg.Sites), ids, day)
+}
+
+func autoRuleHits(recs []siteProbation, ids map[string]bool, day string) []AutoRuleHits {
 	at := map[string]int{}
 	var out []AutoRuleHits
-	for _, rec := range recs {
-		for id, p := range rec.Patterns {
+	for _, r := range recs {
+		for id, p := range r.rec.Patterns {
+			if !ids[id] {
+				continue
+			}
 			i, ok := at[id]
 			if !ok {
 				i = len(out)
@@ -274,30 +397,63 @@ func autoRuleHits(recs []*frontdoor.ProbationRecord, day string) []AutoRuleHits 
 	return out
 }
 
-// pollProbation reads what the front doors say of the automated patterns:
-// the counts "agent status" shows, and one case for each pattern a front
-// door holds.
+// heldShown is how many held patterns a case names. An id is 64 bytes at
+// most, of a plain alphabet (the update in force was checked).
+const heldShown = 5
+
+// pollProbation reads what the front doors say of the patterns of the
+// automated update in force: the counts "agent status" shows, one case for
+// the patterns the front doors hold, and one for a front door that could
+// not load the update.
 func (a *Agent) pollProbation(now time.Time) {
-	if a.st.RulesAuto.Sequence == 0 {
+	seq, ids := a.autoIDs()
+	if ids == nil {
 		a.autoRules = nil
 		return
 	}
 	recs := probationRecords(a.cfg.Sites)
-	st := &AutoRulesStatus{Sequence: a.st.RulesAuto.Sequence}
-	for _, h := range autoRuleHits(recs, "") {
+	st := &AutoRulesStatus{Sequence: seq}
+	var held []string
+	for _, h := range autoRuleHits(recs, ids, "") {
 		switch h.State {
 		case frontdoor.ProbationRefuse:
 			st.Refuse++
 		case frontdoor.ProbationHeld:
 			st.Held++
-			a.book.OpenOnce(cases.Spec{Key: hashKey(RuleRulesUpdate, "auto-held\x00"+h.Rule), Rule: RuleRulesUpdate,
-				Action: cases.AlertOnly, State: cases.Open,
-				Reason: "Pattern " + cleanText(h.Rule) + " of the automated rules update matched a request from a source that no other rule refused. It is held on this host: it stays in observe, is counted and refuses nothing. If the request was one the site needs, nothing is to be done; a later update may withdraw the pattern."}, now)
+			held = append(held, h.Rule)
 		default:
 			st.Observe++
 		}
 	}
 	a.autoRules = st
+	if len(held) > 0 {
+		// One case for the update, whatever the number of patterns. Its
+		// detail follows the list.
+		shown := held
+		if len(shown) > heldShown {
+			shown = shown[:heldShown]
+		}
+		detail := fmt.Sprintf("%d held: %s", len(held), strings.Join(shown, ", "))
+		if len(held) > len(shown) {
+			detail += fmt.Sprintf(" and %d more", len(held)-len(shown))
+		}
+		c, _, err := a.book.OpenOnce(cases.Spec{Key: hashKey(RuleRulesUpdate, fmt.Sprintf("auto-held\x00%d", seq)), Rule: RuleRulesUpdate,
+			Action: cases.AlertOnly, State: cases.Open,
+			Reason: fmt.Sprintf("Patterns of automated rules update %d are held on this host (%s). Each matched requests from several sources that no other rule refused. A held pattern stays in observe, is counted and refuses nothing, and is tried again after a week. Nothing is to be done; \"agent rules\" prints the numbers.", seq, detail)}, now)
+		if err == nil {
+			if x := a.extra(c.ID); x.Detail != detail {
+				x.Detail, a.dirty = detail, true
+			}
+		}
+	}
+	for _, r := range recs {
+		if r.rec.LeftOut == nil || r.rec.LeftOut.Sequence != seq {
+			continue
+		}
+		a.book.OpenOnce(cases.Spec{Key: hashKey(RuleRulesUpdate, fmt.Sprintf("auto-left-out\x00%d\x00%s", seq, r.site)), Rule: RuleRulesUpdate,
+			Unit: r.site, Action: cases.AlertOnly, State: cases.Open,
+			Reason: fmt.Sprintf("The front door of site %s left automated rules update %d out: it could not load it over the pack in force (%s). The pack and the release rules update are in force there without it.", r.site, seq, cleanText(r.rec.LeftOut.Reason))}, now)
+	}
 }
 
 // PrintRules is "agent rules DIR": the update of each kind in force, and
@@ -306,10 +462,8 @@ func (a *Agent) pollProbation(now time.Time) {
 func PrintRules(dir string, w io.Writer) error {
 	u, err := RulesInForce(dir)
 	switch {
-	case err != nil && !errors.Is(err, ErrNoRulesKey):
-		return err
 	case err != nil:
-		fmt.Fprintln(w, err)
+		return err
 	case u == nil:
 		fmt.Fprintln(w, "no rules update is in force")
 	default:
@@ -318,11 +472,7 @@ func PrintRules(dir string, w io.Writer) error {
 	au, aerr := AutoRulesInForce(dir)
 	switch {
 	case errors.Is(aerr, ErrNoAutoRulesKey):
-		// A host without the automation key says nothing of it, unless
-		// it has no rules key either.
-		if err != nil {
-			return err
-		}
+		// A host without the automation key says nothing of it.
 	case aerr != nil:
 		return aerr
 	case au == nil:

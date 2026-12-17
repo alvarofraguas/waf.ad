@@ -13,9 +13,9 @@ import (
 )
 
 // The front door lays an automated rules update over the pack by itself: it
-// verifies the file with the automation key beside it, adds the patterns
-// neither the pack nor the release-key update carries, and marks them for
-// probation. Whatever the file says, the patterns of the pack and of the
+// verifies the file with the automation key beside it, adds its patterns
+// after those of the pack and of the release-key update, and marks them
+// for probation. Whatever a file says, the patterns of the pack and of the
 // release-key update are in force as they were.
 func TestAutomatedRulesOverThePack(t *testing.T) {
 	dir, state := t.TempDir(), t.TempDir()
@@ -56,16 +56,12 @@ func TestAutomatedRulesOverThePack(t *testing.T) {
 	place(frontdoor.FileRules, seal(releaseKey, pack.RulesFormat, pack.RulesMessage, pack.RulesUpdate{Sequence: 2, Issued: issued,
 		Patterns: []pack.Pattern{{ID: "fixture.release-query", Where: "query", Match: []byte("fixture-release")}}}))
 
-	// The automated update: two patterns of its own, one with the id of a
-	// pack pattern and one with the id of the release-key pattern, both
-	// with other bytes, and both of those named as withdrawn as well.
+	// The automated update: two patterns under ids of their own.
 	own := plain.Patterns[0]
 	auto := pack.AutoRules{Sequence: 9, Issued: issued, Patterns: []pack.Pattern{
-		{ID: "fixture.auto-one-query", Where: "query", Match: []byte("fixture-auto-one")},
-		{ID: own.ID, Where: own.Where, Header: own.Header, Match: []byte("fixture-not-the-pack")},
-		{ID: "fixture.release-query", Where: "query", Match: []byte("fixture-not-the-release")},
-		{ID: "fixture.auto-two-body", Where: "body", Match: []byte("fixture-auto-two")},
-	}, Withdrawn: []string{plain.Patterns[1].ID}}
+		{ID: "auto.fixture-one-query", Where: "query", Match: []byte("fixture-auto-one")},
+		{ID: "auto.fixture-two-body", Where: "body", Match: []byte("fixture-auto-two")},
+	}, Withdrawn: []string{"auto.fixture-gone-query"}}
 	autoKey := writeKey(t, state, frontdoor.FileAutoRulesKey)
 	place(frontdoor.FileAutoRules, seal(autoKey, pack.AutoRulesFormat, pack.AutoRulesMessage, auto))
 
@@ -73,7 +69,7 @@ func TestAutomatedRulesOverThePack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RulesSequence != 2 || cfg.AutoSequence != 9 || len(cfg.Auto) != 2 || len(cfg.Patterns) != len(plain.Patterns)+3 {
+	if cfg.RulesSequence != 2 || cfg.AutoSequence != 9 || len(cfg.Auto) != 2 || len(cfg.Patterns) != len(plain.Patterns)+3 || cfg.AutoLeftOut != 0 {
 		t.Fatalf("release update %d, automated update %d with %d patterns, %d patterns in all", cfg.RulesSequence, cfg.AutoSequence, len(cfg.Auto), len(cfg.Patterns))
 	}
 	got := map[string]pack.Pattern{}
@@ -91,13 +87,44 @@ func TestAutomatedRulesOverThePack(t *testing.T) {
 	if string(got["fixture.release-query"].Match) != "fixture-release" || cfg.Auto["fixture.release-query"] != "" {
 		t.Fatalf("the release-key pattern: %+v", got["fixture.release-query"])
 	}
-	for _, id := range []string{"fixture.auto-one-query", "fixture.auto-two-body"} {
+	for _, id := range []string{"auto.fixture-one-query", "auto.fixture-two-body"} {
 		if cfg.Auto[id] != got[id].Sum() || !cfg.Promoted[id] {
 			t.Fatalf("%s: sum %q, promoted %v", id, cfg.Auto[id], cfg.Promoted[id])
 		}
 	}
 	if !cfg.Promoted["fixture.release-query"] {
 		t.Fatal("the release-key pattern lost its place: it acts at once")
+	}
+
+	// A signed file that names a pattern after a pattern of the pack, of
+	// the release-key update or after a rule of the front door, or that
+	// withdraws one, is no automated update: it is left out as a whole,
+	// and what it named is in force as it was.
+	named := func(p pack.Pattern) []byte {
+		u := auto
+		u.Patterns = append([]pack.Pattern{p}, auto.Patterns...)
+		return seal(autoKey, pack.AutoRulesFormat, pack.AutoRulesMessage, u)
+	}
+	withdraws := auto
+	withdraws.Withdrawn = []string{own.ID}
+	for name, raw := range map[string][]byte{
+		"the id of a pack pattern":       named(pack.Pattern{ID: own.ID, Where: own.Where, Header: own.Header, Match: []byte("fixture-not-the-pack")}),
+		"the id of a release pattern":    named(pack.Pattern{ID: "fixture.release-query", Where: "query", Match: []byte("fixture-not-the-release")}),
+		"the id of a front door rule":    named(pack.Pattern{ID: frontdoor.RuleSessionNeeded, Where: "path", Match: []byte("/fixture")}),
+		"the id of a value shape":        named(pack.Pattern{ID: frontdoor.RuleQuoteOperator, Where: "query", Match: []byte("fixture")}),
+		"a pack pattern named withdrawn": seal(autoKey, pack.AutoRulesFormat, pack.AutoRulesMessage, withdraws),
+	} {
+		place(frontdoor.FileAutoRules, raw)
+		cfg, _, err := loadConfig(o, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.AutoSequence != 0 || len(cfg.Auto) != 0 || len(cfg.Patterns) != len(plain.Patterns)+1 {
+			t.Errorf("%s: automated update %d, %d automated patterns, %d patterns", name, cfg.AutoSequence, len(cfg.Auto), len(cfg.Patterns))
+		}
+		if string(cfg.Patterns[0].Match) != string(own.Match) {
+			t.Errorf("%s: the pack's pattern changed", name)
+		}
 	}
 
 	// A file that does not verify with the automation key is left out as a

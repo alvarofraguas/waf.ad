@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 
 	cases "web-edge-agent/internal/case"
@@ -232,6 +233,20 @@ func header(seq uint64, expires time.Time) error {
 // check says whether a pattern with a well-formed id names a place the
 // front door reads and something to look for there.
 func (p Pattern) check() error {
+	return p.checkFrom(false)
+}
+
+// checkFrom is check for a pattern of an automated rules update (auto) or
+// of a pack or a release-key update. The id says which of the two a
+// pattern is: one that starts with AutoPrefix is an automated pattern and
+// no other is, so the two never share an id.
+func (p Pattern) checkFrom(auto bool) error {
+	if strings.HasPrefix(p.ID, AutoPrefix) != auto {
+		if auto {
+			return invalid("pattern %s: the id of an automated pattern starts with %q", p.ID, AutoPrefix)
+		}
+		return invalid("pattern %s: an id that starts with %q is kept for automated patterns", p.ID, AutoPrefix)
+	}
 	if !patternWhere[p.Where] {
 		return invalid("pattern %s: unknown location %q", p.ID, p.Where)
 	}

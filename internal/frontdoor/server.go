@@ -124,6 +124,7 @@ type Server struct {
 	// probation holds the states of the patterns an automated rules
 	// update brought (probation.go).
 	probation *probation
+	cfgMu     sync.Mutex
 	volume    *volume
 	once      *onceSet
 	share     *concentration
@@ -278,6 +279,10 @@ func New(cfg *Config, opt Options) (*Server, error) {
 // SetConfig puts a new pack's configuration in force. The buffers keep the
 // shape they were given at start.
 func (s *Server) SetConfig(cfg *Config) {
+	// One configuration at a time: probation takes the automated patterns
+	// of a configuration before any request is judged with it.
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	rt := &inForce{
 		cfg: cfg, matcher: NewMatcher(cfg.Patterns),
 		limits: Limits{Hosts: cfg.Hosts, MaxBody: cfg.MaxBody},
@@ -1031,13 +1036,27 @@ type txn struct {
 // refused. A rule that would reject does nothing but count while it is in
 // observe mode (section 6.9).
 func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail string) bool {
+	return tx.judged(rule, def, from, detail, "")
+}
+
+// judgeHit judges a match of a signed pattern. Only here is probation
+// asked: a pattern that the request's configuration has from the automated
+// rules update refuses only once this front door moved it out of observe
+// (probation.go). A rule of the front door itself goes through judge and
+// is never on probation, whatever an update names its patterns.
+func (tx *txn) judgeHit(h Hit) bool {
+	return tx.judged(h.ID, cases.Reject, cases.SourcePackPattern, h.Where, tx.cfg.Auto[h.ID])
+}
+
+// judged is judge; autoSum is the sum of an automated pattern that matched,
+// and empty for every other rule.
+func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, autoSum string) bool {
 	act := tx.cfg.action(rule, def, from)
 	observed := false
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
-	// A pattern of an automated rules update refuses only once this front
-	// door moved it out of observe (probation.go).
-	auto, refuses := tx.s.probation.Match(rule, tx.src, tx.now)
+	auto := autoSum != ""
+	refuses := auto && tx.s.probation.Match(rule, autoSum, tx.src, tx.now)
 	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now) || auto && !refuses) {
 		observed = true
 		tx.s.observe.Count(rule, tx.canon)
@@ -1345,7 +1364,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	refused := false
 	for _, h := range rt.matcher.MatchHead(req) {
-		if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
+		if tx.judgeHit(h) {
 			refused = true
 		}
 	}
@@ -1541,7 +1560,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	bodyHits := func() bool {
 		hit := false
 		for _, h := range scan.New() {
-			if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
+			if tx.judgeHit(h) {
 				hit = true
 			}
 		}

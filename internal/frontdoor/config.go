@@ -368,8 +368,12 @@ type Config struct {
 	// the sum of what each looks for. They are on probation (probation.go).
 	AutoSequence uint64
 	Auto         map[string]string
-	Arming       map[string]cases.Action
-	Patterns     []pack.Pattern
+	// AutoLeftOut is the sequence of an automated update that verified
+	// and could not be loaded over this pack, with the reason; 0 for none.
+	AutoLeftOut    uint64
+	AutoLeftOutWhy string
+	Arming         map[string]cases.Action
+	Patterns       []pack.Pattern
 
 	// HTTPS is true when the public listener serves TLS. ForwardHeader is
 	// true where the web server cannot be given the client address as the

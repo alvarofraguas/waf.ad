@@ -75,6 +75,11 @@ type rulesState struct {
 	// Refused is the hash of the last file that was refused, so one bad
 	// file opens one case.
 	Refused string `json:"refused,omitempty"`
+	// Key is the hash of the key file the sequence was counted with, and
+	// TookAt when the update in force was taken, by this host's clock.
+	// Both are kept for the automated update only (rulesauto.go).
+	Key    string    `json:"key,omitempty"`
+	TookAt time.Time `json:"took_at,omitzero"`
 }
 
 // The bound of an answer is the bound of the file format.
@@ -128,6 +133,7 @@ func (a *Agent) ruleUpdatesOn() bool {
 // takes an offered file, and asks for the published ones when it is time.
 // "rule-updates" 0 turns both kinds off.
 func (a *Agent) pollRules(ctx context.Context, now time.Time) {
+	a.tendAutoRules(ctx)
 	if !a.ruleUpdatesOn() {
 		return
 	}
