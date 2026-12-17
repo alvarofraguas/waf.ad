@@ -165,12 +165,14 @@ func TestLoad(t *testing.T) {
 	if got, _ := r.Match(Query, []byte("q=fixture+marker")); len(got) != 1 {
 		t.Fatalf("the loaded part matches %v", got)
 	}
-	// The vocabulary is the words of the patterns and the keyword list.
+	// The vocabulary is the words of the patterns and the keyword list; a
+	// word of the patterns is kept in a shape only as a function that is
+	// called.
 	v := r.Vocabulary()
 	if !v.Has("fixture") || !v.Has("marker") || !v.Has("agent") || !v.Has("select") || v.Has("alice") {
 		t.Fatal("the vocabulary of the part")
 	}
-	if !shape.Valid([]byte("fixture' OR W='W"), v) {
+	if !shape.Valid([]byte("fixture(9)' OR W='W"), v) || shape.Valid([]byte("fixture' OR W='W"), v) {
 		t.Fatal("a shape with a word of the part is not valid with its vocabulary")
 	}
 	// A signed part has the fields a signer adds; they are not read.

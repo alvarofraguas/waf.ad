@@ -1,7 +1,8 @@
 // Command gen writes the word list of package shape: the vocabulary of one
 // version of the product (shape.Product). It reads the published rule part
-// and writes the letter runs of its patterns and the keyword list, in lower
-// case, sorted, one to a line.
+// and writes the letter runs of its patterns that are not reviewed keywords, in
+// lower case, sorted, one to a line. The keywords are in the source of
+// package shape and are reviewed by hand.
 //
 //	go generate ./telemetry/shape
 //
@@ -28,7 +29,7 @@ func main() {
 	}
 	r, err := check.LoadFile(*rules)
 	if err == nil {
-		err = os.WriteFile(*out, []byte(strings.Join(r.Vocabulary().Words(), "\n")+"\n"), 0o644)
+		err = os.WriteFile(*out, []byte(strings.Join(r.Vocabulary().Others(), "\n")+"\n"), 0o644)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gen:", err)

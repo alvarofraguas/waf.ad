@@ -9,19 +9,19 @@ import (
 
 //go:generate go run ./gen -rules ../../packs/rules/core.json -o words.txt
 
-// words.txt is the vocabulary of this version of the product: the letter
-// runs of the patterns of the published rule part (packs/rules/core.json)
-// and the keyword list, in lower case, sorted, one to a line. It is written
-// by "go generate" and a test fails when it is not what the rule part gives.
+// words.txt is the words of the patterns of this version of the product:
+// the letter runs of the patterns of the published rule part
+// (packs/rules/core.json) that are not reviewed keywords (keywords.go), in
+// lower case, sorted, one to a line. It is written by "go generate" and a
+// test fails when it is not what the rule part gives. A word of this list is
+// kept in a shape in one place only: as the name of a function that is
+// called. The keywords are reviewed by hand and are not generated.
 //
 //go:embed words.txt
 var productWords string
 
 var product = sync.OnceValue(func() *Vocabulary {
-	v := &Vocabulary{words: map[string]bool{}}
-	for _, w := range keywords {
-		v.add(w)
-	}
+	v := &Vocabulary{words: map[string]bool{}, longest: longestKeyword}
 	for _, w := range strings.Fields(productWords) {
 		if word(w) {
 			v.add(w)
@@ -51,19 +51,31 @@ func word(w string) bool {
 // and a host whose pack has patterns of its own makes the same shapes as
 // any other.
 //
-// The words are those of the patterns of the rule part published with this
-// version (packs/rules/core.json) and the keyword list. A word a later rules
-// update brings is not in it until the next version.
+// The words are the reviewed keywords and those of the patterns of the rule
+// part published with this version (packs/rules/core.json). A word a later
+// rules update brings is not in it until the next version.
 func Product() *Vocabulary { return product() }
 
-// Words returns the words of the vocabulary, in lower case, sorted.
+// Words returns the words of the vocabulary, in lower case, sorted: the
+// keywords and the words of the patterns.
 func (v *Vocabulary) Words() []string {
+	if v == nil {
+		return nil
+	}
+	return append(Keywords(), v.Others()...)
+}
+
+// Others returns the words of the patterns that are not keywords, in lower
+// case, sorted.
+func (v *Vocabulary) Others() []string {
 	if v == nil {
 		return nil
 	}
 	out := make([]string, 0, len(v.words))
 	for w := range v.words {
-		out = append(out, w)
+		if classes[w] == 0 {
+			out = append(out, w)
+		}
 	}
 	sort.Strings(out)
 	return out

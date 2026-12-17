@@ -15,7 +15,7 @@ import (
 // fixtureVocabulary is a small vocabulary for the reducer's own cases; the
 // front door itself reduces with productVocabulary.
 func fixtureVocabulary() vocabulary {
-	return shape.NewVocabulary([][]byte{[]byte("union select"), []byte("/etc/passwd")})
+	return shape.NewVocabulary([][]byte{[]byte("fixture_marker("), []byte("/etc/passwd")})
 }
 
 func TestShapeOf(t *testing.T) {
@@ -26,7 +26,9 @@ func TestShapeOf(t *testing.T) {
 		"alice@example.com":                "",
 		"Thanks, see you on the 3rd!":      "",
 		"O'Brien":                          "",
-		"a < b and b > c":                  "W < W and W > W",
+		"a < b and b > c":                  "",
+		"I would like to delete my order":  "",
+		"%61%6c%69%63%65' or '1'='1":       "%L' or '9'='9",
 		"*":                                "",
 		"/var/../etc/hostname":             "/var/../etc/W",
 		"reports%5C..%20%5Cnotes.txt":      "W%5C..%20%5CW.W",
@@ -135,4 +137,10 @@ func TestShapeOnThePackCorpus(t *testing.T) {
 	}
 	hostile, allHostile, _ := count("indicators.txt")
 	t.Logf("indicators: %d of %d requests give a shape", hostile, allHostile)
+	// The reducer keeps a word only in its place, and still most of what
+	// the rules are written for gives a shape, and most ordinary requests
+	// give none.
+	if hostile*10 < allHostile*7 || benign*3 > all {
+		t.Errorf("%d of %d hostile and %d of %d ordinary requests give a shape", hostile, allHostile, benign, all)
+	}
 }

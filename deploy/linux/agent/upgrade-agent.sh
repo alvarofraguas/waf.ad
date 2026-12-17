@@ -67,7 +67,7 @@ show_status() {
       cat <<EOF
 upgrade-agent.sh: telemetry is on (level 2). Once a day, and never in the first 24
   hours, this host sends the project two things, sealed: the shapes of
-  request values (punctuation and public words only: no request, no path,
+  request values (punctuation and keywords only: no request, no path,
   no address, no name), and a usage record of five words (operating system,
   version, rules update, kind of web server, age range of the install).
     what would be sent:     $1 misses -dir $dir

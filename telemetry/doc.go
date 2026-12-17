@@ -1,8 +1,8 @@
 // Package telemetry is the root of the packages that make, carry and check
 // what a host sends when its telemetry setting is 2 (SPEC.md section 6.11):
 //
-//	shape   the shape of a request value, and the check that a shape holds
-//	        nothing but its alphabet and public words
+//	shape   the shape of a request value, and the check that a shape is one
+//	        the reducer makes
 //	batch   the records and the usage record, written and read strictly,
 //	        and padded
 //	seal    the sealing of a padded message to the project's public key

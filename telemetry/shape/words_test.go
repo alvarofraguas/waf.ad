@@ -9,15 +9,15 @@ import (
 	"web-edge-agent/telemetry/shape"
 )
 
-// The vocabulary of the product is the one the published rule part gives,
-// word for word. When this fails the rule part changed and the list was not
+// The words of the patterns in the vocabulary of the product are the ones
+// the published rule part gives, word for word. When this fails the rule part changed and the list was not
 // written again: run "go generate ./telemetry/shape" and commit words.txt.
 func TestProductVocabularyIsCurrent(t *testing.T) {
 	rules, err := check.LoadFile(filepath.Join("..", "..", "packs", "rules", "core.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, got := rules.Vocabulary().Words(), shape.Product().Words()
+	want, got := rules.Vocabulary().Others(), shape.Product().Others()
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		in := func(list []string) map[string]bool {
 			m := map[string]bool{}
@@ -39,8 +39,15 @@ func TestProductVocabularyIsCurrent(t *testing.T) {
 		}
 		t.Fatal("telemetry/shape/words.txt is out of date: run \"go generate ./telemetry/shape\"")
 	}
-	if len(got) < len(shape.Keywords()) {
+	if len(got) < 100 {
 		t.Fatalf("only %d words", len(got))
+	}
+	// The list holds the words of the patterns that are not keywords: a
+	// keyword is reviewed, in the source, and is not generated.
+	for _, w := range got {
+		if shape.Keyword(w) {
+			t.Errorf("the list holds the keyword %q", w)
+		}
 	}
 }
 
@@ -57,7 +64,7 @@ func TestProductVocabularyIsFixed(t *testing.T) {
 			t.Errorf("the keyword %q is not in it", w)
 		}
 	}
-	if v.Has("fixtureword") || v.Has("x") {
+	if v.Has("fixtureword") || v.Has("x") || !v.Has("sqlmap") {
 		t.Fatal("a word nothing published holds is in it")
 	}
 	out, dense, _ := shape.Of(nil, []byte("x' OR TRUE OR username='y"), v)

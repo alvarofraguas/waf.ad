@@ -397,7 +397,7 @@ func TestMissFileIsChecked(t *testing.T) {
 }
 
 func shapeNo(i int) string {
-	return "W<" + strings.Repeat(">", i%50) + "|" + strings.Repeat("^", i/50) + " OR TRUE"
+	return "W<" + strings.Repeat(">", i%50) + "|" + strings.Repeat("^", i/50) + " (9)"
 }
 
 // At most 200 different records for the host in a day, whatever the number
@@ -613,7 +613,7 @@ func onlyCase(t *testing.T, a *Agent, rule string) cases.Case {
 // the refused value, with a link to the filled-in form; -wrong keeps the
 // record for the next batch.
 func TestReportOfAWrongRefusal(t *testing.T) {
-	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> OR TRUE"
+	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> W W"
 	f, a := newMissAgent(t, 2)
 	id := frontdoor.RefusedID(rule, "query", shape)
 	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))
@@ -668,7 +668,7 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 	out.Reset()
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.fixture-marker","where":"query","shape":"W 9 <W|W> OR TRUE"}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.fixture-marker","where":"query","shape":"W 9 <W|W> W W"}`) {
 		t.Fatalf("printed %q, %v", out.String(), err)
 	}
 	if got := takeAll(a, t0, TakeWrong); len(got) != 1 || got[0] != recs[0] || len(takeAll(a, t0, TakeWrong)) != 0 || len(takeAll(a, t0, TakeMiss)) != 0 {
@@ -841,7 +841,7 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 // wrongly, once. The tap keeps the same record "agent report -wrong" keeps,
 // changes nothing else, and is not an approval the operator is reminded of.
 func TestRefusedWronglyButton(t *testing.T) {
-	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> OR TRUE"
+	const rule, shape = "sqli.fixture-marker", "W 9 <W|W> W W"
 	f, a := newMissAgent(t, 1)
 	id := frontdoor.RefusedID(rule, "query", shape)
 	putHit(t, f.cfg.Sites[0].HitQueue, refusal(rule, "query shape="+id))

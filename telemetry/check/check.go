@@ -179,9 +179,9 @@ func (r *Rules) Patterns() []rulematch.Pattern {
 	return append([]rulematch.Pattern(nil), r.patterns...)
 }
 
-// Vocabulary is the vocabulary of shapes these patterns give: what a host
-// with these rules in force keeps in a shape, and what shape.Valid needs to
-// check one.
+// Vocabulary is the vocabulary these patterns give: the reviewed keywords
+// and the words of the patterns. The vocabulary of a version of the product
+// (shape.Product) is the one of the rule part published with it.
 func (r *Rules) Vocabulary() *shape.Vocabulary {
 	lits := make([][]byte, len(r.patterns))
 	for i, p := range r.patterns {

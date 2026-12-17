@@ -94,7 +94,7 @@ The shape of a value that passed the front door after its source was refused on 
 | `wafad.miss.tier` | `near`: the source had just been refused on that path. `proven`: an operating-system event of the site was tied to the page |
 | `wafad.miss.family` | The family of the rule that had refused the source: `sqli`, `xss`, `cmdi`, ... |
 | `wafad.miss.where` | `query` or `body` |
-| `wafad.miss.shape` | The shape: punctuation, escapes and the words of the public rules; every other word is `W`, every number `9` |
+| `wafad.miss.shape` | The shape: the punctuation of the value, every word as `W` and every number as `9`, and a keyword of the rules' languages where it stands in its place (SPEC section 6.11) |
 | `wafad.miss.count` | How often the shape was seen that day |
 
 ```json

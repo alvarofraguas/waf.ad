@@ -943,7 +943,7 @@ func (r *Report) Print(w io.Writer) {
 	} else {
 		fmt.Fprintln(w, "shape: - (none was kept: \"telemetry\" was 0 when the request was refused, the request was a sign-in, or no one value was refused by itself)")
 	}
-	fmt.Fprintf(w, "\nThe shape holds no part of the request but its punctuation and the words of the public rules.\nTo report the refusal as wrong, open:\n%s\n", r.Link())
+	fmt.Fprintf(w, "\nThe shape holds no part of the request but its punctuation and, where they stand in their place, keywords of the languages the rules are about.\nTo report the refusal as wrong, open:\n%s\n", r.Link())
 }
 
 // refusedRecord is the record a case of a refused request would leave when

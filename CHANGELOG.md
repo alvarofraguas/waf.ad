@@ -18,6 +18,20 @@
   be sent. A pack can set the level for its hosts, and one that pins the
   host settings decides alone (SPEC sections 6.11 and 11.5).
 
+- **Telemetry: a shape says less.** A shape now keeps a word only when it
+  is a reviewed keyword and stands where its language has it: a function
+  before its bracket, a tag after `<`, a scheme before `://`, a system
+  directory from the root of a path, a command after `;`, and the words of
+  a query only in a value written as one. A keyword anywhere else is `W`
+  like any other word, so a sentence made of such words gives no record.
+  An escape that stands for a letter or a digit is no longer kept as it
+  was sent: `%61%6c%69` is `%L`. A value that is a JSON document keeps no
+  name and one `W` for each string. A shape is valid exactly when reducing
+  it changes nothing, so a reader can check that it holds nothing the
+  reducer would not have kept. `telemetry/shape/words.txt` now holds only
+  the words of the patterns that are not keywords, and such a word is kept
+  only as a function that is called (SPEC section 6.11).
+
 ### Added
 
 - **Telemetry: sending.** With `telemetry` 2 and `telemetry.pub` in the

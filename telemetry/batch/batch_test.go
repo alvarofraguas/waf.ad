@@ -11,14 +11,14 @@ import (
 )
 
 func fixtureVocabulary() *shape.Vocabulary {
-	return shape.NewVocabulary([][]byte{[]byte("union select"), []byte("/etc/passwd")})
+	return shape.NewVocabulary([][]byte{[]byte("fixture_marker("), []byte("/etc/passwd")})
 }
 
 func fixtureBatch() *Batch {
 	return &Batch{Product: "1.0.0-beta.12", Pack: "u12", Records: []Record{
 		Miss("near", "sqli", "query", "W' OR TRUE OR W='W", 3),
 		Miss("proven", "xss", "body", "<script>W(9)</script>&amp;", 1),
-		Wrong("sqli.union-select-query", "header", "W UNION SELECT W\r\nW\tW"),
+		Wrong("sqli.union-select-query", "header", "9 UNION SELECT W,\r\nW\tFROM W"),
 		Hits("sqli.union-select-query", "observe", 12),
 		Hits("xss.fixture-body", "held", 0),
 	}}
@@ -37,7 +37,7 @@ func TestBatchRoundTrip(t *testing.T) {
 	want := `{"v":1,"product":"1.0.0-beta.12","pack":"u12","records":[` +
 		`{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR TRUE OR W='W","n":3},` +
 		`{"k":"miss","tier":"proven","family":"xss","where":"body","shape":"<script>W(9)</script>&amp;","n":1},` +
-		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"W UNION SELECT W\r\nW\tW"},` +
+		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"9 UNION SELECT W,\r\nW\tFROM W"},` +
 		`{"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12},` +
 		`{"k":"hits","rule":"xss.fixture-body","state":"held","n":0}]}`
 	if got := strings.TrimRight(string(plain), " "); got != want {

@@ -227,7 +227,7 @@ An `alert_only` case of this rule says one of two things.
 
 ### Shapes of requests that passed (`agent misses`)
 
-Telemetry is on unless you turn it off. `telemetry` is 2 on a host where nobody set it: the host keeps the shapes of request values that passed after their source was refused, and once a day sends them to the project, sealed, with a usage record of five words (operating system, product version, rules update, kind of web server, age range of the install). A shape is punctuation and the words of the public rules; it holds no request, no path, no address and no name, and no message says which host it came from. Nothing is sent in the first 24 hours, and nothing at all without `telemetry.pub`.
+Telemetry is on unless you turn it off. `telemetry` is 2 on a host where nobody set it: the host keeps the shapes of request values that passed after their source was refused, and once a day sends them to the project, sealed, with a usage record of five words (operating system, product version, rules update, kind of web server, age range of the install). A shape is the punctuation of a value, with `W` for each word and `9` for each number, and a keyword of the languages the rules are about (`select`, `script`, `passwd`) where it stands in its place; it holds no request, no path, no address and no name, and no message says which host it came from. Nothing is sent in the first 24 hours, and nothing at all without `telemetry.pub`.
 
 - `agent misses -dir DIR` prints what would be sent, as it would be sent.
 - `agent settings -dir DIR telemetry 1` keeps the shapes on the host and in your own log, and sends nothing.
@@ -254,7 +254,7 @@ If the command prints records at `telemetry 0`, they are from before the setting
 ### A request was refused that should not have been (`agent report`)
 
 1. Find the case of the refusal (the Telegram message or `wafad.case` line names its number).
-2. `agent report -dir DIR CASE` prints the rule, the place (`query`, `body`, `path`, `header`), the product version, the rules update in force (`u` and its number, `u0` with none; nothing of your own pack), and the shape of the refused value, then a link. The shape is not the value: every word that is not in the public rules is `W` and every number `9`. Read it before you send it.
+2. `agent report -dir DIR CASE` prints the rule, the place (`query`, `body`, `path`, `header`), the product version, the rules update in force (`u` and its number, `u0` with none; nothing of your own pack), and the shape of the refused value, then a link. The shape is not the value: every word is `W` and every number `9`, but a keyword in its place, and the punctuation is kept. Read it before you send it.
 3. Open the link in a browser. It is a new issue in the public repository with the form filled in; nothing is sent until you submit it. The agent itself opens no connection.
 4. `agent report -dir DIR -wrong CASE` does the same and also keeps the refusal as a `wrong` record with the day's shapes, for hosts that run at `telemetry 2`. The **Refused wrongly** button on the notice of the case does the same from the chat. Such records leave in a message of their own.
 5. Until a rules update answers the report, except the rule on that path or set it to `alert_only` in the next pack, by its id.

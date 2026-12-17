@@ -8,7 +8,7 @@
 //
 //	{"v":1,"product":"1.0.0","pack":"u12","records":[
 //	 {"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3},
-//	 {"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"W UNION SELECT W"},
+//	 {"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"9 UNION SELECT W"},
 //	 {"k":"hits","rule":"sqli.union-select-query","state":"observe","n":12}]}
 //
 // and a usage record is another:

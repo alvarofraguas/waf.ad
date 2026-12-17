@@ -413,15 +413,15 @@ func TestMissRefusedValueShape(t *testing.T) {
 		return RefusedShape{}, ""
 	}
 	want(t, s.do(srcA, get("/search?page=2&q="+url.QueryEscape("alice 42 <fixture|value> OR TRUE"))), 403)
-	if r, where := find("fixture.value-q"); r.Rule != "fixture.value-q" || r.Where != "query" || where != "query" || r.Shape != "W 9 <W|W> OR TRUE" {
+	if r, where := find("fixture.value-q"); r.Rule != "fixture.value-q" || r.Where != "query" || where != "query" || r.Shape != "W 9 <W|W> W W" {
 		t.Fatalf("refused in the query: %+v at %q", r, where)
 	}
 	want(t, s.do(srcA, post("/search", "application/json", []byte(`{"page":2,"note":"bob <fixture|body> 7"}`))), 403)
-	if r, _ := find("fixture.value-b"); r.Where != "body" || r.Shape != "W <W|body> 9" {
+	if r, _ := find("fixture.value-b"); r.Where != "body" || r.Shape != "W <W|W> 9" {
 		t.Fatalf("refused in the body: %+v", r)
 	}
 	want(t, s.do(srcA, get("/alice/fixture-marker-path/42")), 403)
-	if r, _ := find("fixture.path-marker"); r.Where != "path" || r.Shape != "/W/W-W-path/9" {
+	if r, _ := find("fixture.path-marker"); r.Where != "path" || r.Shape != "/W/W-W-W/9" {
 		t.Fatalf("refused in the path: %+v", r)
 	}
 	want(t, s.do(srcA, get("/", "User-Agent: Alice/7 fixture-marker-agent")), 403)
