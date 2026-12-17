@@ -60,3 +60,59 @@ func TestRingRecordIsRedacted(t *testing.T) {
 		t.Fatal("the web server did not get the request as sent")
 	}
 }
+
+// The names that say a field holds a secret, in English and in the
+// languages most forms are written in, and the names that only look like
+// one: a short word marks a name when it is a whole part of it, never when
+// it is inside another word.
+func TestSecretNames(t *testing.T) {
+	for _, name := range []string{
+		"password", "Password", "user[password]", "passwd", "pwd", "new_password_confirm", "pw", "user_pw",
+		"clave", "Clave", "clave_acceso", "claveUsuario", "contrasena", "contraseña", "CONTRASEÑA", "nueva_contrasena",
+		"senha", "senha_atual", "kennwort", "Kennwort", "passwort", "mdp", "mdp_actuel", "motdepasse", "mot_de_passe", "mot-de-passe",
+		"haslo", "hasło", "sifre", "şifre", "yeni_sifre", "parola", "parola_noua", "wachtwoord", "geheim", "geheimnis",
+		"tarjeta", "numero_tarjeta", "dni", "DNI", "dni_titular", "nif", "nifCliente", "nie", "cpf", "iban", "IBAN", "iban_cuenta",
+		"license_key", "licence", "licencia", "licenseKey", "recovery_phrase", "seedPhrase", "seed", "wallet_seed", "passphrase", "mnemonic",
+		"access-key", "access_key", "accesskey", "AccessKey", "aws_access_key_id", "pin", "PIN", "card_pin", "pinCode", "pin_code", "pin2",
+		"cvv", "cvv2", "card-cvc", "cvc", "ssn", "user_ssn", "SSN", "2fa", "2fa_code", "two_factor", "security_code", "securityCode",
+		"verification-code", "backup_code", "account_number", "routingNumber", "tax_id", "national_id",
+		"key", "code", "token", "api_key", "x-api-key", "x-auth-token", "authorization", "session_id", "csrf", "otp", "secret",
+	} {
+		if !secretName([]byte(name)) {
+			t.Errorf("%q is not read as the name of a secret", name)
+		}
+	}
+	for _, name := range []string{
+		"shipping", "shipping_address", "opinion", "opinions", "spinner", "pinned", "mapping", "shopping", "pinterest", "typing",
+		"enclave", "autoclave", "seeded", "proceed", "rephrased", "paraphrased", "phrases", "nifty", "definition", "administration",
+		"dnis", "mdpi", "niece", "curse", "name", "email", "q", "page", "title", "comment", "author", "author_name", "city",
+		"country", "quantity", "product", "description", "keyword", "keywords", "monkey", "sort", "order", "codes_list", "color",
+		"postcode", "zip", "language", "search", "message", "subject", "first_name", "last_name", "phone", "address", "",
+	} {
+		if secretName([]byte(name)) {
+			t.Errorf("%q is read as the name of a secret", name)
+		}
+	}
+	// A header of such a name is never read for a shape, and the ones that
+	// sign a visitor in never are.
+	for name, want := range map[string]bool{
+		"Cookie": true, "Set-Cookie": true, "Authorization": true, "Proxy-Authorization": true,
+		"X-Api-Key": true, "X-Auth-Token": true, "X-Clave": true, "X-Access-Key": true, "X-Pin": true, "X_License_Key": true,
+		"X-Contrasena": true, "X-Shipping": false, "X-Opinion": false, "User-Agent": false, "Referer": false, "X-Note": false,
+	} {
+		if neverShaped(name) != want {
+			t.Errorf("neverShaped(%q) = %v", name, !want)
+		}
+	}
+	// The parts of a name.
+	for name, want := range map[string]string{
+		"card_pin": "card pin", "pinCode": "pin code", "PIN": "pin", "Pin2": "pin 2", "2fa_code": "2fa code",
+		"user[pass-word].x": "user pass word x", "HTTPServer": "httpserver", "contraseñaNueva": "contraseña nueva", "": "",
+	} {
+		var got []string
+		nameParts(name, func(part string) bool { got = append(got, part); return false })
+		if strings.Join(got, " ") != want {
+			t.Errorf("the parts of %q: %q, want %q", name, strings.Join(got, " "), want)
+		}
+	}
+}

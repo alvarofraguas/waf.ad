@@ -16,12 +16,47 @@ import (
 // redactMark stands for a value that was taken out.
 const redactMark = '*'
 
-// secretNameParts mark a field as secret when its name contains one of them;
-// secretNames when the name is exactly one. Names are compared in lower case.
+// A field holds a secret when its name says so. The name is read in lower
+// case and three ways:
+//
+//   - whole: the name is exactly one of secretNames ("key", "code");
+//   - anywhere: the name, or the name with its separators taken out, holds
+//     one of secretNameParts ("user_password", "apiKey", "access-key",
+//     "X-Auth-Token"). These are words long or odd enough that no ordinary
+//     name holds one by chance;
+//   - as a part: one of the parts of the name is exactly one of
+//     secretNameWords. The parts are what stands between separators (any
+//     byte that is not a letter or a digit), between a lower-case and an
+//     upper-case letter, and between a letter and the digit after it: "card_pin",
+//     "pinCode" and "pin2" each have the part "pin", and "shipping",
+//     "opinion" and "spinner" do not. The short words are here, so none
+//     is found inside another word.
+//
+// The words are those of English and of the languages most forms are
+// written in: for a password, a key, a code that signs somebody in, the
+// number of a card or of an account, and the number of an identity
+// document.
+
+// secretNameParts mark a field as secret when its name holds one of them
+// anywhere.
 var secretNameParts = []string{
 	"pass", "pwd", "secret", "token", "credential", "session", "cookie", "apikey", "api_key", "api-key",
 	"private", "signature", "card", "cvv", "cvc", "cvn", "ccnum", "iban", "ssn", "otp", "mfa", "csrf", "xsrf",
 	"saml", "bearer", "jwt",
+	// English, more of it.
+	"accesskey", "licen", "mnemonic", "securitycode", "verificationcode", "recoverycode", "backupcode",
+	"twofactor", "accountnumber", "routingnumber", "socialsecurity", "nationalid", "taxid",
+	// Spanish, Portuguese, German, French, Polish, Turkish, Dutch.
+	"contrasena", "contrase\u00f1a", "senha", "kennwort", "passwort", "motdepasse", "haslo", "has\u0142o",
+	"sifre", "\u015fifre", "wachtwoord", "geheim", "tarjeta",
+}
+
+// secretNameWords mark a field as secret when one part of its name is
+// exactly one of them.
+var secretNameWords = map[string]bool{
+	"pin": true, "cvv": true, "cvc": true, "ssn": true, "pw": true, "seed": true, "phrase": true,
+	"clave": true, "parola": true, "mdp": true, "dni": true, "nif": true, "nie": true, "cpf": true,
+	"2fa": true,
 }
 
 var secretNames = map[string]bool{
@@ -29,19 +64,70 @@ var secretNames = map[string]bool{
 	"authorization": true, "assertion": true,
 }
 
+// nameParts calls yield with each part of name, in lower case: what stands
+// between bytes that are no letter and no digit, between a lower-case and
+// an upper-case letter, and between a letter and the digit after it. A byte outside
+// ASCII is a letter. It stops when yield returns true and reports that.
+func nameParts(name string, yield func(part string) bool) bool {
+	kind := func(c byte) int {
+		switch {
+		case c >= '0' && c <= '9':
+			return 1
+		case c >= 'a' && c <= 'z', c >= 0x80:
+			return 2
+		case c >= 'A' && c <= 'Z':
+			return 3
+		}
+		return 0
+	}
+	start := 0
+	for i := 0; i <= len(name); i++ {
+		cut := i == len(name)
+		if !cut && i > start {
+			was, is := kind(name[i-1]), kind(name[i])
+			// "pinCode" parts before "C"; "PIN" and "Pin" are one part.
+			cut = is == 0 || was != is && !(was == 3 && is == 2) && was != 1
+		}
+		if !cut {
+			continue
+		}
+		if i > start && kind(name[start]) != 0 {
+			if yield(strings.ToLower(name[start:i])) {
+				return true
+			}
+		}
+		start = i
+		if i < len(name) && kind(name[i]) == 0 {
+			start = i + 1
+		}
+	}
+	return false
+}
+
 // secretName reports whether a field of this name holds a secret.
 func secretName(name []byte) bool {
-	n := strings.ToLower(strings.Trim(string(name), " \t\r\n\"'[]"))
+	raw := strings.Trim(string(name), " \t\r\n\"'[]")
+	n := strings.ToLower(raw)
 	if n == "" || len(n) > 128 {
 		return false
 	}
 	if secretNames[n] {
 		return true
 	}
+	// "two-factor" and "two_factor" hold "twofactor".
+	flat := strings.Map(func(r rune) rune {
+		if r == '_' || r == '-' || r == '.' || r == ' ' {
+			return -1
+		}
+		return r
+	}, n)
 	for _, p := range secretNameParts {
-		if strings.Contains(n, p) {
+		if strings.Contains(n, p) || strings.Contains(flat, p) {
 			return true
 		}
+	}
+	if nameParts(raw, func(part string) bool { return secretNameWords[part] }) {
+		return true
 	}
 	// "auth" inside a longer name ("oauth_verifier", "x-auth"), but not the
 	// author of a comment.
