@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"web-edge-agent/telemetry/shape"
 )
@@ -142,7 +143,7 @@ func text(v string, limit int, upper bool, extra string) bool {
 		switch {
 		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
 		case upper && c >= 'A' && c <= 'Z':
-		case i > 0 && bytes.IndexByte([]byte(extra), c) >= 0:
+		case i > 0 && strings.IndexByte(extra, c) >= 0:
 		default:
 			return false
 		}
