@@ -53,10 +53,22 @@
   when an argument follows, in every spelling, and at the end of a value.
   Followed by the `|` that ends the command they are not: a table whose
   column is called Type (`| Type | Default |`) is forwarded.
+- **Two patterns are judged by their place.** `javascript:` in the query
+  is forwarded when it stands there as a word of a sentence and nowhere
+  else (`I use JavaScript: it is everywhere`): after a word and a space,
+  with a space or the end of the value after its colon. At the start of a
+  value, after a quote, `=` or `(`, or followed by anything else, it is
+  refused as before. A drive path in a held body is forwarded when it is
+  the path a browser gives for a chosen file (`C:\fakepath\letter.docx`)
+  or the path of a document in a person's own folders
+  (`C:\Users\Mary\Documents\letter.docx`); every other drive path, one
+  with `..`, a stream, a variable, a shared profile or a file that is not
+  a document, and any drive path in the query or in a body that is not
+  held, is refused as before.
 - **Two recorded sets under the rule part.** `packs/testdata/refused.txt`
-  holds 629 requests the rule part goes on refusing, each read with its
+  holds 639 requests the rule part goes on refusing, each read with its
   body in windows of every size and in four other spellings;
-  `packs/testdata/ordinary.txt` holds 538 values a person types or an API
+  `packs/testdata/ordinary.txt` holds 546 values a person types or an API
   client sends, none of which is refused in the query or in a body. A
   change to a pattern is checked against both.
 - **Rule `ssrf.local-host`.** A URL whose host is the machine itself or a
