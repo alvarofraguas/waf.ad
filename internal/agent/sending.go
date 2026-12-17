@@ -149,6 +149,9 @@ type sendingState struct {
 	// came to read 2: 0 none, 1 that telemetry is on and nothing can be
 	// sent without a key, 2 that messages will be sent.
 	Noticed int `json:"noticed,omitempty"`
+	// Left is the count of the settings file (telemetryLeft) as of the
+	// last pass at level 2: another count says the level left 2 since.
+	Left uint64 `json:"left,omitempty"`
 	// Day is the day the times below were drawn for: the minute of the day
 	// each kind of message is due, and whether it was dealt with.
 	Day       string `json:"day,omitempty"`
@@ -376,18 +379,21 @@ func (a *Agent) notice(st *sendingState, key bool, now time.Time) bool {
 	if st.Noticed >= want {
 		return false
 	}
-	off := telemetryOffWords(a.dir, !hostSettingsAllowed(a.store.Current()))
+	// The case names the agent's directory as DIR: a case is read by more
+	// people than the host's own, and "agent status" prints the commands
+	// with the path.
+	off := telemetryOffWords("DIR", !hostSettingsAllowed(a.store.Current()))
 	var reason string
 	if key {
 		since := st.Since
 		if since.IsZero() || now.Before(since) {
 			since = now
 		}
-		reason = "Telemetry is on (level 2) on this host. Once a day the host sends the project, sealed, the shapes of request values that passed the front door after a refusal (punctuation and keywords of the product's list, no value of a request), the range each pattern of an automated rules update was seen in, and a usage record of five words; nothing in a message names the host. " +
-			"The first messages leave on " + firstSendDay(since) + " (UTC), and nothing recorded before " + missDate(since.AddDate(0, 0, 1)) + " is sent. To see what would be sent: agent misses -dir " + a.dir + ". To turn it off: " + off + "."
+		reason = "Telemetry is on (level 2) on this host. At least once a day, and in up to 12 batches on a day with much to send, the host sends the project, sealed, the shapes of request values that passed the front door after a refusal (punctuation and keywords of the product's list, no value of a request), the range each pattern of an automated rules update was seen in, and once a day a usage record of five words; nothing in a message names the host. " +
+			"The first messages leave on " + firstSendDay(since) + " (UTC), and no miss and no count recorded before " + missDate(since.AddDate(0, 0, 1)) + " is sent; a refusal you mark as wrong (agent report -wrong) is your own word to send it and leaves with the first messages. To see what would be sent: agent misses -dir DIR. To turn it off: " + off + ". DIR is the agent's directory; \"agent status\" prints these commands with it."
 	} else {
 		reason = "Telemetry is on (level 2) on this host, and the host has no key to seal a message to (" + FileTelemetryKey + "): the shapes of request values that passed the front door after a refusal are kept on this host and nothing is sent. " +
-			"When a release brings the key, a case like this one says so, and nothing is sent in the 24 hours after it. To turn it off: " + off + "."
+			"When a release brings the key, a case like this one says so, and nothing is sent in the 24 hours after it. To turn it off: " + off + ". DIR is the agent's directory; \"agent status\" prints the command with it."
 	}
 	key2 := hashKey("telemetry-on", fmt.Sprintf("%d\x00%d", want, now.Unix()))
 	if _, _, err := a.book.OpenOnce(cases.Spec{Key: key2, Rule: RuleTelemetryOn, Action: cases.AlertOnly,
@@ -450,7 +456,21 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 		}
 		return
 	}
+	if left := telemetryLeft(a.dir); left != st.Left {
+		// "agent settings" took the level from 2 since the last pass, and
+		// it reads 2 again: as if a pass had seen it below 2. What waited
+		// is dropped, the operator is told again and the 24 hours begin
+		// again.
+		a.stopSending(st, "the setting left 2 and came back")
+		*st = sendingState{Schema: 1, FirstRun: st.FirstRun, LastSent: st.LastSent, Left: left}
+		changed = true
+	}
 	key, ok := a.telemetryKey()
+	if !ok && st.Noticed == noticedSending {
+		// The key went: when one is back the 24 hours begin again, and a
+		// new case says so with the new day.
+		st.Noticed, changed = noticedNoKey, true
+	}
 	if a.notice(st, ok, now) {
 		changed = true
 	}
@@ -466,6 +486,13 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 		return
 	}
 	if st.Since.IsZero() || now.Before(st.Since) {
+		// The 24 hours begin, or begin again where the clock went back
+		// behind their start: nothing sealed or taken before waits on.
+		a.stopSending(st, "the 24 hours begin again")
+		if ms := a.missStore(); len(ms.Takes) > 0 {
+			ms.Takes = nil
+			a.saveMisses()
+		}
 		st.Since, st.Day, changed = now, "", true
 		a.logf("telemetry: the setting reads 2 and the host has a key; the first messages leave on %s (UTC)", firstSendDay(now))
 	}
@@ -988,7 +1015,7 @@ func printSending(dir string, w io.Writer, now time.Time) {
 		case st.Since.IsZero():
 			fmt.Fprintf(w, "telemetry first send: on the first day (UTC) that begins 24 hours after the running agent reads the setting\n")
 		case missDate(now) < firstSendDay(st.Since):
-			fmt.Fprintf(w, "telemetry first send: on %s (UTC), at a time drawn for the day; nothing recorded before %s is sent\n", firstSendDay(st.Since), missDate(st.Since.AddDate(0, 0, 1)))
+			fmt.Fprintf(w, "telemetry first send: on %s (UTC), at a time drawn for the day; no miss and no count recorded before %s is sent (a refusal marked as wrong with \"agent report -wrong\" is sent as marked)\n", firstSendDay(st.Since), missDate(st.Since.AddDate(0, 0, 1)))
 		default:
 			fmt.Fprintf(w, "telemetry first send: the 24 hours have passed\n")
 		}

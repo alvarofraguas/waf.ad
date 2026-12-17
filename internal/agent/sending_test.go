@@ -1053,7 +1053,7 @@ func TestStatusSaysWhatIsSent(t *testing.T) {
 	has(status(s, t0.Add(time.Hour)),
 		"telemetry: 2 (shapes and a daily usage record are sent, sealed)",
 		"telemetry key: present",
-		"telemetry first send: on 2026-12-08 (UTC), at a time drawn for the day; nothing recorded before 2026-12-07 is sent",
+		"telemetry first send: on 2026-12-08 (UTC), at a time drawn for the day; no miss and no count recorded before 2026-12-07 is sent (a refusal marked as wrong with \"agent report -wrong\" is sent as marked)",
 		"telemetry last sent: never",
 		"telemetry messages waiting: 0",
 		"telemetry off: agent settings -dir "+s.f.dir+" telemetry 0 (1 keeps the shapes on this host)")

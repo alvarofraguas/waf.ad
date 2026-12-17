@@ -26,10 +26,30 @@ func TestTelemetryNoticeOnce(t *testing.T) {
 		t.Fatalf("%d notices: %+v", len(got), got)
 	}
 	for _, want := range []string{"Telemetry is on (level 2)", "sealed", "shapes of request values", "usage record",
-		"The first messages leave on 2026-12-08 (UTC)", "nothing recorded before 2026-12-07 is sent",
-		"agent misses -dir " + s.f.dir, "agent settings -dir " + s.f.dir + " telemetry 0"} {
+		"At least once a day, and in up to 12 batches on a day with much to send",
+		"The first messages leave on 2026-12-08 (UTC)", "no miss and no count recorded before 2026-12-07 is sent",
+		"a refusal you mark as wrong (agent report -wrong) is your own word to send it",
+		"agent misses -dir DIR.", "agent settings -dir DIR telemetry 0", "DIR is the agent's directory"} {
 		if !strings.Contains(got[0].Reason, want) {
 			t.Fatalf("the notice lacks %q:\n%s", want, got[0].Reason)
+		}
+	}
+	// The case names no path of the host; "agent status" prints the
+	// commands with the agent's directory.
+	if strings.Contains(got[0].Reason, s.f.dir) {
+		t.Fatalf("the notice names the agent's directory:\n%s", got[0].Reason)
+	}
+	if err := s.a.Save(); err != nil {
+		t.Fatal(err)
+	}
+	var status bytes.Buffer
+	if err := Status(s.f.dir, &status, t0.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"agent settings -dir " + s.f.dir + " telemetry 0",
+		"no miss and no count recorded before 2026-12-07 is sent (a refusal marked as wrong with \"agent report -wrong\" is sent as marked)"} {
+		if !strings.Contains(status.String(), want) {
+			t.Fatalf("\"agent status\" lacks %q:\n%s", want, status.String())
 		}
 	}
 	if s.state().Noticed != noticedSending {
@@ -164,6 +184,127 @@ func TestSendingBeginsWhenTheKeyIsThere(t *testing.T) {
 	if st := s.state(); !st.Since.Equal(gone.Add(time.Hour)) {
 		t.Fatalf("with the key back: since %v", st.Since)
 	}
+}
+
+// A key that goes and comes back starts the 24 hours again, and the
+// operator is told so in a new case that names the new day: one notice
+// with the key, the same one while it is gone, two when it is back.
+func TestKeyBackIsANewNotice(t *testing.T) {
+	s := newSender(t, 2)
+	keyFile := filepath.Join(s.f.dir, FileTelemetryKey)
+	s.run(t0, t0.Add(30*time.Hour))
+	if n := len(notices(s.a)); n != 1 {
+		t.Fatalf("%d notices with the key", n)
+	}
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	gone := t0.Add(31 * time.Hour)
+	s.run(gone, gone.Add(2*time.Hour))
+	if n := len(notices(s.a)); n != 1 {
+		t.Fatalf("%d notices with the key gone", n)
+	}
+	s.restart(gone.Add(2 * time.Hour))
+	back := gone.Add(50 * time.Hour)
+	s.newKey(3)
+	s.run(back, back.Add(3*time.Hour))
+	got := notices(s.a)
+	if len(got) != 2 {
+		t.Fatalf("%d notices with the key back", len(got))
+	}
+	if want := "The first messages leave on " + firstSendDay(back) + " (UTC)"; !strings.Contains(got[1].Reason, want) || strings.Contains(got[1].Reason, firstSendDay(t0)+" (UTC)") {
+		t.Fatalf("the new notice lacks %q:\n%s", want, got[1].Reason)
+	}
+	if st := s.state(); !st.Since.Equal(back) || st.Noticed != noticedSending {
+		t.Fatalf("since %v, noticed %d", st.Since, st.Noticed)
+	}
+}
+
+// waiting puts a sealed message in the spool and a take in both stores, as
+// a host has them between two passes.
+func (s *sender) waiting(now time.Time) {
+	st := s.state()
+	st.Spool = append(st.Spool, &spooled{ID: 41, Kind: kindBatch, Take: 7, At: now, Day: dayOf(now), Data: []byte("a fixture")})
+	st.Takes = append(st.Takes, 7)
+	ms := s.a.missStore()
+	ms.Takes = append(ms.Takes, &pendingTake{ID: 8, Class: TakeMiss, Day: dayOf(now)})
+	s.a.saveSending()
+	s.a.saveMisses()
+}
+
+// nothingWaits fails when a sealed message or a take is left.
+func (s *sender) nothingWaits(when string) {
+	s.t.Helper()
+	if st := s.state(); len(st.Spool) != 0 || len(st.Takes) != 0 || !st.EarlyAt.IsZero() {
+		s.t.Fatalf("%s: %d sealed messages and %d takes wait", when, len(st.Spool), len(st.Takes))
+	}
+	if ms := s.a.missStore(); len(ms.Takes) != 0 {
+		s.t.Fatalf("%s: %d takes are kept in the miss store", when, len(ms.Takes))
+	}
+	// And not in the files either.
+	if st, err := loadSending(s.f.dir); err != nil || len(st.Spool) != 0 || len(st.Takes) != 0 {
+		s.t.Fatalf("%s: the file holds %d sealed messages: %v", when, len(st.Spool), err)
+	}
+	if ms, err := loadMisses(s.f.dir); err != nil || len(ms.Takes) != 0 {
+		s.t.Fatalf("%s: the miss store on disk holds %d takes: %v", when, len(ms.Takes), err)
+	}
+}
+
+// Whenever the 24 hours are set anew, nothing sealed or taken before them
+// waits on: where the clock went back behind their start, and where the
+// level left 2 and came back between two passes of the agent.
+func TestNothingWaitsAcrossANewStart(t *testing.T) {
+	t.Run("the clock went back", func(t *testing.T) {
+		s := newSender(t, 2)
+		s.pass(t0)
+		later := t0.Add(50 * time.Hour)
+		s.pass(later)
+		s.waiting(later)
+		back := t0.Add(-3 * time.Hour)
+		s.pass(back)
+		s.nothingWaits("after the clock went back")
+		if st := s.state(); !st.Since.Equal(back) {
+			t.Fatalf("since %v, want %v", st.Since, back)
+		}
+	})
+	t.Run("the level left 2 between two passes", func(t *testing.T) {
+		s := newSender(t, 2)
+		s.pass(t0)
+		later := t0.Add(50 * time.Hour)
+		s.pass(later)
+		s.waiting(later)
+		for _, level := range []uint64{0, 2} {
+			if err := SetHostSetting(s.f.dir, ThresholdTelemetry, level); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next := later.Add(time.Minute)
+		s.a.pollSettings(next)
+		s.pass(next)
+		s.nothingWaits("after the level left 2 and came back")
+		got := notices(s.a)
+		if st := s.state(); !st.Since.Equal(next) || len(got) != 2 || !strings.Contains(got[1].Reason, "The first messages leave on "+firstSendDay(next)) {
+			t.Fatalf("since %v, %d notices", st.Since, len(got))
+		}
+		// A value that stays 2 is no new start.
+		if err := SetHostSetting(s.f.dir, ThresholdTelemetry, 2); err != nil {
+			t.Fatal(err)
+		}
+		s.a.pollSettings(next.Add(time.Minute))
+		s.pass(next.Add(time.Minute))
+		if st := s.state(); !st.Since.Equal(next) || len(notices(s.a)) != 2 {
+			t.Fatalf("writing 2 again: since %v, %d notices", st.Since, len(notices(s.a)))
+		}
+		// Taking the host's value away is one: the pack's may be lower.
+		if err := UnsetHostSetting(s.f.dir, ThresholdTelemetry); err != nil {
+			t.Fatal(err)
+		}
+		s.a.pollSettings(next.Add(2 * time.Minute))
+		s.pass(next.Add(2 * time.Minute))
+		if st := s.state(); !st.Since.Equal(next.Add(2*time.Minute)) || len(notices(s.a)) != 3 {
+			t.Fatalf("after the host's value went: since %v, %d notices", st.Since, len(notices(s.a)))
+		}
+	})
 }
 
 // onSendDay is a sender on a day it may send, with the day's plan drawn.
