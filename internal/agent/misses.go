@@ -83,6 +83,22 @@ type missEntry struct {
 	Taken  int            `json:"taken,omitempty"`
 	Sent   bool           `json:"sent,omitempty"`
 	Logged int            `json:"logged,omitempty"`
+
+	// checked is 1 once the entry was found to be a record this version
+	// makes and 2 once it was found not to be, so the check is made once.
+	checked int8
+}
+
+// ok reports whether the entry is a record this version makes: its fields
+// in their sets and its shape valid with the vocabulary of the product.
+func (e *missEntry) ok() bool {
+	if e.checked == 0 {
+		e.checked = 1
+		if e.record(1).Check(shape.Product()) != nil {
+			e.checked = 2
+		}
+	}
+	return e.checked == 1
 }
 
 func (e *missEntry) key() string {
@@ -106,6 +122,45 @@ type refusedKept struct {
 	Day   string `json:"day"`
 }
 
+// The classes of a take. Misses and the counts of patterns on probation go
+// in one message; refusals the operator marked as wrong go in another, of
+// their own, so that a report the operator also files in public cannot be
+// tied to the host's other records.
+const (
+	TakeMiss  = "miss"
+	TakeWrong = "wrong"
+)
+
+// takenRecord is one record of a take, as a batch holds it.
+type takenRecord struct {
+	Kind   string `json:"k"`
+	Tier   string `json:"tier,omitempty"`
+	Family string `json:"family,omitempty"`
+	Rule   string `json:"rule,omitempty"`
+	Where  string `json:"where,omitempty"`
+	State  string `json:"state,omitempty"`
+	Shape  string `json:"shape,omitempty"`
+	N      int    `json:"n,omitempty"`
+}
+
+// pendingTake is records taken for a message that is not yet known to be
+// in the spool. It is kept with the store, so a take is never in memory
+// only: an agent that stops after a take offers the same take again.
+type pendingTake struct {
+	ID      uint64        `json:"id"`
+	Class   string        `json:"class"`
+	Day     string        `json:"day"`
+	Records []takenRecord `json:"records"`
+}
+
+func (t *pendingTake) records() []batch.Record {
+	out := make([]batch.Record, len(t.Records))
+	for i, r := range t.Records {
+		out[i] = batch.Record{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N}
+	}
+	return out
+}
+
 // missStore is FileMisses.
 type missStore struct {
 	Schema int `json:"schema"`
@@ -113,6 +168,31 @@ type missStore struct {
 	Days map[string][]*missEntry `json:"days,omitempty"`
 	// Refused holds the shapes of refused values by the id a hit names.
 	Refused map[string]refusedKept `json:"refused,omitempty"`
+	// Takes are the takes not confirmed yet, at most one of a class.
+	Takes []*pendingTake `json:"takes,omitempty"`
+	// Dropped counts the records that were not taken or not kept because
+	// they are not ones this version makes: a shape that is not valid with
+	// the vocabulary of the product, or a field outside its set.
+	Dropped uint64 `json:"dropped,omitempty"`
+
+	// counted holds the records of the front doors' files that were
+	// already counted as dropped, so a file read again counts none twice.
+	counted map[string]bool
+}
+
+// drop counts one record that is not kept. With a key, the same record is
+// counted once however often its file is read.
+func (st *missStore) drop(key string) {
+	if key != "" {
+		if st.counted[key] {
+			return
+		}
+		if st.counted == nil || len(st.counted) >= 4*MissPerDay {
+			st.counted = map[string]bool{}
+		}
+		st.counted[key] = true
+	}
+	st.Dropped++
 }
 
 func missDate(t time.Time) string { return t.UTC().Format("2006-01-02") }
@@ -168,6 +248,16 @@ func (st *missStore) prune(now time.Time) bool {
 			changed = true
 		}
 	}
+	// A take nothing confirmed in all that time is dropped with its days.
+	kept := st.Takes[:0]
+	for _, t := range st.Takes {
+		if t.Day < oldest {
+			changed = true
+			continue
+		}
+		kept = append(kept, t)
+	}
+	st.Takes = kept
 	return changed
 }
 
@@ -199,6 +289,11 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 		for _, r := range f.Records {
 			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
 			if rec.Check(shape.Product()) != nil {
+				// Not a record this version makes: dropped and counted.
+				before := st.Dropped
+				if st.drop(origin + "\x00" + f.Day + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Where + "\x00" + r.Shape); st.Dropped != before {
+					changed = true
+				}
 				continue
 			}
 			e := st.find(f.Day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, Shape: r.Shape})
@@ -218,6 +313,10 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 			continue
 		}
 		if batch.Wrong(r.Rule, r.Where, r.Shape).Check(shape.Product()) != nil {
+			before := st.Dropped
+			if st.drop(origin + "\x00refused\x00" + r.ID); st.Dropped != before {
+				changed = true
+			}
 			continue
 		}
 		st.Refused[r.ID] = refusedKept{Rule: r.Rule, Where: r.Where, Shape: r.Shape, Day: missDate(now)}
@@ -227,15 +326,17 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 }
 
 // addWrong keeps the record of a refusal the operator marked as wrong, once
-// for the day.
-func (st *missStore) addWrong(rec batch.Record, now time.Time) bool {
+// for the day. A record that is not one this version makes is not kept:
+// it is dropped and counted, and dropped says so.
+func (st *missStore) addWrong(rec batch.Record, now time.Time) (added, dropped bool) {
 	if rec.Kind != batch.KindWrong || rec.Check(shape.Product()) != nil {
-		return false
+		st.drop("")
+		return false, true
 	}
 	day := missDate(now)
 	e := &missEntry{Kind: batch.KindWrong, Rule: rec.Rule, Where: rec.Where, Shape: rec.Shape}
 	before := len(st.Days[day])
-	return st.find(day, e) == e && len(st.Days[day]) > before
+	return st.find(day, e) == e && len(st.Days[day]) > before, false
 }
 
 // records returns the records of one day as a batch holds them, the most
@@ -245,8 +346,8 @@ func (st *missStore) records(day string) []batch.Record {
 	for _, e := range st.Days[day] {
 		// A record kept by an earlier version, whose shape this one would
 		// not make, is in no batch.
-		if rec := e.record(e.N); rec.Check(shape.Product()) == nil {
-			out = append(out, rec)
+		if e.ok() {
+			out = append(out, e.record(e.N))
 		}
 	}
 	sortRecords(out)
@@ -254,48 +355,135 @@ func (st *missStore) records(day string) []batch.Record {
 }
 
 func sortRecords(recs []batch.Record) {
-	sort.SliceStable(recs, func(i, j int) bool {
-		if recs[i].N != recs[j].N {
-			return recs[i].N > recs[j].N
-		}
-		a, b := recs[i], recs[j]
-		return a.Kind+a.Tier+a.Family+a.Rule+a.Where+a.Shape < b.Kind+b.Tier+b.Family+b.Rule+b.Where+b.Shape
-	})
+	sort.SliceStable(recs, func(i, j int) bool { return recordBefore(recs[i], recs[j]) })
 }
 
-// take returns what a sender has not had yet of the days kept, as records,
-// the most counted first, and marks it taken: a miss with the count since
-// the last take, a wrong refusal once.
-func (st *missStore) take() []batch.Record {
-	var out []batch.Record
-	for _, entries := range st.Days {
+// recordBefore orders records for a batch: the most counted first.
+func recordBefore(a, b batch.Record) bool {
+	if a.N != b.N {
+		return a.N > b.N
+	}
+	return a.Kind+a.Tier+a.Family+a.Rule+a.Where+a.Shape < b.Kind+b.Tier+b.Family+b.Rule+b.Where+b.Shape
+}
+
+// pendingTake returns the take of a class that is not confirmed yet.
+func (st *missStore) pendingTake(class string) *pendingTake {
+	for _, t := range st.Takes {
+		if t.Class == class {
+			return t
+		}
+	}
+	return nil
+}
+
+// candidate is one record a take could hold, with the entries it stands
+// for: the same shape on two days is one record of a message.
+type candidate struct {
+	rec     batch.Record
+	entries []*missEntry
+}
+
+// waiting returns the records of a class no take has had yet, the most
+// counted first, and marks nothing. An entry that is not a record this
+// version makes (kept by an earlier one) is dropped from the store and
+// counted; changed says that happened.
+func (st *missStore) waiting(class string) (out []candidate, changed bool) {
+	at := map[string]int{}
+	for day, entries := range st.Days {
+		kept := entries[:0]
 		for _, e := range entries {
+			if !e.ok() {
+				st.drop("")
+				changed = true
+				continue
+			}
+			kept = append(kept, e)
+			var rec batch.Record
 			switch {
-			case e.record(max(e.N, 1)).Check(shape.Product()) != nil:
-				// Kept by an earlier version; this one would not make it.
-			case e.Kind == batch.KindWrong && !e.Sent:
+			case class == TakeWrong && e.Kind == batch.KindWrong && !e.Sent:
+				rec = e.record(0)
+			case class == TakeMiss && e.Kind == batch.KindMiss && e.N > e.Taken:
+				rec = e.record(e.N - e.Taken)
+			default:
+				continue
+			}
+			key := e.key()
+			if i, ok := at[key]; ok {
+				out[i].rec.N = min(out[i].rec.N+rec.N, batch.MaxCount)
+				out[i].entries = append(out[i].entries, e)
+				continue
+			}
+			at[key] = len(out)
+			out = append(out, candidate{rec: rec, entries: []*missEntry{e}})
+		}
+		st.Days[day] = kept
+	}
+	sort.SliceStable(out, func(i, j int) bool { return recordBefore(out[i].rec, out[j].rec) })
+	return out, changed
+}
+
+// take returns the take of a class: the one that is not confirmed yet, the
+// same as it was handed out before, or a new one of the records no take has
+// had, the most counted first, as many as fit in budget bytes (each record
+// its batch.Record.Size and one byte). What does not fit stays untaken, for
+// a later take. more are records with no entry of their own (the counts of
+// patterns on probation), which join a new take first. A new take marks its
+// records taken and is kept with the store under id; it returns nil when
+// there is nothing to take.
+func (st *missStore) take(class string, budget int, id uint64, more []batch.Record, now time.Time) (t *pendingTake, changed bool) {
+	if t := st.pendingTake(class); t != nil {
+		return t, false
+	}
+	found, changed := st.waiting(class)
+	t = &pendingTake{ID: id, Class: class, Day: missDate(now)}
+	add := func(r batch.Record) bool {
+		if size := r.Size() + 1; size <= budget {
+			budget -= size
+			t.Records = append(t.Records, takenRecord{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N})
+			return true
+		}
+		return false
+	}
+	for _, r := range more {
+		if r.Check(shape.Product()) != nil {
+			st.drop("")
+			changed = true
+			continue
+		}
+		if !add(r) {
+			break
+		}
+	}
+	for _, c := range found {
+		// The order is kept: the first that does not fit ends the take.
+		if !add(c.rec) {
+			break
+		}
+		for _, e := range c.entries {
+			if e.Kind == batch.KindWrong {
 				e.Sent = true
-				out = append(out, e.record(0))
-			case e.Kind == batch.KindMiss && e.N > e.Taken:
-				out = append(out, e.record(e.N-e.Taken))
+			} else {
 				e.Taken = e.N
 			}
 		}
 	}
-	// The same shape on two days is one record of the batch.
-	merged := out[:0]
-	at := map[string]int{}
-	for _, r := range out {
-		key := r.Kind + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Rule + "\x00" + r.Where + "\x00" + r.Shape
-		if i, ok := at[key]; ok {
-			merged[i].N = min(merged[i].N+r.N, batch.MaxCount)
-			continue
-		}
-		at[key] = len(merged)
-		merged = append(merged, r)
+	if len(t.Records) == 0 {
+		return nil, changed
 	}
-	sortRecords(merged)
-	return merged
+	st.Takes = append(st.Takes, t)
+	return t, true
+}
+
+// confirm ends the take with that id: its records are in a message that is
+// safely kept, and are not offered again.
+func (st *missStore) confirm(id uint64) bool {
+	for i, t := range st.Takes {
+		if t.ID == id {
+			st.Takes = append(st.Takes[:i], st.Takes[i+1:]...)
+			return true
+		}
+	}
+	return false
 }
 
 // telemetry is the level of the setting in force: the host's value over the
@@ -515,30 +703,66 @@ func (a *Agent) missProven(ctx context.Context, s Signal, now time.Time) {
 	}
 }
 
-// TakeMisses returns the records no sender has had yet, as a batch holds
-// them, the most counted first, and marks them taken: the next call returns
-// only what came since. It is what the sender of section 6.11 will call;
-// the agent itself sends nothing. With "telemetry" below 2 it returns
-// nothing and marks nothing.
+// Take is records taken for one message. Its id names it until it is
+// confirmed.
+type Take struct {
+	ID      uint64
+	Class   string
+	Records []batch.Record
+}
+
+// TakeMisses takes records of one class (TakeMiss or TakeWrong) for one
+// message: those no take has had yet, the most counted first, as many as
+// fit in budget bytes of a batch (batch.Room). What does not fit stays
+// untaken and is in a later take. It returns nil when there is nothing to
+// take, and with "telemetry" below 2 it returns nil and marks nothing.
 //
-// The records are those of misses and of refusals marked as wrong. The
-// daily counts of the patterns a rules update brought (batch.Hits) are kept
-// elsewhere and join the batch in hitRecords.
-func (a *Agent) TakeMisses(now time.Time) []batch.Record {
-	if a.telemetry() != frontdoor.TelemetrySend {
+// A take is kept with the store, on disk, before it is returned, and stays
+// there until ConfirmTake is called with its id: the caller confirms once
+// the message built from it is safely kept. Until then TakeMisses returns
+// the same take again, with the same id and the same records, also after
+// the agent stopped and started: a stop between the take and the message
+// loses no record, and a caller that remembers the ids it built a message
+// from sends none twice.
+//
+// A TakeMiss take holds misses and the day's counts of the patterns a rules
+// update brought (hitRecords); a TakeWrong take holds the refusals marked
+// as wrong and nothing else.
+func (a *Agent) TakeMisses(now time.Time, class string, budget int) *Take {
+	if a.telemetry() != frontdoor.TelemetrySend || class != TakeMiss && class != TakeWrong {
 		return nil
 	}
 	st := a.missStore()
-	st.prune(now)
-	recs := append(st.take(), a.hitRecords(now)...)
-	if len(recs) > 0 {
+	changed := st.prune(now)
+	var more []batch.Record
+	if class == TakeMiss && st.pendingTake(class) == nil {
+		more = a.hitRecords(now)
+	}
+	t, took := st.take(class, budget, a.randID(), more, now)
+	if changed || took {
+		if err := a.misses.save(a.dir); err != nil {
+			// A take that is not on disk is not handed out: its records
+			// would be lost with the process.
+			a.logf("telemetry: %s not written, nothing is taken: %v", FileMisses, err)
+			a.misses = nil
+			return nil
+		}
+	}
+	if t == nil {
+		return nil
+	}
+	return &Take{ID: t.ID, Class: t.Class, Records: t.records()}
+}
+
+// ConfirmTake ends the take with that id (see TakeMisses).
+func (a *Agent) ConfirmTake(id uint64) {
+	if st := a.missStore(); st.confirm(id) {
 		a.saveMisses()
 	}
-	return recs
 }
 
 // hitRecords is where the day's counts of the patterns on probation join a
-// batch. Nothing counts them yet.
+// take. Nothing counts them yet.
 func (a *Agent) hitRecords(time.Time) []batch.Record { return nil }
 
 // takeWrongOffered takes the records "agent report -wrong" left.
@@ -561,11 +785,19 @@ func (a *Agent) takeWrongOffered(st *missStore, now time.Time) bool {
 		var w wrongOffer
 		dec := json.NewDecoder(bytes.NewReader(line))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&w) != nil || !st.addWrong(batch.Wrong(w.Rule, w.Where, w.Shape), now) {
+		if dec.Decode(&w) != nil {
+			st.drop("")
+			changed = true
 			continue
 		}
-		changed = true
-		a.logf("telemetry: a refusal of rule %s was marked as wrong", cleanText(w.Rule))
+		added, dropped := st.addWrong(batch.Wrong(w.Rule, w.Where, w.Shape), now)
+		changed = changed || added || dropped
+		if dropped {
+			a.logf("telemetry: a refusal marked as wrong was not kept: it is not a record this version makes")
+		}
+		if added {
+			a.logf("telemetry: a refusal of rule %s was marked as wrong", cleanText(w.Rule))
+		}
 	}
 	return changed
 }

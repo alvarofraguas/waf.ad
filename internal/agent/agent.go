@@ -110,6 +110,9 @@ type Env struct {
 	// Watchdog is called after each pass of the agent loop. On Linux it
 	// sends WATCHDOG=1 to the sd_notify socket. Nil means no watchdog.
 	Watchdog func()
+	// Rand is the source of the times telemetry is sent at and of the ids
+	// of its takes. Nil means crypto/rand.
+	Rand io.Reader
 
 	// boot is what Windows answered for the boot the agent runs in
 	// (winBootID). It is read from the agent's own goroutine only.
@@ -363,6 +366,14 @@ type Agent struct {
 	telemetryTold   map[string]int
 	telemetryFailed map[string]int
 	provenAt        map[string]time.Time
+	// What sending.go keeps in memory: the schedule and the spool (read at
+	// their first use), the id of the message the notifier has and when it
+	// was handed over, and whether the log already said the key file
+	// cannot be used.
+	send         *sendingState
+	sendFlight   uint64
+	sendFlightAt time.Time
+	sendKeyBad   bool
 }
 
 // Open loads the agent's directory: the cases, the host record and the pack
@@ -1010,6 +1021,9 @@ func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 		return
 	case wire.RulesGot:
 		a.handleRulesGot(ctx, m, now)
+		return
+	case wire.TelemetryResult:
+		a.handleTelemetrySent(m, now)
 		return
 	case wire.Probed:
 		if a.handleUpdateProbed(ctx, m, now) || a.handleInstallProbed(ctx, m, now) {

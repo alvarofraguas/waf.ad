@@ -78,6 +78,17 @@ func nearMiss(shape string, n int) frontdoor.MissRecord {
 
 func dayOf(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
+// takeAll takes every record of a class that waits, as a sender with room
+// for all of them would, and confirms the take.
+func takeAll(a *Agent, now time.Time, class string) []batch.Record {
+	t := a.TakeMisses(now, class, 1<<20)
+	if t == nil {
+		return nil
+	}
+	a.ConfirmTake(t.ID)
+	return t.Records
+}
+
 // The level in force reaches the front door as a file and a reload, once
 // for each change, and not at all while it was never above 0.
 func TestTelemetryLevelReachesTheFrontDoor(t *testing.T) {
@@ -269,7 +280,7 @@ func TestMissesNotTakenAtLevelZero(t *testing.T) {
 	f, a := newMissAgent(t, 0, eventLogOn)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 4)}})
 	a.pollMisses(ctxb, t0, true)
-	if a.misses != nil || a.TakeMisses(t0) != nil {
+	if a.misses != nil || a.TakeMisses(t0, TakeMiss, 1<<20) != nil {
 		t.Fatal("records were taken at level 0")
 	}
 	var out bytes.Buffer
@@ -355,7 +366,7 @@ func TestMissStoreCapPerDay(t *testing.T) {
 	if twice != 50 {
 		t.Fatalf("%d records counted from two front doors, want 50", twice)
 	}
-	if st.addWrong(batch.Wrong("sqli.fixture-marker", "query", fixtureShape), t0) {
+	if added, _ := st.addWrong(batch.Wrong("sqli.fixture-marker", "query", fixtureShape), t0); added {
 		t.Fatal("a record was added to a full day")
 	}
 	// The next day has its own 200.
@@ -440,7 +451,7 @@ func TestMissStoreSurvivesRestart(t *testing.T) {
 	f, a := newMissAgent(t, 2)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 3)}})
 	a.pollMisses(ctxb, t0, false)
-	if got := a.TakeMisses(t0); len(got) != 1 || got[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) {
+	if got := takeAll(a, t0, TakeMiss); len(got) != 1 || got[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) {
 		t.Fatalf("taken = %+v", got)
 	}
 	a.Close()
@@ -450,7 +461,7 @@ func TestMissStoreSurvivesRestart(t *testing.T) {
 		t.Fatalf("records after the restart = %+v", recs)
 	}
 	// What was taken before the restart is not handed out again.
-	if got := b.TakeMisses(t0.Add(time.Minute)); len(got) != 0 {
+	if got := takeAll(b, t0.Add(time.Minute), TakeMiss); len(got) != 0 {
 		t.Fatalf("taken twice: %+v", got)
 	}
 	// A store that cannot be read starts empty and says so.
@@ -471,23 +482,23 @@ func TestTakeMisses(t *testing.T) {
 	f, a := newMissAgent(t, 1)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 3), nearMiss(shapeNo(1), 7)}})
 	a.pollMisses(ctxb, t0, false)
-	if got := a.TakeMisses(t0); got != nil {
+	if got := a.TakeMisses(t0, TakeMiss, 1<<20); got != nil {
 		t.Fatalf("taken at level 1: %+v", got)
 	}
 	if err := SetHostSetting(f.dir, ThresholdTelemetry, 2); err != nil {
 		t.Fatal(err)
 	}
 	a.pollSettings(t0)
-	got := a.TakeMisses(t0)
+	got := takeAll(a, t0, TakeMiss)
 	if len(got) != 2 || got[0] != batch.Miss("near", "sqli", "query", shapeNo(1), 7) || got[1].N != 3 {
 		t.Fatalf("taken = %+v", got)
 	}
 	for _, r := range got {
-		if err := r.Check(nil); err != nil {
+		if err := r.Check(shape.Product()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if again := a.TakeMisses(t0); len(again) != 0 {
+	if again := takeAll(a, t0, TakeMiss); len(again) != 0 {
 		t.Fatalf("taken twice: %+v", again)
 	}
 	// More of one shape today, and the same shape tomorrow: one record.
@@ -496,7 +507,7 @@ func TestTakeMisses(t *testing.T) {
 	next := t0.Add(24 * time.Hour)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(next), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 2)}})
 	a.pollMisses(ctxb, next, false)
-	if got = a.TakeMisses(next); len(got) != 1 || got[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) {
+	if got = takeAll(a, next, TakeMiss); len(got) != 1 || got[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) {
 		t.Fatalf("taken = %+v", got)
 	}
 	// The records are still printed after they were taken.
@@ -599,7 +610,7 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.fixture-marker","where":"query","shape":"W 9 <W|W> OR TRUE"}`) {
 		t.Fatalf("printed %q, %v", out.String(), err)
 	}
-	if got := a.TakeMisses(t0); len(got) != 1 || got[0] != recs[0] || len(a.TakeMisses(t0)) != 0 {
+	if got := takeAll(a, t0, TakeWrong); len(got) != 1 || got[0] != recs[0] || len(takeAll(a, t0, TakeWrong)) != 0 || len(takeAll(a, t0, TakeMiss)) != 0 {
 		t.Fatalf("taken = %+v", got)
 	}
 	// A line that is not a record of a wrong refusal is not taken.
@@ -726,11 +737,25 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.fixture-marker", Where: "query", Shape: private}}})
 	a.pollMisses(ctxb, t0, false)
 	st := a.missStore()
-	if len(st.Days[dayOf(t0)]) != 0 || len(st.Refused) != 0 {
-		t.Fatalf("a file with a shape outside the vocabulary was taken: %+v", st.Days)
+	// The record and the refused shape that fail are dropped and counted;
+	// the record beside them is kept.
+	if day := st.Days[dayOf(t0)]; len(day) != 1 || day[0].Shape != fixtureShape || len(st.Refused) != 0 || st.Dropped != 2 {
+		t.Fatalf("kept %+v, %d refused shapes, %d dropped", st.Days, len(st.Refused), st.Dropped)
 	}
-	// A record an earlier version kept stays out of what is printed and of
-	// what a sender takes.
+	// The same file read again, with a count that grew, counts none twice.
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0),
+		Records: []frontdoor.MissRecord{nearMiss(private, 9), nearMiss(fixtureShape, 3)},
+		Refused: []frontdoor.RefusedShape{{ID: id, Rule: "sqli.fixture-marker", Where: "query", Shape: private}}})
+	a.pollMisses(ctxb, t0.Add(time.Minute), false)
+	if st.Dropped != 2 || st.Days[dayOf(t0)][0].N != 3 {
+		t.Fatalf("after a second read: %d dropped, %+v", st.Dropped, st.Days[dayOf(t0)][0])
+	}
+	// A refusal marked as wrong is checked the same way.
+	if added, dropped := st.addWrong(batch.Wrong("sqli.fixture-marker", "query", private), t0); added || !dropped || st.Dropped != 3 {
+		t.Fatalf("a wrong record with a private word: added %v, dropped %v", added, dropped)
+	}
+	// A record an earlier version kept is in nothing that is printed, is
+	// handed to no sender, and leaves the store counted.
 	st.Days[dayOf(t0)] = []*missEntry{
 		{Kind: batch.KindMiss, Tier: "near", Family: "sqli", Where: "query", Shape: private, N: 4},
 		{Kind: batch.KindMiss, Tier: "near", Family: "sqli", Where: "query", Shape: fixtureShape, N: 2},
@@ -739,8 +764,11 @@ func TestShapesAreCheckedWithTheProductVocabulary(t *testing.T) {
 	if recs := st.records(dayOf(t0)); len(recs) != 1 || recs[0].Shape != fixtureShape {
 		t.Fatalf("records = %+v", recs)
 	}
-	if recs := a.TakeMisses(t0); len(recs) != 1 || recs[0].Shape != fixtureShape {
+	if recs := takeAll(a, t0, TakeMiss); len(recs) != 1 || recs[0].Shape != fixtureShape {
 		t.Fatalf("taken = %+v", recs)
+	}
+	if st.Dropped != 4 || len(st.Days[dayOf(t0)]) != 1 {
+		t.Fatalf("%d dropped, %d entries left", st.Dropped, len(st.Days[dayOf(t0)]))
 	}
 	var out bytes.Buffer
 	if err := PrintMisses(f.dir, &out); err != nil || strings.Contains(out.String(), "fixtureword") {

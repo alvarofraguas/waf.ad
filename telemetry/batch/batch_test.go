@@ -357,3 +357,35 @@ func TestPackName(t *testing.T) {
 		}
 	}
 }
+
+// Records chosen by Size and Room make a batch that fits, to the last byte
+// of room and no further.
+func TestRoom(t *testing.T) {
+	v := fixtureVocabulary()
+	b := &Batch{Product: "1.0.0-beta.12", Pack: "u12"}
+	room := Room(b.Product, b.Pack)
+	used := 0
+	for i := 0; ; i++ {
+		r := Miss("near", "sqli", "query", strings.Repeat("'", 1+i%200)+"W", i+1)
+		if used+r.Size()+1 > room {
+			break
+		}
+		used += r.Size() + 1
+		b.Records = append(b.Records, r)
+	}
+	if len(b.Records) < 50 {
+		t.Fatalf("only %d records fit", len(b.Records))
+	}
+	plain, err := b.Encode(v)
+	if err != nil || len(plain) != Large {
+		t.Fatalf("a batch filled to its room: %d bytes, %v", len(plain), err)
+	}
+	// With what is left of the room filled and one byte more, it does not.
+	last := &b.Records[len(b.Records)-1]
+	last.Shape += strings.Repeat("'", room-used+2)
+	if len(last.Shape) <= shape.Max {
+		if _, err := b.Encode(v); !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("a batch past its room: %v", err)
+		}
+	}
+}

@@ -343,6 +343,23 @@ func (r Record) marshal() json.RawMessage {
 	}
 }
 
+// Size is the number of bytes the record takes in the plain text of a
+// batch, without the comma that parts it from the next.
+func (r Record) Size() int { return len(r.marshal()) }
+
+// Room is how many bytes of records a batch with this product and pack
+// holds. A list of records fits when the sum of each Size and one byte more
+// is at most Room.
+func Room(product, pack string) int {
+	empty := marshal(struct {
+		V       int               `json:"v"`
+		Product string            `json:"product"`
+		Pack    string            `json:"pack"`
+		Records []json.RawMessage `json:"records"`
+	}{Version, product, pack, []json.RawMessage{}})
+	return Large - len(empty)
+}
+
 // Encode checks the batch (see Check) and returns its plain text, padded.
 // A batch that does not fit in Large bytes gives ErrTooLarge: the sender
 // puts fewer records in it.

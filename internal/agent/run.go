@@ -88,6 +88,7 @@ func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 		a.watchFixes(ctx, now)
 		a.measureRings(now)
 		a.recheckEgressSIDs(ctx, now)
+		a.pollSending(ctx, now)
 	}
 	every := a.cfg.checksEvery()
 	if every <= 0 {
@@ -363,6 +364,7 @@ func Status(dir string, w io.Writer, now time.Time) error {
 		fmt.Fprintf(w, "notices waiting: %d\n", len(out.Entries))
 		fmt.Fprintf(w, "notices dropped: %d\n", out.Dropped)
 	}
+	printSending(dir, w, now)
 	fmt.Fprintf(w, "cases held: %d\n", len(st.Cases))
 	fmt.Fprintf(w, "hits dropped at the case limit: %d\n", st.DroppedHits)
 	return nil
