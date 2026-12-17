@@ -122,6 +122,9 @@ function Save-Integrity {
         if (-not $failed -and $script:rulesPlaced) {
             & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules.pub | Out-Null
         }
+        if (-not $failed -and $script:telemetryPlaced) {
+            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:telemetry.pub | Out-Null
+        }
     } catch { $failed = $true }
     if ($failed) {
         Write-Output "upgrade-agent.ps1: warning: the integrity record was not updated; until it is, the agent reports binary:agent as drift: & '$agentExe' integrity -dir '$DataDir' -config '$(Join-Path $DataDir 'agent.json')' -accept -only binary:agent"
@@ -219,12 +222,14 @@ if ($Rollback) {
 # Set by the manifest when one is given, otherwise taken from -Sha256 below.
 $want = ''
 $script:rulesPlaced = $false
+$script:telemetryPlaced = $false
 if ($Manifest -ne '') {
     $newExe = Join-Path $BinDir 'agent.exe'
     if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Refuse "agent.exe was not found in $BinDir." }
     try {
         $line = Invoke-WeaReleaseVerify -Manifest $Manifest -ReleasePub $ReleasePub -ReleasePubSha256 $ReleasePubSha256 `
             -Packsign $Packsign -SignerThumbprint $SignerThumbprint -BinDir $BinDir -Files @($newExe)
+        $telemetryPub = Get-WeaTelemetryKey $Manifest $BinDir
     } catch { Refuse "$_" }
     Write-Output "upgrade-agent.ps1: $line"
     $want = Get-Sha256 $newExe
@@ -235,6 +240,13 @@ if ($Manifest -ne '') {
         if (-not (Test-Path -LiteralPath $rulesPub -PathType Leaf) -or (Get-Sha256 $rulesPub) -ne (Get-Sha256 $ReleasePub)) {
             Copy-Item -LiteralPath $ReleasePub -Destination $rulesPub -Force
             $script:rulesPlaced = $true
+        }
+        # The same for the key telemetry is sealed to: without it nothing
+        # is sent.
+        $telemetryKey = Join-Path $DataDir 'telemetry.pub'
+        if ($telemetryPub -ne '' -and (-not (Test-Path -LiteralPath $telemetryKey -PathType Leaf) -or (Get-Sha256 $telemetryKey) -ne (Get-Sha256 $telemetryPub))) {
+            Copy-Item -LiteralPath $telemetryPub -Destination $telemetryKey -Force
+            $script:telemetryPlaced = $true
         }
     }
 } elseif ($ReleasePub -ne '') {
@@ -294,7 +306,7 @@ try {
 }
 if (Test-Healthy) {
     if (Test-Path -LiteralPath $olderExe) { Remove-Item -LiteralPath $olderExe -Force }
-    & $agentExe status -dir $DataDir
+    Show-WeaAgentStatus $agentExe $DataDir
     Write-Output "upgrade-agent.ps1: upgraded. The previous program is kept as $prevExe (-Rollback puts it back)."
     exit 0
 }

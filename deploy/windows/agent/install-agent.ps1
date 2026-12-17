@@ -329,11 +329,13 @@ $siteList = @(foreach ($entry in $Sites) {
 # --- release manifest verification ---------------------------------------------------
 
 # Verification is the default (S-49).
+$telemetryPub = ''
 if ($Manifest -ne '') {
     if ($Unverified) { throw '-Manifest and -Unverified do not go together' }
     $line = Invoke-WeaReleaseVerify -Manifest $Manifest -ReleasePub $ReleasePub -ReleasePubSha256 $ReleasePubSha256 `
         -Packsign $Packsign -SignerThumbprint $SignerThumbprint -BinDir $BinDir -Files @(Join-Path $BinDir 'agent.exe')
     Write-Output "install-agent.ps1: $line"
+    $telemetryPub = Get-WeaTelemetryKey $Manifest $BinDir
 } elseif ($Unverified) {
     if ($ReleasePub -ne '') { throw '-ReleasePub requires -Manifest' }
     Write-Warning "-Unverified: $(Join-Path $BinDir 'agent.exe') is installed without a signed release manifest"
@@ -400,6 +402,8 @@ Copy-Item -LiteralPath $Pub -Destination (Join-Path $DataDir 'signing.pub') -For
 # updates are verified with (SPEC section 11.6). An unverified install
 # places none, and that host takes no rules update.
 if ($Manifest -ne '') { Copy-Item -LiteralPath $ReleasePub -Destination (Join-Path $DataDir 'rules.pub') -Force }
+# The same for the key telemetry is sealed to: without it nothing is sent.
+if ($telemetryPub -ne '') { Copy-Item -LiteralPath $telemetryPub -Destination (Join-Path $DataDir 'telemetry.pub') -Force }
 # Update packages for the "msu" installer kind: the operator puts the
 # downloaded package of a KB the snapshot names here as <KB>.msu. The agent
 # downloads nothing. The directory inherits the data directory's access list.
@@ -540,7 +544,7 @@ if (-not $agentOk -or -not $notifyOk) {
 
 if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force }
 
-& $agentExe status -dir $DataDir
+Show-WeaAgentStatus $agentExe $DataDir
 Write-Output "installed. Put the bot token, chat id and allowlist in $envPath, then restart the wea-notify service (Restart-Service wea-notify). Logs: $logDir"
 if ($WatchUrl -ne '') {
     Write-Output "The notifier reports to the fleet watcher at $WatchUrl and keeps its certificate in $stateDir. To enroll, put the one-time token (""wea-watch token -host $HostName"" on the watcher) in $envPath as WEA_WATCH_ENROLL_TOKEN, then: Restart-Service wea-notify"

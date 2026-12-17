@@ -45,6 +45,15 @@ function Get-Process {
     }
 }
 function Get-ScheduledTask { }
+function Get-AuthenticodeSignature([string] $LiteralPath) {
+    $status = 'NotSigned'; $thumb = ''
+    foreach ($entry in ($env:WEA_T_SIGNED -split ';')) {
+        if ($entry -eq '') { continue }
+        $path, $value = $entry -split '=', 2
+        if ([IO.Path]::GetFullPath($path) -eq [IO.Path]::GetFullPath($LiteralPath)) { $status, $thumb = $value -split '/', 2 }
+    }
+    [pscustomobject]@{ Status = $status; SignerCertificate = [pscustomobject]@{ Thumbprint = $thumb } }
+}
 function Start-Sleep { }
 function Move-Item {
     param([string] $LiteralPath, [string] $Destination, [switch] $Force, $ErrorAction)

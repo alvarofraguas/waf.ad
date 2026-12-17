@@ -683,17 +683,6 @@ func levelInForce(dir, name string) uint64 {
 	return min(max(value, s.Min), s.Max)
 }
 
-// TelemetryNotice is what an installer prints when the level in force is 2.
-const TelemetryNotice = `telemetry is on (level 2). Once a day this host sends the project, sealed:
-  - the shapes of request values that passed after their source was refused
-    (punctuation and public words only: no request, no path, no address,
-    no name, nothing that says which host it is), and
-  - a usage record of five words (operating system, version, rules update,
-    kind of web server, age of the install as one of four ranges).
-Nothing is sent in the first 24 hours. "agent misses -dir DIR" prints what
-would be sent. To keep the shapes on this host only: agent settings -dir DIR
-telemetry 1. To turn it off: agent settings -dir DIR telemetry 0.`
-
 // printSending writes the lines of "agent status" about telemetry: the
 // level in force, whether the host has a key, when the first message may
 // leave, the day of the last one the intake took, and how many wait.

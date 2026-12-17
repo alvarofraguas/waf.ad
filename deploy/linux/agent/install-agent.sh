@@ -71,6 +71,28 @@ die() { echo "install-agent.sh: $*" >&2; exit 1; }
 warn() { echo "install-agent.sh: warning: $*" >&2; }
 usage() { sed -n '2,61p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
+# show_status PROGRAM: print "status", and after it a short notice when the
+# telemetry level in force is 2: what is sent, and how to turn it off.
+show_status() {
+  local out
+  out="$("$1" status -dir "$dir")" || return 1
+  printf '%s\n' "$out"
+  case $'\n'"$out" in
+    *$'\n'"telemetry: 2 "*)
+      cat <<EOF
+install-agent.sh: telemetry is on (level 2). Once a day, and never in the first 24
+  hours, this host sends the project two things, sealed: the shapes of
+  request values (punctuation and public words only: no request, no path,
+  no address, no name), and a usage record of five words (operating system,
+  version, rules update, kind of web server, age range of the install).
+    what would be sent:     $1 misses -dir $dir
+    keep it on this host:   $1 settings -dir $dir telemetry 1
+    turn it off:            $1 settings -dir $dir telemetry 0
+EOF
+      ;;
+  esac
+}
+
 agent_bin=/usr/local/bin/wea-agent
 audit_file=/etc/audit/rules.d/wea.rules
 
@@ -232,7 +254,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 host="" pub="" pack="" bin="$here" audit=1 only="" machine=""
 watch_url="" watch_ca="" manifest="" release_pub="" no_start_notify=0
 # shellcheck disable=SC2034 # read by verify_release
-release_pub_sha256="" packsign="" unverified=0
+release_pub_sha256="" packsign="" unverified=0 telemetry_pub=""
 # --etc is for the test in deploy/linux/watch: another configuration
 # directory.
 etc=/etc/wea-agent
@@ -399,6 +421,13 @@ if [ -n "$manifest" ]; then
   # shellcheck disable=SC2034 # read by verify_release
   vr_name=install-agent.sh
   verify_release "$bin" "$here" -- "$bin/agent"
+  # The key telemetry is sealed to comes with the release, and the manifest
+  # vouches for it by name like it does for the program (SPEC section 6.11).
+  if [ -f "$bin/telemetry.pub" ]; then
+    vr_listed "$manifest" "$(vr_hash "$bin/telemetry.pub")" telemetry.pub \
+      || die "$bin/telemetry.pub is not in $manifest as telemetry.pub. The release is not authentic. Nothing was changed."
+    telemetry_pub="$bin/telemetry.pub"
+  fi
 elif [ "$unverified" -eq 1 ]; then
   [ -z "$release_pub" ] || die "--release-pub requires --manifest"
   echo "install-agent.sh: WARNING: --unverified: $bin/agent is installed without a signed release manifest"
@@ -434,6 +463,8 @@ install -d -m 0750 -o root -g wea-notify "$etc"
 # updates are verified with (SPEC section 11.6). An unverified install
 # places none, and that host takes no rules update.
 [ -z "$manifest" ] || install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
+# The same for the key telemetry is sealed to: without it nothing is sent.
+[ -z "$telemetry_pub" ] || install -m 0644 -o root -g root "$telemetry_pub" "$dir/telemetry.pub"
 
 front_door_pack="" front_door_group=""
 if [ -d /etc/wea-frontdoor ]; then
@@ -553,6 +584,6 @@ if ! systemctl --no-pager --lines=0 status "${check_units[@]}"; then
   die "a unit did not start; the journal says why (journalctl -u wea-agent -u wea-notify)"
 fi
 rm -f "$agent_bin.prev"
-"$agent_bin" status -dir "$dir"
+show_status "$agent_bin"
 for log in ${logs[@]+"${logs[@]}"}; do source_check "$log"; done
 echo "install-agent.sh: installed. Put the bot token, chat id and allowlist in $etc/notify.env, then: systemctl restart wea-notify.service"

@@ -106,6 +106,38 @@ function Invoke-WeaReleaseVerify {
     return "release manifest signature verified ($verifier, key $pin)"
 }
 
+# The key telemetry is sealed to (SPEC section 6.11) comes with a release:
+# telemetry.pub beside the programs, listed in the manifest by its name. It
+# is not a program, so it carries no Authenticode signature; the signed
+# manifest alone vouches for it. Call this after Invoke-WeaReleaseVerify.
+# Returns the file, or '' when the release has none. Throws, with nothing
+# changed, when the file is there and the manifest does not list it.
+function Get-WeaTelemetryKey([string] $Manifest, [string] $BinDir) {
+    $file = Join-Path $BinDir 'telemetry.pub'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
+    $sum = Get-WeaSha256 $file
+    if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  windows-amd64/telemetry.pub")) {
+        throw "$file SHA-256 $sum is not in $Manifest as windows-amd64/telemetry.pub. The release is not authentic. Nothing was changed."
+    }
+    return $file
+}
+
+# Print "agent.exe status", and after it a short notice when the telemetry
+# level in force is 2: what is sent, and how to turn it off.
+function Show-WeaAgentStatus([string] $AgentExe, [string] $DataDir) {
+    $lines = @(& $AgentExe status -dir $DataDir)
+    $lines
+    if (@($lines | Where-Object { $_ -clike 'telemetry: 2 *' }).Count -eq 0) { return }
+    'telemetry is on (level 2). Once a day, and never in the first 24 hours,'
+    '  this host sends the project two things, sealed: the shapes of request'
+    '  values (punctuation and public words only: no request, no path, no'
+    '  address, no name), and a usage record of five words (operating system,'
+    '  version, rules update, kind of web server, age range of the install).'
+    "    what would be sent:     & '$AgentExe' misses -dir '$DataDir'"
+    "    keep it on this host:   & '$AgentExe' settings -dir '$DataDir' telemetry 1"
+    "    turn it off:            & '$AgentExe' settings -dir '$DataDir' telemetry 0"
+}
+
 # Move one file and see that it moved: a move that a file lock or another
 # program refuses must not pass for done.
 function Move-WeaFile([string] $From, [string] $To) {

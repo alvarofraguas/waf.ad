@@ -95,6 +95,7 @@ The install scripts verify the release by default; `--unverified` (`-Unverified`
 1. `release.pub` must have the pinned SHA-256.
 2. `SHA256SUMS.sig` must verify over `SHA256SUMS`, and the program that checks it never comes from the bundle being installed (a packsign there could say "verified" to anything). On Linux: `--packsign FILE` naming a packsign from elsewhere, else OpenSSL 3 (`openssl pkeyutl -verify -rawin` over `wea-release/1 manifest`, a line feed and the manifest), else a `packsign` on `PATH` outside the bundle; with none of them the install stops. On Windows, which has no Ed25519 of its own: `-Packsign FILE` from elsewhere, else the bundle's `packsign.exe` only when its Authenticode signature is valid.
 3. Each program to install must be listed in `SHA256SUMS`; on Windows it must also carry a valid Authenticode signature, made by `-SignerThumbprint` when that is given.
+4. The agent's installer and upgrade script also take `telemetry.pub`, the public key telemetry is sealed to (SPEC section 6.11), when the bundle holds it beside the programs. `SHA256SUMS` must list it by that name for the system (`linux-ARCH/telemetry.pub`, `windows-amd64/telemetry.pub`); a file that is there and not listed stops the install with nothing changed. It is not a program, so on Windows the signed manifest alone vouches for it. A bundle without the file, and an install no manifest vouches for, place no key, and that host sends nothing.
 
 ## Checking a file on a host
 

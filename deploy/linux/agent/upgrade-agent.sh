@@ -56,6 +56,28 @@ die() { echo "upgrade-agent.sh: $*" >&2; exit 1; }
 say() { echo "upgrade-agent.sh: $*"; }
 usage() { sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
+# show_status PROGRAM: print "status", and after it a short notice when the
+# telemetry level in force is 2: what is sent, and how to turn it off.
+show_status() {
+  local out
+  out="$("$1" status -dir "$dir")" || return 1
+  printf '%s\n' "$out"
+  case $'\n'"$out" in
+    *$'\n'"telemetry: 2 "*)
+      cat <<EOF
+upgrade-agent.sh: telemetry is on (level 2). Once a day, and never in the first 24
+  hours, this host sends the project two things, sealed: the shapes of
+  request values (punctuation and public words only: no request, no path,
+  no address, no name), and a usage record of five words (operating system,
+  version, rules update, kind of web server, age range of the install).
+    what would be sent:     $1 misses -dir $dir
+    keep it on this host:   $1 settings -dir $dir telemetry 1
+    turn it off:            $1 settings -dir $dir telemetry 0
+EOF
+      ;;
+  esac
+}
+
 here="$(cd "$(dirname "$0")" && pwd)"
 want="" bin="$here" settle=10 rollback=0 restart=0
 # shellcheck disable=SC2034 # release_pub_sha256 and packsign: read by verify_release
@@ -63,7 +85,7 @@ manifest="" release_pub="" release_pub_sha256="" packsign=""
 # --target and --dir are for the test beside this script: another program
 # path and another data directory.
 target=/usr/local/bin/wea-agent dir=/var/lib/wea-agent
-rules_placed=0
+rules_placed=0 telemetry_pub="" telemetry_placed=0
 # shellcheck disable=SC2034 # release_pub_sha256 and packsign are read by verify_release
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -125,7 +147,8 @@ record_integrity() {
   [ -f "$dir/integrity.json" ] || return 0
   "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only binary:agent >/dev/null || return 1
   # The rules key this run placed is recorded too, and only then.
-  [ "$rules_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules.pub >/dev/null
+  [ "$rules_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules.pub >/dev/null || return 1
+  [ "$telemetry_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:telemetry.pub >/dev/null
 }
 
 # restart_both: the agent first, because the notifier connects to its socket.
@@ -205,6 +228,13 @@ if [ -n "$manifest" ]; then
   # shellcheck disable=SC2034 # read by verify_release
   vr_name=upgrade-agent.sh
   verify_release "$bin" "$here" -- "$new"
+  # The key telemetry is sealed to comes with the release, and the manifest
+  # vouches for it by name like it does for the program (SPEC section 6.11).
+  if [ -f "$bin/telemetry.pub" ]; then
+    vr_listed "$manifest" "$(vr_hash "$bin/telemetry.pub")" telemetry.pub \
+      || die "$bin/telemetry.pub is not in $manifest as telemetry.pub. The release is not authentic. Nothing was changed."
+    telemetry_pub="$bin/telemetry.pub"
+  fi
   want="$(hash_of "$new")"
   say "release manifest verified"
   # The release key that was just verified against its pin is the key
@@ -212,6 +242,11 @@ if [ -n "$manifest" ]; then
   if [ -d "$dir" ] && ! cmp -s "$release_pub" "$dir/rules.pub"; then
     install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
     rules_placed=1
+  fi
+  # The same for the key telemetry is sealed to: without it nothing is sent.
+  if [ -n "$telemetry_pub" ] && [ -d "$dir" ] && ! cmp -s "$telemetry_pub" "$dir/telemetry.pub"; then
+    install -m 0644 -o root -g root "$telemetry_pub" "$dir/telemetry.pub"
+    telemetry_placed=1
   fi
 elif [ -n "$release_pub" ]; then
   die "--release-pub requires --manifest"
@@ -261,7 +296,7 @@ say "restarting wea-agent.service, then wea-notify.service"
 if restart_both && healthy; then
   reload_audit
   rm -f "$prev.old"
-  "$target" status -dir "$dir"
+  show_status "$target"
   say "upgraded. The previous program is kept as $prev (upgrade-agent.sh --rollback puts it back)."
   exit 0
 fi

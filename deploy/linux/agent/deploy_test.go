@@ -380,7 +380,7 @@ type upgradeHost struct {
 	env    []string
 }
 
-const fakeAgent = "#!/bin/sh\n# %s %s\necho \"$*\" >>\"${WEA_T_AGENT_LOG:-/dev/null}\"\n[ \"$1\" = status ] && exit %d\nexit 0\n"
+const fakeAgent = "#!/bin/sh\n# %s %s\necho \"$*\" >>\"${WEA_T_AGENT_LOG:-/dev/null}\"\n[ \"$1\" = status ] && { [ -z \"${WEA_T_STATUS:-}\" ] || echo \"$WEA_T_STATUS\"; exit %d; }\nexit 0\n"
 
 func newUpgradeHost(t *testing.T) *upgradeHost {
 	t.Helper()
@@ -430,6 +430,11 @@ func (h *upgradeHost) write(path, health, version string, statusExit int) string
 	}
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])
+}
+
+func sha256Of(text string) []byte {
+	sum := sha256.Sum256([]byte(text))
+	return sum[:]
 }
 
 func (h *upgradeHost) build(health, version string, statusExit int) (dir, sum string) {
