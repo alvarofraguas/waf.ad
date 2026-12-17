@@ -25,6 +25,17 @@
   order (`<meta content=… http-equiv=…>`). An inline comment is text in
   this view. The rule part needs no pattern per spelling
   (`packs/README.md`, "How a pattern is matched").
+- **A pattern holds in any case inside an inline comment.** The
+  normalized copy is folded a second time with its comments kept and
+  matched with the same patterns, in the head and in a body whole or in
+  windows: text that the folded copy reads as the one space of a comment
+  is found in any case, as is a pattern that ends where a comment opens.
+  A request with no `/*` pays one search for it.
+- **A pattern for a tag alone holds for the tag with attributes.** `<p>`
+  and the other patterns that name a tag with no attribute are found when
+  the tag carries attributes and one of them has a value
+  (`<p class="note">`). A name followed by words and no `=`, as in a shift
+  expression, is left alone.
 - **Rule `ssrf.local-host`.** A URL whose host is the machine itself or a
   link-local address is refused however the address is written: `127.1`, a
   decimal, octal or hexadecimal number, an IPv4 address carried in an IPv6
@@ -45,8 +56,8 @@
   query and in the body.
 - **Rule `request.field-name`.** A field name of the query, of a form or of
   a multipart body that begins or ends with white space, or holds a
-  control byte, is reported, and refused when the pack arms the rule. Web
-  servers do not agree on such a name, so the front door and the page
+  control byte, is refused; a pack may arm the rule `alert_only` or except
+  it on a path. Web servers do not agree on such a name, so the front door and the page
   behind it may read the request differently. A space inside a name, a
   bracket or framework name and the key of a JSON document are not that.
 - **Sign-in checks read the password field under its name as sent.**

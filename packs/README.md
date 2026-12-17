@@ -22,6 +22,7 @@ Folding is the last step of normalization and changes only the copy that is matc
 - ASCII letters go to lower case.
 - A run of whitespace (space, tab, carriage return, line feed, vertical tab, form feed, and `+` where it was decoded as a space) becomes one space.
 - An inline comment `/*...*/` of at most 64 bytes becomes one space, which joins the whitespace around it. A comment that starts `/*!` is kept, because MySQL runs the text inside it.
+- The copy is folded a second time with its comments kept, and matched with the same folded patterns: to a program that is not a database a comment is text, and a pattern is found in it in any case (`/*..\..\WINDOWS\WIN.INI*/`), as is a pattern that ends where a comment opens or begins where one closes. Up to the first `/*` the two foldings are the same bytes, so the second is read only from there on: a request with no `/*` pays one search for it.
 - A `/` followed by more `/` or by `./` becomes one `/`, as a file system reads a path: `/a//b` and `/a/./b` are `/a/b`. A `..` segment is not resolved.
 - A `^` is dropped, as the Windows command line drops it outside quotes: `who^ami` is matched as `whoami`.
 
@@ -33,7 +34,7 @@ The patterns of category `xss`, and any other pattern that holds a tag (`<` and 
 - After `<` and a name, a `/` or a run of them is the space before an attribute, as a tab, a line break and a form feed are: `<img/src=…>`, `<img\t/\n/src=…>` and `<IMG SRC=…>` are all `<img src=…>`. A `/` after an attribute name or after a quoted value is that space too.
 - White space around the `=` of an attribute is dropped: `onerror = x` is `onerror=x`.
 - For a tag a pattern names together with an attribute (`<meta http-equiv`, `<base href`, `<a href`, `<img src=x`), the tag name is written again before each attribute after the first, so the attribute is found in any order: `<meta/content="…" http-equiv=refresh>` is matched as `<meta content="…" <meta http-equiv=refresh>`.
-- A tag with no attribute that is closed after a space or a `/` (`<b/>`, `<b >`) is also written `<b>`.
+- A tag with no attribute that is closed after a space or a `/` (`<b/>`, `<b >`) is also written `<b>`. So is a tag a pattern names with no attribute, where it ends, when one of its attributes has a value: `<p class="note">` is found by the pattern `<p>`. A name followed by words and no `=` is left alone: `x<<s | y>>t`, `<I WITH GRAVE>` and `T<S extends string>` are text people write.
 - The tag ends at the `>` that ends it for a parser; one inside a quoted value does not.
 
 A pattern therefore names a tag in one spelling, with a space where an attribute follows and with at most one attribute, and holds for the others. `x<y/z`, `1 < 2 / 3` and `a/onload=1` are not tags and are not changed in a way a pattern sees.
@@ -991,7 +992,7 @@ False positives:
 - **A comment longer than 64 bytes, or one that never closes.** It stays in the copy as written, so `union/*` + 80 bytes + `*/select` passes the pattern. The operating-system signals in SPEC section 9 (a shell, a new file, a forbidden statement in an audit log) do not depend on spelling and still open the case.
 - **Other comment styles.** Only `/*...*/` is folded. `--` and `#` to the end of a line are not.
 - **Default admin paths** (section 18) are not in this file. They need their own indicators and their own corpus lines.
-- **Text inside an inline comment, for a pattern that is not a tag.** A comment of at most 64 bytes is one space in the folded copy, so text in it is matched as sent and decoded only: in the case the pattern is written in. Tag patterns are also matched on the markup view, which keeps the comment.
+- **A tag with attributes none of which has a value, for a pattern that names the tag alone.** `<b x>` is not found by `<b>`: the same shape is a comparison or a shift in code (`a<b c>d`).
 - **A tag pattern with an attribute, when the tag carries other attributes first and the pattern names two.** The markup view writes the tag name before each attribute; a pattern names one.
 - **Remote file inclusion by host name.** See the `rfi` note: a URL with a named host in an ordinarily named parameter is left to the egress rule.
 - **Serialized data the markers do not name**: Python pickle, a PHP object with ten or more properties, a Java or .NET stream that is compressed or encrypted before it is encoded, and any gadget class not on the list.
@@ -1046,7 +1047,7 @@ So the week is for reading the daily case. For each id that fired on your own tr
 
 - Keep indicators short (the test caps a pattern at 32 bytes) and inert. Do not add a request that works on its own.
 - Write the decoded form, in lower case unless the indicator has a usual spelling (`WEB-INF/`), with one space where whitespace goes. Do not add a second pattern for another case or spacing of the same bytes; the test fails on two patterns that fold to the same bytes in one place.
-- A pattern that is nothing but whitespace or a comment (`/**/`) is matched exactly only, not folded: folded it would be one space.
+- A pattern that is nothing but whitespace is matched exactly only, not folded: folded it would be one space. A pattern that is a comment (`/**/`) or opens one (`'/*`) is not in the folded copy, where a comment is a space; it is matched as sent and on the copy folded with its comments kept.
 - Add a row to the category table here; the test fails on a pattern with no row.
 - Add a line to `testdata/indicators.txt` for a new category, and add the ordinary request you were worried about to `testdata/benign.txt`. The corpus format is at the top of each file; a `BODYESC` field holds a body with line breaks or bytes outside text (a multipart upload, the first bytes of an image).
 - A pattern may hold bytes outside ASCII (`deser.java-stream-magic` does). They are matched as they are; only ASCII letters are folded.
