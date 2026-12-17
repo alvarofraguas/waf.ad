@@ -152,6 +152,64 @@ func TestTelemetryPinnedByThePack(t *testing.T) {
 	}
 }
 
+// Telemetry is on unless somebody turns it off: a pack that says nothing of
+// it runs at 2. The host's setting turns it down or off, the pack's own
+// value does, and a pack that pins the settings decides alone. With no pack
+// nothing is recorded and nothing is sent.
+func TestTelemetryIsOnUnlessTurnedOff(t *testing.T) {
+	f := newFixture(t)
+	if got := levelInForce(f.dir, ThresholdTelemetry); got != 0 {
+		t.Fatalf("with no pack the level is %d", got)
+	}
+	f.addPack(5, nil)
+	a := f.open()
+	a.pollMisses(ctxb, t0, true)
+	if got := frontdoor.ReadTelemetry(f.stateDir()); a.telemetry() != 2 || got != 2 || levelInForce(f.dir, ThresholdTelemetry) != 2 {
+		t.Fatalf("with nothing set the level is %d, %d at the front door", a.telemetry(), got)
+	}
+	var listed bool
+	for _, s := range HostSettings() {
+		if s.Name == ThresholdTelemetry {
+			listed = s.Default == 2 && s.Min == 0 && s.Max == 2
+		}
+	}
+	if !listed {
+		t.Fatal("the list of settings does not say 2 is the default")
+	}
+	for _, level := range []uint64{1, 0} {
+		if err := SetHostSetting(f.dir, ThresholdTelemetry, level); err != nil {
+			t.Fatal(err)
+		}
+		a.pollSettings(t0)
+		a.pollMisses(ctxb, t0, false)
+		if got := frontdoor.ReadTelemetry(f.stateDir()); a.telemetry() != int(level) || got != int(level) || levelInForce(f.dir, ThresholdTelemetry) != level {
+			t.Fatalf("the host set %d: the level is %d, %d at the front door", level, a.telemetry(), got)
+		}
+	}
+	// The pack's own value stands when the host names none, and a pack
+	// that pins the settings is not overruled by the host.
+	for _, c := range []struct {
+		pack, host, want uint64
+		pin              bool
+	}{{0, 2, 2, false}, {1, 0, 0, false}, {0, 2, 0, true}, {1, 2, 1, true}, {2, 0, 2, true}} {
+		f, a := newMissAgent(t, c.pack, func(s *pack.SitePart) {
+			if c.pin {
+				s.Thresholds[ThresholdHostSettings] = 0
+			}
+		})
+		if a.telemetry() != int(c.pack) {
+			t.Fatalf("the pack says %d: the level is %d", c.pack, a.telemetry())
+		}
+		if err := SetHostSetting(f.dir, ThresholdTelemetry, c.host); err != nil {
+			t.Fatal(err)
+		}
+		a.pollSettings(t0)
+		if a.telemetry() != int(c.want) || levelInForce(f.dir, ThresholdTelemetry) != c.want {
+			t.Fatalf("pack %d, host %d, pinned %v: the level is %d", c.pack, c.host, c.pin, a.telemetry())
+		}
+	}
+}
+
 // A front door that could not be told is told again on a slow pass.
 func TestTelemetryToldAgainAfterAFailure(t *testing.T) {
 	f, a := newMissAgent(t, 1)

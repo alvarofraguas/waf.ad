@@ -87,7 +87,7 @@ A case when it opens and each time its state or its detail changes. It is writte
 
 ### `wafad.miss` (agent, `event-log` 1 and 2, `telemetry` 1 or 2)
 
-The shape of a value that passed the front door after its source was refused on the same path, or that passed to a page a shell of the site was then tied to (SPEC section 6.11). A line is written when a shape is first kept and each time its count grew. Nothing is written while `telemetry` is 0, which it is unless somebody sets it.
+The shape of a value that passed the front door after its source was refused on the same path, or that passed to a page a shell of the site was then tied to (SPEC section 6.11). A line is written when a shape is first kept and each time its count grew. Nothing is written while `telemetry` is 0. It is 2 unless somebody sets it.
 
 | Field | Meaning |
 | --- | --- |

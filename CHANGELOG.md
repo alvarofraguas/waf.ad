@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Changed
+
+- **Telemetry is on unless turned off.** The default of `telemetry` is
+  now 2. A host where nobody set it keeps the shapes of request values
+  that passed after their source was refused and, once a day, sends them
+  to the project, sealed, with a usage record of five words (operating
+  system, product version, rules update, kind of web server, age range
+  of the install). No request, path, address or name is in a message,
+  and nothing says which host sent it. Nothing is sent in the first 24
+  hours after an install or an upgrade to this version, and nothing
+  without `telemetry.pub`, which a verified install places.
+  `agent settings -dir DIR telemetry 0` turns it off, `1` keeps the
+  shapes on the host only, and `agent misses -dir DIR` prints what would
+  be sent. A pack can set the level for its hosts, and one that pins the
+  host settings decides alone (SPEC sections 6.11 and 11.5).
+
 ### Added
 
 - **Telemetry: sending.** With `telemetry` 2 and `telemetry.pub` in the

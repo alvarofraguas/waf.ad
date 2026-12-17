@@ -487,13 +487,13 @@ func (st *missStore) confirm(id uint64) bool {
 }
 
 // telemetry is the level of the setting in force: the host's value over the
-// pack's, 0 with no pack.
+// pack's, 2 when neither names one, 0 with no pack.
 func (a *Agent) telemetry() int {
 	p := a.store.Current()
 	if p == nil {
 		return frontdoor.TelemetryOff
 	}
-	return min(max(a.setting(p, ThresholdTelemetry, 0), frontdoor.TelemetryOff), frontdoor.TelemetrySend)
+	return min(max(a.setting(p, ThresholdTelemetry, telemetryDefault), frontdoor.TelemetryOff), frontdoor.TelemetrySend)
 }
 
 // originKey stands for one front door in the store. It is not its path.

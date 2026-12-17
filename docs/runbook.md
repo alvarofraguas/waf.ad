@@ -227,7 +227,12 @@ An `alert_only` case of this rule says one of two things.
 
 ### Shapes of requests that passed (`agent misses`)
 
-Nothing of this runs unless `telemetry` is set: `agent settings -dir DIR telemetry 1` keeps the shapes on the host, `2` also sends them to the project, sealed. `0` (the default) stops it, and the front doors drop what they held.
+Telemetry is on unless you turn it off. `telemetry` is 2 on a host where nobody set it: the host keeps the shapes of request values that passed after their source was refused, and once a day sends them to the project, sealed, with a usage record of five words (operating system, product version, rules update, kind of web server, age range of the install). A shape is punctuation and the words of the public rules; it holds no request, no path, no address and no name, and no message says which host it came from. Nothing is sent in the first 24 hours, and nothing at all without `telemetry.pub`.
+
+- `agent misses -dir DIR` prints what would be sent, as it would be sent.
+- `agent settings -dir DIR telemetry 1` keeps the shapes on the host and in your own log, and sends nothing.
+- `agent settings -dir DIR telemetry 0` stops it: nothing is recorded, the front doors drop what they held, and the sealed messages that waited are dropped.
+- A pack can set the level for its hosts (`telemetry` in the site part), and a pack that pins the host settings (`host-settings` 0) decides alone: on such a host the command above changes nothing and `agent settings` says so.
 
 At `2`, `agent status -dir DIR` says where sending stands:
 

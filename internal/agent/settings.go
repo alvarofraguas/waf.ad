@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 )
 
@@ -44,6 +45,9 @@ const (
 	// usage record are also sent to the project, with nothing that names
 	// the host.
 	ThresholdTelemetry = "telemetry"
+	// telemetryDefault is the level in force when neither the pack nor
+	// the host names one: on, unless somebody turns it off.
+	telemetryDefault = frontdoor.TelemetrySend
 
 	// RuleHostSetting is the rule of the case a changed setting opens.
 	RuleHostSetting = "host.setting-changed"
@@ -68,7 +72,7 @@ func HostSettings() []HostSetting {
 		{ThresholdRebootWindowHours, 1, 24, 2, "length of the restart window in hours"},
 		{ThresholdCVELookup, 0, 1, 1, "ask the public catalogue about the software of the kinds of attack seen: 0 no, 1 yes"},
 		{ThresholdRuleUpdates, 0, 1, 1, "take the project's signed rules updates by itself: 0 no, 1 yes"},
-		{ThresholdTelemetry, 0, 2, 0, "what the host keeps and sends about its running: 0 nothing, 1 shapes of requests that passed after a refusal stay on this host and in your own log, 2 those shapes and a daily usage record also go to the project, with nothing that names the host"},
+		{ThresholdTelemetry, 0, 2, telemetryDefault, "what the host keeps and sends about its running: 0 nothing, 1 shapes of requests that passed after a refusal stay on this host and in your own log, 2 (the default) those shapes and a daily usage record also go to the project, sealed, with nothing that names the host"},
 	}
 }
 
