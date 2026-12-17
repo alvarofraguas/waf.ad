@@ -65,11 +65,11 @@ func autoInForce(dir string, keys ...ed25519.PublicKey) *pack.AutoRules {
 	return u
 }
 
-// takeAutoRules verifies an automated update and puts it in force. A file
-// that is not newer than the one in force changes nothing and says nothing.
-// A file that does not verify, that does more than the automation key may,
-// or that a front door of this build could not load, is refused in one
-// case and changes nothing.
+// takeAutoRules verifies an automated update and puts it in force. The file
+// with the sequence in force changes nothing and says nothing. A file that
+// does not verify, that is older than the one in force, that does more
+// than the automation key may, or that a front door of this build could not
+// load, is refused in one case and changes nothing.
 func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now time.Time) {
 	st := &a.st.RulesAuto
 	lane := a.rulesLanes()[1]
@@ -86,20 +86,6 @@ func (a *Agent) takeAutoRules(ctx context.Context, raw []byte, from string, now 
 	}
 	keys, err := readKeyFile(filepath.Join(a.dir, FileAutoRulesKey))
 	if err != nil || len(keys) == 0 {
-		return
-	}
-	var env struct {
-		Format string `json:"format"`
-	}
-	if json.Unmarshal(raw, &env) == nil && env.Format == pack.RulesFormat {
-		// A notifier older than this agent knows one question and
-		// answers it with the release rules update. That file is no
-		// automated update gone wrong: nothing is refused and no case is
-		// opened. The log says so once.
-		if !a.autoOtherKind {
-			a.autoOtherKind = true
-			a.logf("automated rules update: %s is a release rules update, not an automated one; a notifier of an earlier version answers so. Nothing was taken", from)
-		}
 		return
 	}
 	u, err := pack.OpenAutoRules(raw, keys...)
@@ -199,17 +185,27 @@ func AutoRulesInForce(dir string) (*pack.AutoRules, error) {
 // AutoRulesStatus is what the front doors of this host say of the patterns
 // the automated update brought: how many are in each state. With more than
 // one front door a pattern counts once, in the state furthest from refuse
-// that any of them has it in.
+// that any of them has it in. Waiting counts the patterns in observe that
+// one or two sources no rule refused keep there (AutoWaiting); Observe
+// counts the others in observe.
 type AutoRulesStatus struct {
 	Sequence uint64 `json:"sequence"`
 	Observe  int    `json:"observe"`
+	Waiting  int    `json:"waiting,omitempty"`
 	Refuse   int    `json:"refuse"`
 	Held     int    `json:"held"`
 }
 
 func (s *AutoRulesStatus) String() string {
-	return fmt.Sprintf("%d in observe, %d in refuse, %d held", s.Observe, s.Refuse, s.Held)
+	return fmt.Sprintf("%d in observe, %d waiting, %d in refuse, %d held", s.Observe, s.Waiting, s.Refuse, s.Held)
 }
+
+// AutoWaiting is the state the agent shows for a pattern in observe that
+// matched requests from one or two sources no rule refused, or a request
+// from a shared source: it refuses nothing and does not move to refuse
+// while they are noted. They lapse after the time of a hold with no
+// further such source (the front door's probation).
+const AutoWaiting = "waiting"
 
 // AutoRuleHits is the count of one day for one pattern of the automation
 // key: the "hits" record of the telemetry batch.
@@ -217,12 +213,16 @@ type AutoRuleHits struct {
 	Rule  string
 	State string
 	N     uint64
+	// why is the reason of the hold, for a held pattern.
+	why string
 }
 
 // stateRank orders the states for a host with more than one front door.
 func stateRank(state string) int {
 	switch state {
 	case frontdoor.ProbationHeld:
+		return 3
+	case AutoWaiting:
 		return 2
 	case frontdoor.ProbationObserve:
 		return 1
@@ -366,8 +366,9 @@ func (a *Agent) autoIDs() (uint64, map[string]bool) {
 }
 
 // AutoRuleHits returns, for each pattern of the automated update in force,
-// its state on this host and how many requests it matched on day (a UTC
-// date, "2006-01-02"), over all front doors. The telemetry sender calls it
+// its state on this host (observe, waiting, refuse or held) and how many
+// requests it matched on day (a UTC date, "2006-01-02"), over all front
+// doors. The telemetry sender calls it
 // for the day that ended; it holds a pattern id, a state and a number, and
 // nothing of a request. An id a front door's record holds that the update
 // in force does not carry is left out. The list is sorted by id.
@@ -391,16 +392,61 @@ func autoRuleHits(recs []siteProbation, ids map[string]bool, day string) []AutoR
 			if !ok {
 				i = len(out)
 				at[id] = i
-				out = append(out, AutoRuleHits{Rule: id, State: p.State})
+				out = append(out, AutoRuleHits{Rule: id, State: frontdoor.ProbationRefuse})
 			}
-			if stateRank(p.State) > stateRank(out[i].State) {
-				out[i].State = p.State
+			state := p.State
+			if state == frontdoor.ProbationObserve && p.Waiting() {
+				state = AutoWaiting
+			}
+			// Of two front doors that hold it, the reason of one that
+			// saw it match is the one told.
+			if stateRank(state) > stateRank(out[i].State) || state == frontdoor.ProbationHeld && out[i].why == frontdoor.HeldCovered {
+				out[i].State, out[i].why = state, ""
+				if state == frontdoor.ProbationHeld {
+					out[i].why = p.Reason
+				}
 			}
 			out[i].N += p.Days[day]
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Rule < out[j].Rule })
 	return out
+}
+
+// heldWhy says why the held patterns are held, by the reasons the front
+// doors recorded, each with its number when there is more than one reason.
+func heldWhy(why map[string]int) string {
+	texts := []struct{ reason, text string }{
+		{frontdoor.HeldSources, "matched requests from several sources that no other rule refused"},
+		{frontdoor.HeldShared, "matched requests from a source that many visitors share, where no refusal says anything of one of them"},
+		{frontdoor.HeldBroad, "matched more than a twentieth of the requests the site served in an hour"},
+		{frontdoor.HeldCovered, "matched nothing: a hold on this host covers what it looks for"},
+	}
+	known := 0
+	for _, t := range texts {
+		known += why[t.reason]
+	}
+	total := 0
+	for _, n := range why {
+		total += n
+	}
+	var parts []string
+	for _, t := range texts {
+		n := why[t.reason]
+		// A record without a reason is of a front door that held for
+		// sources no rule refused.
+		if t.reason == frontdoor.HeldSources {
+			n += total - known
+		}
+		switch {
+		case n == 0:
+		case n == total:
+			return "Each " + t.text + "."
+		default:
+			parts = append(parts, fmt.Sprintf("%d %s", n, t.text))
+		}
+	}
+	return "Of them, " + strings.Join(parts, "; ") + "."
 }
 
 // heldShown is how many held patterns a case names. An id is 64 bytes at
@@ -420,6 +466,7 @@ func (a *Agent) pollProbation(now time.Time) {
 	recs := probationRecords(a.cfg.Sites)
 	st := &AutoRulesStatus{Sequence: seq}
 	var held []string
+	why := map[string]int{}
 	for _, h := range autoRuleHits(recs, ids, "") {
 		switch h.State {
 		case frontdoor.ProbationRefuse:
@@ -427,6 +474,9 @@ func (a *Agent) pollProbation(now time.Time) {
 		case frontdoor.ProbationHeld:
 			st.Held++
 			held = append(held, h.Rule)
+			why[h.why]++
+		case AutoWaiting:
+			st.Waiting++
 		default:
 			st.Observe++
 		}
@@ -445,7 +495,7 @@ func (a *Agent) pollProbation(now time.Time) {
 		}
 		c, _, err := a.book.OpenOnce(cases.Spec{Key: hashKey(RuleRulesUpdate, fmt.Sprintf("auto-held\x00%d", seq)), Rule: RuleRulesUpdate,
 			Action: cases.AlertOnly, State: cases.Open,
-			Reason: fmt.Sprintf("Patterns of automated rules update %d are held on this host (%s). Each matched requests from several sources that no other rule refused. A held pattern stays in observe, is counted and refuses nothing, and is tried again after a week. Nothing is to be done; \"agent rules\" prints the numbers.", seq, detail)}, now)
+			Reason: fmt.Sprintf("Patterns of automated rules update %d are held on this host (%s). %s A held pattern is counted and refuses nothing, and is tried again after a week. Nothing is to be done; \"agent rules\" prints the numbers.", seq, detail, heldWhy(why))}, now)
 		if err == nil {
 			if x := a.extra(c.ID); x.Detail != detail {
 				x.Detail, a.dirty = detail, true

@@ -1008,6 +1008,32 @@ func source(cfg *Config, peer netip.Addr, req *Request) netip.Addr {
 	return peer
 }
 
+// relayed reports whether the request came through its source from
+// somebody else: the source is the peer, no trusted hop, and the request
+// carries a forwarding header; or the source is an address a trusted hop
+// named, and the hop's list has more addresses before it.
+func relayed(cfg *Config, peer netip.Addr, req *Request) bool {
+	if !inPrefixes(cfg.TrustedHops, peer) {
+		for _, h := range req.Headers {
+			if relayHeader(headerKey(h.Name)) {
+				return true
+			}
+		}
+		return false
+	}
+	hops := headerTokens(req.Values("X-Forwarded-For"))
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			return false
+		}
+		if !inPrefixes(cfg.TrustedHops, a) {
+			return i > 0
+		}
+	}
+	return false
+}
+
 // txn is one request on its way through the front door.
 type txn struct {
 	s       *Server
@@ -1027,6 +1053,9 @@ type txn struct {
 	// or judged this request; the reject log uses them.
 	lastRule   string
 	lastAction cases.Action
+	// autoSeen are the automated patterns that matched this request and
+	// did not refuse it (probation.go).
+	autoSeen []string
 	// reflect holds the markup this request carries, for the response to
 	// be searched for (reflect.go). Nil when it carries none.
 	reflect *reflection
@@ -1061,6 +1090,7 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 		// the probation record, per day, and nowhere else: its match is
 		// no record of the hit queue, no line of the event log and not
 		// the rule the reject log names for this request.
+		tx.autoSeen = append(tx.autoSeen, rule)
 		return false
 	}
 	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
@@ -1241,7 +1271,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	tx := &txn{s: s, rt: rt, cfg: cfg, now: s.opt.Now(), req: req}
 	tx.src = source(cfg, cs.peer.Addr(), req)
 	s.Stats.Requests.Add(1)
-	s.probation.Request(tx.src, tx.now)
+	s.probation.Request(tx.src, tx.now, relayed(cfg, cs.peer.Addr(), req))
 	if tx.src != cs.peer.Addr() && s.opt.Refused != nil && s.opt.Refused(tx.src) {
 		// A refused source is closed as it connects. One that comes
 		// through a trusted hop shares the hop's connection, so it is
@@ -1306,6 +1336,9 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	status := 0
 	defer func() {
 		s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped))
+		if tx.flags&FlagRejected == 0 {
+			s.probation.Done(tx.now, tx.autoSeen)
+		}
 		s.logRequest(cfg, tx.now, tx.src, req.Method, path, status, tx.flags)
 	}()
 

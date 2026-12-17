@@ -7,7 +7,9 @@ import (
 	"go/parser"
 	"go/token"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -852,7 +854,7 @@ func TestProbationSharedSource(t *testing.T) {
 			if i%10 == 0 {
 				src = netip.AddrFrom4([4]byte{198, 51, 100, byte(i / 10)})
 			}
-			p.Request(src, at)
+			p.Request(src, at, false)
 		}
 	}
 	refused := false
@@ -890,11 +892,11 @@ func TestProbationSharedSource(t *testing.T) {
 	q.Sync(probConfig(1, probID, quiet), probStart)
 	spread := func(at time.Time) {
 		for i := 0; i < 300; i++ {
-			q.Request(netip.AddrFrom4([4]byte{198, 51, 100, byte(i % 100)}), at)
+			q.Request(netip.AddrFrom4([4]byte{198, 51, 100, byte(i % 100)}), at, false)
 		}
 		for _, src := range []netip.Addr{probA, probB, probC} {
 			for i := 0; i < 20; i++ {
-				q.Request(src, at)
+				q.Request(src, at, false)
 			}
 		}
 	}
@@ -918,12 +920,12 @@ func TestProbationSharedSource(t *testing.T) {
 	r := newProbation()
 	r.Sync(probConfig(1, probID), probStart)
 	for i := 0; i < sharedMin-1; i++ {
-		r.Request(proxy, probStart)
+		r.Request(proxy, probStart, false)
 	}
 	if r.shared(proxy, probStart) {
 		t.Fatal("a shared source among fewer requests than the least")
 	}
-	r.Request(proxy, probStart)
+	r.Request(proxy, probStart, false)
 	if !r.shared(proxy, probStart) {
 		t.Fatal("the only source of the least number of requests is not shared")
 	}
@@ -936,8 +938,8 @@ func TestProbationSharedSource(t *testing.T) {
 	for i := 0; i < 3*maxSharedSources; i++ {
 		a := netip.MustParseAddr("2001:db8::").As16()
 		a[13], a[14], a[15] = byte(i>>16), byte(i>>8), byte(i)
-		r.Request(netip.AddrFrom16(a), probStart.Add(2*time.Hour))
-		r.Request(proxy, probStart.Add(2*time.Hour))
+		r.Request(netip.AddrFrom16(a), probStart.Add(2*time.Hour), false)
+		r.Request(proxy, probStart.Add(2*time.Hour), false)
 	}
 	if len(r.reqs) > maxSharedSources {
 		t.Fatalf("%d sources are counted", len(r.reqs))
@@ -947,7 +949,7 @@ func TestProbationSharedSource(t *testing.T) {
 	}
 	// With no automated update a request is not counted.
 	idle := newProbation()
-	idle.Request(proxy, probStart)
+	idle.Request(proxy, probStart, false)
 	if len(idle.reqs) != 0 {
 		t.Fatal("requests are counted with no automated update in force")
 	}
@@ -1051,4 +1053,353 @@ func TestAutomatedPatternSetToAlertOnly(t *testing.T) {
 	if !ok || ev.Action != cases.AlertOnly {
 		t.Fatalf("the event of the pattern that only alerts: %+v", ev)
 	}
+}
+
+// probLayout is the traffic of one site in an hour: proxies in front of it
+// that are no trusted hops, each with its requests, and visitors that send
+// one request each from an address of their own.
+type probLayout struct {
+	name    string
+	proxies []int
+	singles int
+}
+
+var probLayouts = []probLayout{
+	{"2 proxies, 1200 requests", []int{600, 600}, 0},
+	{"3 proxies, 1200 requests", []int{400, 400, 400}, 0},
+	{"4 proxies, 1200 requests", []int{300, 300, 300, 300}, 0},
+	{"5 proxies, 1200 requests", []int{240, 240, 240, 240, 240}, 0},
+	{"1 proxy at 300, 600 single addresses", []int{300}, 600},
+	{"1 proxy at 190", []int{190}, 0},
+}
+
+// run plays 26 hours of the layout in quarter hours. With relay, the
+// proxies' requests carry a forwarding header. With every, the pattern
+// matches every request the site serves; without, one request of a proxy
+// every 30 minutes. Every 15 minutes a rule of the pack refuses a request
+// of the proxy that matched last. It returns the state at the end and
+// whether the pattern ever refused.
+func (l probLayout) run(relay, every bool) (state string, refused bool) {
+	p := newProbation()
+	p.Sync(probConfig(1, probID), probStart)
+	sum := probPattern(probID).Sum()
+	proxy := func(i int) netip.Addr { return netip.AddrFrom4([4]byte{192, 0, 2, byte(10 + i)}) }
+	single := 0
+	serve := func(src netip.Addr, now time.Time, fwd, match bool) {
+		p.Request(src, now, fwd)
+		var seen []string
+		if match {
+			if p.Match(probID, sum, src, now) {
+				refused = true
+				return
+			}
+			seen = []string{probID}
+		}
+		p.Done(now, seen)
+	}
+	last := 0
+	for step := 0; step < 26*4; step++ {
+		now := probStart.Add(time.Duration(step) * 15 * time.Minute)
+		for i, perHour := range l.proxies {
+			n := perHour / 4
+			if perHour%4 != 0 && step%2 == 0 {
+				n++
+			}
+			for j := 0; j < n; j++ {
+				serve(proxy(i), now.Add(time.Duration(j)*time.Second), relay, every)
+			}
+		}
+		for j := 0; j < l.singles/4; j++ {
+			single++
+			a := netip.MustParseAddr("2001:db8::").As16()
+			a[13], a[14], a[15] = byte(single>>16), byte(single>>8), byte(single)
+			serve(netip.AddrFrom16(a), now.Add(time.Duration(j)*time.Second), false, every)
+		}
+		if step%2 == 0 && !every {
+			last = (step / 2) % len(l.proxies)
+			serve(proxy(last), now.Add(10*time.Minute), relay, true)
+		}
+		// The pack refuses a request of the same source.
+		p.Request(proxy(last), now.Add(11*time.Minute), relay)
+		p.Refused(proxy(last), now.Add(11*time.Minute))
+		p.Tick(now.Add(14 * time.Minute))
+		if p.state(probID) == ProbationRefuse {
+			refused = true
+		}
+	}
+	p.Tick(probStart.Add(26 * time.Hour))
+	return p.state(probID), refused
+}
+
+// Proxies in front of the site that are no trusted hops, in every layout:
+// a pattern whose matches come through them never moves to refuse when the
+// proxies say what they are, and a pattern that matches what the site
+// serves is held whatever the sources say.
+func TestProbationProxyLayouts(t *testing.T) {
+	for _, l := range probLayouts {
+		// Forwarding headers, a match every 30 minutes.
+		state, refused := l.run(true, false)
+		t.Logf("%-38s headers, a match every 30 minutes: %s", l.name, state)
+		if refused || state != ProbationHeld {
+			t.Errorf("%s, with forwarding headers: %s, refused %v", l.name, state, refused)
+		}
+		// No forwarding headers, and the pattern matches every request.
+		state, refused = l.run(false, true)
+		t.Logf("%-38s no headers, every request matches: %s", l.name, state)
+		if refused || state != ProbationHeld {
+			t.Errorf("%s, a pattern that matches every request: %s, refused %v", l.name, state, refused)
+		}
+		// No forwarding headers and a match every 30 minutes: what the
+		// front door can tell from the shares alone. Stated, not asked.
+		state, _ = l.run(false, false)
+		t.Logf("%-38s no headers, a match every 30 minutes: %s", l.name, state)
+	}
+}
+
+// The parts of the rule by themselves: a relay is a shared source for an
+// hour after its last request with a forwarding header, a pattern is broad
+// from 20 matches that are more than a twentieth of what was forwarded,
+// and the hour is the four full quarters and the one of now.
+func TestProbationRelayBreadthAndTheHour(t *testing.T) {
+	relay := netip.MustParseAddr("192.0.2.77")
+	p := newProbation()
+	p.Sync(probConfig(1, probID), probStart)
+	p.Request(relay, probStart, true)
+	p.Request(probA, probStart, false)
+	if !p.shared(relay, probStart) || p.shared(probA, probStart) {
+		t.Fatal("one request with a forwarding header makes a relay, one without does not")
+	}
+	// A refusal of a relay answers nothing, and three matches hold.
+	for i := 0; i < 3; i++ {
+		if got := p.state(probID); got != ProbationObserve {
+			t.Fatalf("before match %d: %s", i+1, got)
+		}
+		at := probStart.Add(time.Duration(i) * time.Minute)
+		probMatch(p, probID, relay, at)
+		p.Refused(relay, at.Add(time.Second))
+	}
+	if e := p.live[probID]; e.State != ProbationHeld || e.Reason != HeldShared || len(e.Unanswered) != 0 {
+		t.Fatalf("three matches from a relay: %+v", e)
+	}
+	// It is a relay while its requests of the hour are counted.
+	p.Request(relay, probStart.Add(59*time.Minute), false)
+	if !p.shared(relay, probStart.Add(70*time.Minute)) {
+		t.Fatal("a relay within the hour of its forwarding header")
+	}
+	if p.shared(relay, probStart.Add(3*time.Hour)) {
+		t.Fatal("a relay three hours after its last request")
+	}
+
+	// The hour: a request counts for the quarter it came in and the four
+	// after it.
+	h := newProbation()
+	h.Sync(probConfig(1, probID), probStart)
+	start := probStart.Truncate(sharedBucket)
+	for i := 0; i < sharedMin; i++ {
+		h.Request(probA, start.Add(14*time.Minute), false)
+	}
+	for _, c := range []struct {
+		after time.Duration
+		want  bool
+	}{{15 * time.Minute, true}, {59 * time.Minute, true}, {74 * time.Minute, true}, {75 * time.Minute, false}} {
+		if got := h.shared(probA, start.Add(c.after)); got != c.want {
+			t.Errorf("%s after the quarter began: shared %v", c.after, got)
+		}
+	}
+
+	// Breadth: 19 matches of 19 forwarded requests do not hold, the 20th
+	// does; 20 of 400 do not, more than a twentieth does.
+	b := newProbation()
+	b.Sync(probConfig(1, probID), probStart)
+	for i := 0; i < breadthMin; i++ {
+		if got := b.state(probID); got != ProbationObserve {
+			t.Fatalf("after %d matches: %s", i, got)
+		}
+		b.Done(probStart, []string{probID})
+	}
+	if e := b.live[probID]; e.State != ProbationHeld || e.Reason != HeldBroad {
+		t.Fatalf("20 matches of 20 forwarded requests: %+v", e)
+	}
+	n := newProbation()
+	n.Sync(probConfig(1, probID), probStart)
+	for i := 0; i < 380; i++ {
+		n.Done(probStart, nil)
+	}
+	for i := 0; i < 20; i++ {
+		n.Done(probStart, []string{probID})
+	}
+	if got := n.state(probID); got != ProbationObserve {
+		t.Fatalf("20 matches of 400 forwarded requests: %s", got)
+	}
+	n.Done(probStart, []string{probID})
+	n.Done(probStart, []string{probID})
+	if got := n.state(probID); got != ProbationHeld {
+		t.Fatalf("22 matches of 402 forwarded requests: %s", got)
+	}
+	// An hour on, the matches of then no longer count.
+	w := newProbation()
+	w.Sync(probConfig(1, probID), probStart)
+	for i := 0; i < breadthMin-1; i++ {
+		w.Done(probStart, []string{probID})
+	}
+	w.Done(probStart.Add(2*time.Hour), []string{probID})
+	if got := w.state(probID); got != ProbationObserve {
+		t.Fatalf("19 matches and one two hours later: %s", got)
+	}
+}
+
+// What one or two sources nobody refused keep in observe lapses after the
+// time of a hold with no further such source, and the pattern goes on.
+func TestProbationNotedSourcesLapse(t *testing.T) {
+	const day = 24 * time.Hour
+	p := newProbation()
+	p.Sync(probConfig(1, probID), probStart)
+	probMatch(p, probID, probA, probStart)
+	p.Tick(probStart.Add(11 * time.Minute))
+	probMatch(p, probID, probB, probStart.Add(2*day))
+	p.Tick(probStart.Add(2*day + 11*time.Minute))
+	e := p.live[probID]
+	if !e.Waiting() || len(e.Unanswered) != 2 {
+		t.Fatalf("two sources nobody refused: %+v", e)
+	}
+	// Seven days after the first of them it still waits: the second was
+	// later.
+	p.Tick(probStart.Add(8 * day))
+	if !e.Waiting() || p.state(probID) != ProbationObserve {
+		t.Fatalf("seven days after the first source: %+v", e)
+	}
+	p.Tick(probStart.Add(9*day + 12*time.Minute))
+	if e.Waiting() || len(e.Unanswered) != 0 {
+		t.Fatalf("seven days after the last source: %+v", e)
+	}
+	// It goes on: with its matches answered it moves to refuse.
+	p.Tick(probStart.Add(9*day + 13*time.Minute))
+	if got := p.state(probID); got != ProbationRefuse {
+		t.Fatalf("after what was noted lapsed: %s", got)
+	}
+}
+
+// A hold that lands while Sync compares the new patterns with the held
+// ones is seen: the pattern it covers starts held.
+func TestProbationSyncSeesAHoldInBetween(t *testing.T) {
+	one := pack.Pattern{ID: "auto.fixture-one-path", Where: "path", Match: []byte("/fixture-in-between")}
+	same := pack.Pattern{ID: "auto.fixture-same-path", Where: "path", Match: []byte("/FIXTURE-in-between/more")}
+	p := newProbation()
+	p.Sync(probConfigOf(1, one), probStart)
+	p.syncGap = func() {
+		for _, src := range []netip.Addr{probA, probB, probC} {
+			p.Match(one.ID, one.Sum(), src, probStart.Add(time.Minute))
+		}
+		p.Tick(probStart.Add(12 * time.Minute))
+	}
+	p.Sync(probConfigOf(2, one, same), probStart.Add(13*time.Minute))
+	p.syncGap = nil
+	if got := p.state(one.ID); got != ProbationHeld {
+		t.Fatalf("the pattern held in between: %s", got)
+	}
+	if e := p.live[same.ID]; e.State != ProbationHeld || e.Reason != HeldCovered {
+		t.Fatalf("the new pattern that hold covers: %+v", e)
+	}
+}
+
+// The record is read as every file of the state directory is: a link in
+// its place is not followed.
+func TestReadProbationDoesNotFollowALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need a privilege on Windows")
+	}
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	p := newProbation()
+	p.Sync(probConfig(1, probID), probStart)
+	if err := p.save(elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := ReadProbation(elsewhere); err != nil || rec == nil {
+		t.Fatalf("the record itself: %+v, %v", rec, err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, FileProbation), filepath.Join(dir, FileProbation)); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := ReadProbation(dir); err == nil {
+		t.Fatalf("a link was followed: %+v", rec)
+	}
+	if err := os.Remove(filepath.Join(dir, FileProbation)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, FileProbation), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := ReadProbation(dir); err == nil {
+		t.Fatalf("a directory was read: %+v", rec)
+	}
+}
+
+// Through the front door: a source that is no trusted hop and sends a
+// forwarding header is a relay, whichever of the headers it is; behind a
+// trusted hop the source is a relay when the header names more addresses
+// before it. Three requests from a relay that match hold the pattern, and
+// a pattern that matches a large part of what the site serves is held.
+func TestAutomatedPatternThroughARelay(t *testing.T) {
+	plain := &Config{}
+	hop := &Config{TrustedHops: mustPrefixes("198.51.100.7/32")}
+	peer := netip.MustParseAddr("192.0.2.9")
+	trusted := netip.MustParseAddr("198.51.100.7")
+	req := func(headers ...string) *Request {
+		r := &Request{}
+		for i := 0; i+1 < len(headers); i += 2 {
+			r.Headers = append(r.Headers, Header{Name: headers[i], Value: headers[i+1]})
+		}
+		return r
+	}
+	for _, name := range []string{"X-Forwarded-For", "Forwarded", "Via", "X-Real-IP", "True-Client-IP", "CF-Connecting-IP", "x-forwarded-for", "VIA"} {
+		if !relayed(plain, peer, req(name, "203.0.113.5")) {
+			t.Errorf("a request with %s is not of a relay", name)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		cfg  *Config
+		peer netip.Addr
+		req  *Request
+		want bool
+	}{
+		{"no forwarding header", plain, peer, req("Accept", "*/*", "X-Fixture", "203.0.113.5"), false},
+		{"a trusted hop that names one address", hop, trusted, req("X-Forwarded-For", "203.0.113.5", "Via", "1.1 fixture"), false},
+		{"a trusted hop that names none", hop, trusted, req(), false},
+		{"a trusted hop that names two", hop, trusted, req("X-Forwarded-For", "203.0.113.5, 192.0.2.9"), true},
+		{"a trusted hop behind a trusted hop", hop, trusted, req("X-Forwarded-For", "203.0.113.5, 198.51.100.7"), false},
+		{"no trusted hop, with the header", hop, peer, req("X-Forwarded-For", "203.0.113.5"), true},
+	} {
+		if got := relayed(c.cfg, c.peer, c.req); got != c.want {
+			t.Errorf("%s: relayed %v", c.name, got)
+		}
+	}
+
+	s := newSite(t, nil)
+	loadAuto(t, s, 1, "/-one-marker", "/-two-marker")
+	for i := 0; i < ProbationShared; i++ {
+		if got := s.srv.probation.state("auto.fixture-one-marker"); got != ProbationObserve {
+			t.Fatalf("before request %d: %s", i+1, got)
+		}
+		want(t, s.do(srcA, get("/-one-marker", "X-Forwarded-For: 203.0.113.5")), 200)
+		want(t, s.do(srcA, get("/fixture-marker-path", "X-Forwarded-For: 203.0.113.5")), 403)
+	}
+	if e := s.srv.probation.live["auto.fixture-one-marker"]; e.State != ProbationHeld || e.Reason != HeldShared {
+		t.Fatalf("three matches through a relay: %+v", e)
+	}
+	// The second pattern matches every request the site serves, each from
+	// a source of its own.
+	for i := 0; i < breadthMin; i++ {
+		if got := s.srv.probation.state("auto.fixture-two-marker"); got != ProbationObserve {
+			t.Fatalf("after %d requests: %s", i, got)
+		}
+		want(t, s.do(fmt.Sprintf("203.0.113.%d", 10+i), get("/-two-marker")), 200)
+	}
+	if e := s.srv.probation.live["auto.fixture-two-marker"]; e.State != ProbationHeld || e.Reason != HeldBroad {
+		t.Fatalf("a pattern that matches what the site serves: %+v", e)
+	}
+	s.advance(24 * time.Hour)
+	s.srv.Tick()
+	want(t, s.do(srcC, get("/-one-marker")), 200)
+	want(t, s.do(srcC, get("/-two-marker")), 200)
 }

@@ -33,6 +33,12 @@ var forwardingHeaders = map[string]bool{
 	"wl-proxy-client-ip": true, "proxy-client-ip": true,
 }
 
+// relayHeader reports a header, by headerKey, that a proxy adds to a
+// request it passes on: one of forwardingHeaders, or Via. A source that is
+// no trusted hop and sends one is a relay, and its requests come from
+// others (probation.go).
+func relayHeader(key string) bool { return forwardingHeaders[key] || key == "via" }
+
 // pathOverrideHeaders tell IIS URL Rewrite, ASP.NET or a framework (Symfony,
 // Zend) to serve another path than the request line names. The front door
 // judges the request line, so they are never forwarded (review S-13).

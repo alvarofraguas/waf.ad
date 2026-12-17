@@ -259,9 +259,6 @@ type Agent struct {
 	// autoRulesGone is true while this host has no automated update that
 	// verifies with its automation key.
 	autoRulesGone bool
-	// autoOtherKind is true once the log said that the notifier answered
-	// the automated question with a release rules update.
-	autoOtherKind bool
 	autoRules     *AutoRulesStatus
 	// routes remembers, per site and request path, the file that declares
 	// the route, or "" for none. Memory only.

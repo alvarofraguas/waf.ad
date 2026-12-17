@@ -368,6 +368,9 @@ type Config struct {
 	// the sum of what each looks for. They are on probation (probation.go).
 	AutoSequence uint64
 	Auto         map[string]string
+	// AutoDigest is the SHA-256 of the automated update file that was
+	// read, loaded or left out; empty for none.
+	AutoDigest string
 	// AutoLeftOut is the sequence of an automated update that verified
 	// and could not be loaded over this pack, with the reason; 0 for none.
 	AutoLeftOut uint64

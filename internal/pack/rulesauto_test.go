@@ -169,11 +169,12 @@ func TestAutoStep(t *testing.T) {
 		"the same list":                         {prev, with(now.Add(day), autoPatterns(0, 10)), now.Add(day), never, 0, true},
 		"the cap of new patterns":               {prev, with(now.Add(day), autoPatterns(0, 10+pack.MaxAutoNew)), now.Add(day), never, 0, true},
 		"one over the cap":                      {prev, with(now.Add(day), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(day), never, 0, false},
-		"one pattern inside the first day":      {prev, with(now.Add(day-time.Second), autoPatterns(0, 11)), now.Add(day), never, 0, false},
+		"one pattern inside the first day":      {prev, with(now.Add(11*hour), autoPatterns(0, 11)), now.Add(day), never, 0, false},
 		"one pattern the same hour":             {prev, with(now, autoPatterns(0, 11)), now, never, 0, false},
 		"a withdrawal inside the first day":     {prev, with(now.Add(hour), autoPatterns(0, 9), "auto.fixture-9-query"), now.Add(hour), never, 0, true},
 		"the same list inside the first day":    {prev, with(now.Add(hour), autoPatterns(0, 10)), now.Add(hour), never, 0, true},
-		"a day and 23 hours is one day":         {prev, with(now.Add(2*day-hour), autoPatterns(0, 11+pack.MaxAutoNew)), now.Add(2 * day), never, 0, false},
+		"the second date after, an hour early":  {prev, with(now.Add(2*day-hour), autoPatterns(0, 10+2*pack.MaxAutoNew)), now.Add(2 * day), never, 0, true},
+		"the second date after, one too many":   {prev, with(now.Add(2*day-hour), autoPatterns(0, 11+2*pack.MaxAutoNew)), now.Add(2 * day), never, 0, false},
 		"three days of patterns at once":        {prev, with(now.Add(3*day), autoPatterns(0, 10+3*pack.MaxAutoNew)), now.Add(3 * day), never, 0, true},
 		"more than three days of patterns":      {prev, with(now.Add(3*day), autoPatterns(0, 11+3*pack.MaxAutoNew)), now.Add(3 * day), never, 0, false},
 		"a date ahead to add more":              {prev, with(now.Add(30*day), autoPatterns(0, 10+30*pack.MaxAutoNew)), now.Add(day), never, 0, false},
@@ -196,6 +197,18 @@ func TestAutoStep(t *testing.T) {
 		"a thousand above":                      {prev, seq(7 + pack.MaxAutoAhead), now.Add(day), never, 0, true},
 		"a thousand and one above":              {prev, seq(8 + pack.MaxAutoAhead), now.Add(day), never, 0, false},
 		"the highest number there is":           {prev, seq(1<<64 - 1), now.Add(day), never, 0, false},
+		// Days are days of the calendar, by the dates and by the host's
+		// clock: a host that asks once a day at any hour takes each day's
+		// patterns, one that was away takes the days it was away, and
+		// nothing is added twice on one date.
+		"taken late, back 6 days 13 hours later": {prev, with(now.Add(7*day), autoPatterns(0, 10+7*pack.MaxAutoNew)), now.Add(7 * day), now.Add(11 * hour), 0, true},
+		"the same, one more than seven days":     {prev, with(now.Add(7*day), autoPatterns(0, 11+7*pack.MaxAutoNew)), now.Add(7 * day), now.Add(11 * hour), 0, false},
+		"asked earlier in the day, two dates on": {prev, with(now.Add(2*day), autoPatterns(0, 10+2*pack.MaxAutoNew)), now.Add(2*day - 3*hour), now.Add(6 * hour), 0, true},
+		"asked an hour earlier the next day":     {prev, with(now.Add(day), autoPatterns(0, 10+pack.MaxAutoNew)), now.Add(day - hour), now, 0, true},
+		"a second time on the date it was taken": {prev, with(now.Add(day), autoPatterns(0, 11)), now.Add(11 * hour), now.Add(-11 * hour), 0, false},
+		"dated a day ahead, taken today":         {prev, with(now.Add(day), autoPatterns(0, 11)), now.Add(11 * hour), now, 0, false},
+		"the clock set back":                     {prev, with(now.Add(day), autoPatterns(0, 11)), now, now.Add(day), 0, false},
+		"the clock set back a week":              {prev, with(now.Add(day), autoPatterns(0, 11)), now.Add(-7 * day), now, 0, false},
 		// An id with other bytes is a pattern taken away and one added.
 		"other bytes inside the first day":    {prev, with(now.Add(hour), changed), now.Add(hour), never, 0, false},
 		"other bytes and the cap of new ones": {prev, with(now.Add(day), append(changed[:10:10], autoPatterns(10, pack.MaxAutoNew)...)), now.Add(day), never, 0, false},

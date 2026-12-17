@@ -85,6 +85,10 @@ type rulesState struct {
 	Key    string    `json:"key,omitempty"`
 	TookAt time.Time `json:"took_at,omitzero"`
 	Seen   []keySeen `json:"seen,omitempty"`
+	// Silent is true after a question for the automated update that got
+	// no answer at all: a notifier of an earlier version does not know the
+	// question and says nothing. It is then asked once a day.
+	Silent bool `json:"silent,omitempty"`
 }
 
 // keySeen is the highest sequence taken from one key.
@@ -223,9 +227,19 @@ func (a *Agent) pollRulesLane(ctx context.Context, l rulesLane, now time.Time) {
 			return
 		}
 		st.AskID, st.FailedAt, a.dirty = 0, now, true
+		if l.auto {
+			// No answer is what a notifier of an earlier version gives
+			// this question: it does not know it and drops the line.
+			st.Silent = true
+			a.logf("automated rules update: the question got no answer. A notifier of an earlier version does not know it; it is asked again in a day")
+		}
 	}
 	due := st.AnsweredAt.IsZero() || now.Before(st.AnsweredAt) || now.Sub(st.AnsweredAt) >= rulesEvery
-	if !st.FailedAt.IsZero() && st.FailedAt.After(st.AnsweredAt) && !now.Before(st.FailedAt) && now.Sub(st.FailedAt) < rulesRetry {
+	retry := rulesRetry
+	if st.Silent {
+		retry = rulesEvery
+	}
+	if !st.FailedAt.IsZero() && st.FailedAt.After(st.AnsweredAt) && !now.Before(st.FailedAt) && now.Sub(st.FailedAt) < retry {
 		due = false
 	}
 	if !due || a.link == nil || !a.greeted {
@@ -262,7 +276,7 @@ func (a *Agent) handleRulesGot(ctx context.Context, m wire.RulesGot, now time.Ti
 		a.Dropped++
 		return
 	}
-	st.AskID, a.dirty = 0, true
+	st.AskID, st.Silent, a.dirty = 0, false, true
 	if !m.Read || !a.ruleUpdatesOn() {
 		st.FailedAt = now
 		return

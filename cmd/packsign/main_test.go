@@ -652,8 +652,8 @@ func TestSignAndVerifyAutoRules(t *testing.T) {
 		t.Fatal("an automated rules update verified as a pack")
 	}
 
-	// The step over the update before it, as a host counts it: by whole
-	// days between the two dates. An update is dated by its day.
+	// The step over the update before it, as a host counts it: by the days
+	// between the two dates. An update is dated by its day.
 	at := func(now time.Time, args ...string) (string, error) {
 		var stdout, stderr bytes.Buffer
 		err := signAutoRules(args, &stdout, &stderr, now)
@@ -673,8 +673,8 @@ func TestSignAndVerifyAutoRules(t *testing.T) {
 		want string
 	}{
 		"fifty more the day after":             {next, autoRuleFile(t, dir, "a.json", 0, 60), "11", ""},
-		"fifty-one more the day after":         {next, autoRuleFile(t, dir, "b.json", 0, 61), "11", "the most it may add after 1 whole days is 50"},
-		"one more the same day":                {soon, autoRuleFile(t, dir, "h.json", 0, 11), "11", "the most it may add after 0 whole days is 0"},
+		"fifty-one more the day after":         {next, autoRuleFile(t, dir, "b.json", 0, 61), "11", "the most it may add after 1 days is 50"},
+		"one more the same day":                {soon, autoRuleFile(t, dir, "h.json", 0, 11), "11", "the most it may add after 0 days is 0"},
 		"withdrawn the same day":               {soon, autoRuleFile(t, dir, "d.json", 0, 9, "auto.fixture-9-query"), "11", ""},
 		"a hundred and fifty after three":      {later, autoRuleFile(t, dir, "i.json", 0, 160), "11", ""},
 		"a pattern dropped":                    {next, autoRuleFile(t, dir, "c.json", 0, 9), "11", ""},
@@ -682,7 +682,7 @@ func TestSignAndVerifyAutoRules(t *testing.T) {
 		"a sequence a thousand higher":         {next, autoRuleFile(t, dir, "j.json", 0, 10), "1010", ""},
 		"a sequence further than that":         {next, autoRuleFile(t, dir, "k.json", 0, 10), "1011", "more than 1000 above update 10"},
 		"an id with other bytes, a day after":  {next, autoRuleFileWith(t, dir, "l.json", 10, "auto.fixture-3-query", "fixture-other-bytes"), "11", ""},
-		"an id with other bytes, the same day": {soon, autoRuleFileWith(t, dir, "m.json", 10, "auto.fixture-3-query", "fixture-other-bytes"), "11", "the most it may add after 0 whole days is 0"},
+		"an id with other bytes, the same day": {soon, autoRuleFileWith(t, dir, "m.json", 10, "auto.fixture-3-query", "fixture-other-bytes"), "11", "the most it may add after 0 days is 0"},
 		"a pattern of seven bytes":             {next, autoRuleFileWith(t, dir, "n.json", 10, "auto.fixture-3-query", "fixture"), "11", "at least 8 bytes"},
 		"carried and withdrawn":                {next, autoRuleFile(t, dir, "f.json", 0, 10, "auto.fixture-3-query"), "11", "both carried and withdrawn"},
 	} {

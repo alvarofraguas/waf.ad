@@ -19,8 +19,8 @@ import (
 //     their own, which start with AutoPrefix; no pattern of the pack or of
 //     the release-key update has such an id, and no rule of the front door
 //     itself. So nothing this file says names anything but its own patterns;
-//   - one update adds at most MaxAutoNew patterns for each whole day since
-//     the one before it, and carries at most MaxAutoPatterns;
+//   - one update adds at most MaxAutoNew patterns for each day since the
+//     one before it, and carries at most MaxAutoPatterns;
 //   - its sequence is at most MaxAutoAhead above the one in force;
 //   - a pattern it brought leaves when a later update no longer carries
 //     it, or names it in its list of withdrawn ids; neither removes anything
@@ -42,7 +42,7 @@ const (
 	// other pattern or rule.
 	AutoPrefix = cases.AutoRulePrefix
 	// MaxAutoNew is the most patterns one update may add over the update
-	// before it, for each whole day between the two.
+	// before it, for each day between the two.
 	MaxAutoNew = 50
 	// MaxAutoAhead is how far above the sequence in force the sequence of
 	// an update may be, and MaxAutoFirst the highest sequence of the first
@@ -238,11 +238,14 @@ func AutoDiff(prev, next *AutoRules) (added, withdrawn int) {
 //   - its sequence is higher than prev's and not lower than seen, by
 //     MaxAutoAhead at most above the higher of the two; the first one a host
 //     sees from a key is MaxAutoFirst at most;
-//   - next adds at most MaxAutoNew patterns for each whole day between the
-//     two dates, and for each whole day since this host took prev,
-//     whichever is fewer. Inside the first whole day it adds none: it may
-//     take away. A host that was away for a week takes that week's patterns
-//     and no more.
+//   - next adds at most MaxAutoNew patterns for each day between the two
+//     dates, and for each day since this host took prev, whichever is
+//     fewer. Both are counted in days of the calendar (UTC): from one date
+//     to the next is one day, at whatever hour. On the day of prev, by its
+//     date or by this host's clock, next adds none: it may take away. A
+//     host that was away for a week takes that week's patterns and no more,
+//     and one that asks once a day, earlier or later in the day, takes each
+//     day's patterns.
 //
 // What prev carried and next does not is taken away, whether next names it
 // as withdrawn or not: a host that missed an update in between takes the
@@ -274,19 +277,22 @@ func AutoStep(prev, next *AutoRules, now, took time.Time, seen uint64) error {
 		return invalid("automated rules update %d is dated before update %d, which is in force", next.Sequence, prev.Sequence)
 	}
 	added, _ := AutoDiff(prev, next)
-	days := int(next.Issued.Sub(prev.Issued) / (24 * time.Hour))
+	days := daysBetween(prev.Issued, next.Issued)
 	if !took.IsZero() {
-		if here := int(now.Sub(took) / (24 * time.Hour)); here < days {
-			days = here
-		}
+		days = min(days, daysBetween(took, now))
 	}
-	if days < 0 {
-		days = 0
-	}
+	days = max(days, 0)
 	if allowed := days * MaxAutoNew; added > allowed {
-		return invalid("automated rules update %d adds %d patterns over update %d, the most it may add after %d whole days is %d", next.Sequence, added, prev.Sequence, days, allowed)
+		return invalid("automated rules update %d adds %d patterns over update %d, the most it may add after %d days is %d", next.Sequence, added, prev.Sequence, days, allowed)
 	}
 	return nil
+}
+
+// daysBetween counts the days of the calendar (UTC) from a to b: 0 on the
+// same date, 1 from any hour of one date to any hour of the next.
+func daysBetween(a, b time.Time) int {
+	const day = 24 * time.Hour
+	return int(b.UTC().Truncate(day).Sub(a.UTC().Truncate(day)) / day)
 }
 
 // WithAutoRules returns a copy of p with the patterns of the automated

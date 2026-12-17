@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"web-edge-agent/internal/agent/wire"
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
@@ -151,6 +152,9 @@ func TestAutoRulesWhatTheHostAccepts(t *testing.T) {
 		"the release key": {func(t *testing.T, _, rkey ed25519.PrivateKey, _ *pack.Pack) []byte {
 			return autoFile(t, rkey, pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 10)})
 		}, false},
+		"a release update signed with the automation key": {func(t *testing.T, key, _ ed25519.PrivateKey, _ *pack.Pack) []byte {
+			return rulesFile(t, key, 6)
+		}, false},
 		"a threshold beside the patterns": {func(t *testing.T, key, _ ed25519.PrivateKey, _ *pack.Pack) []byte {
 			return rawAutoFile(t, key, `{"sequence":6,"issued":"2026-12-07T09:00:00Z","patterns":[{"id":"auto.fixture-0-query","where":"query","match":"Zml4dHVyZS1hdXRvLTA="}],"thresholds":{"rule-updates":0}}`)
 		}, false},
@@ -177,10 +181,11 @@ func TestAutoRulesWhatTheHostAccepts(t *testing.T) {
 			return autoFile(t, key, pack.AutoRules{Sequence: 6, Issued: t0.Add(day), Patterns: autoPatterns(0, 10),
 				Withdrawn: []string{pk.Rule.Patterns[0].ID}})
 		}, false},
-		// Whole days, counted down: under one whole day an update adds
-		// nothing and may withdraw.
-		"one more, dated an hour short of a day later": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day - time.Hour), Patterns: autoPatterns(0, 11)}), false},
-		"a withdrawal, dated an hour later":            {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(time.Hour), Patterns: autoPatterns(0, 9), Withdrawn: []string{"auto.fixture-9-query"}}), true},
+		// Days of the calendar: on the date of the update in force an
+		// update adds nothing and may withdraw.
+		"one more, dated later the same day":         {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(13 * time.Hour), Patterns: autoPatterns(0, 11)}), false},
+		"one more, dated the next day an hour early": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(day - time.Hour), Patterns: autoPatterns(0, 11)}), true},
+		"a withdrawal, dated an hour later":          {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(time.Hour), Patterns: autoPatterns(0, 9), Withdrawn: []string{"auto.fixture-9-query"}}), true},
 		// The host's own clock counts too: one day passed here since it
 		// took the update in force, whatever the two dates say.
 		"two days by its dates, one day on this host": {sealed(pack.AutoRules{Sequence: 6, Issued: t0.Add(2 * day), Patterns: autoPatterns(0, 11+pack.MaxAutoNew)}), false},
@@ -291,13 +296,13 @@ func TestAutoRulesOfferedAndTurnedOff(t *testing.T) {
 	if u.a.st.RulesAuto.Sequence != 2 || u.a.st.Rules.Sequence != 0 {
 		t.Fatalf("sequences: automated %d, release %d", u.a.st.RulesAuto.Sequence, u.a.st.Rules.Sequence)
 	}
-	// A file offered by hand is held to the same number for each whole
-	// day: an hour after the last one it adds nothing.
+	// A file offered by hand is held to the same number for each day: an
+	// hour after the last one it adds nothing.
 	if _, err := OfferAutoRules(u.dir, autoFile(t, key, pack.AutoRules{Sequence: 3, Issued: t0.Add(time.Hour), Patterns: autoPatterns(0, 3)})); err != nil {
 		t.Fatal(err)
 	}
 	u.a.pollRules(ctxb, t0.Add(time.Hour))
-	if last := rulesCases(u.a); u.a.st.RulesAuto.Sequence != 2 || !strings.Contains(last[len(last)-1].Reason, "the most it may add after 0 whole days is 0") {
+	if last := rulesCases(u.a); u.a.st.RulesAuto.Sequence != 2 || !strings.Contains(last[len(last)-1].Reason, "the most it may add after 0 days is 0") {
 		t.Fatalf("a file offered by hand an hour later: sequence %d, %+v", u.a.st.RulesAuto.Sequence, last[len(last)-1])
 	}
 
@@ -362,8 +367,8 @@ func TestAutoRulesStatesAndDailyCounts(t *testing.T) {
 	})
 	got := a.AutoRuleHits("2026-12-06")
 	want := []AutoRuleHits{
-		{"auto.fixture-0-query", "observe", 2}, {"auto.fixture-1-query", "refuse", 12},
-		{"auto.fixture-2-query", "held", 0}, {"auto.fixture-3-query", "refuse", 0},
+		{Rule: "auto.fixture-0-query", State: "observe", N: 2}, {Rule: "auto.fixture-1-query", State: "refuse", N: 12},
+		{Rule: "auto.fixture-2-query", State: "held"}, {Rule: "auto.fixture-3-query", State: "refuse"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("AutoRuleHits = %+v", got)
@@ -381,7 +386,7 @@ func TestAutoRulesStatesAndDailyCounts(t *testing.T) {
 		strings.Contains(held[0].Reason, "auto.fixture-70-query") || strings.Contains(held[0].Reason, frontdoor.RuleSessionNeeded) {
 		t.Fatalf("cases for a held pattern: %+v", held)
 	}
-	if run := a.runStatus(t0.Add(time.Hour)); run.AutoRules == nil || run.AutoRules.String() != "1 in observe, 2 in refuse, 1 held" {
+	if run := a.runStatus(t0.Add(time.Hour)); run.AutoRules == nil || run.AutoRules.String() != "1 in observe, 0 waiting, 2 in refuse, 1 held" {
 		t.Fatalf("run status: %+v", run.AutoRules)
 	}
 
@@ -397,7 +402,7 @@ func TestAutoRulesStatesAndDailyCounts(t *testing.T) {
 	}
 	_, ids := a.autoIDs()
 	both := autoRuleHits([]siteProbation{{"one", first}, {"two", other}}, ids, "2026-12-06")
-	if len(both) != 4 || fmt.Sprint(both[1]) != fmt.Sprint(AutoRuleHits{"auto.fixture-1-query", "observe", 17}) || both[3].State != "held" {
+	if len(both) != 4 || fmt.Sprint(both[1]) != fmt.Sprint(AutoRuleHits{Rule: "auto.fixture-1-query", State: "observe", N: 17}) || both[3].State != "held" {
 		t.Fatalf("two front doors: %+v", both)
 	}
 
@@ -409,6 +414,65 @@ func TestAutoRulesStatesAndDailyCounts(t *testing.T) {
 	probationFile(t, state, 7, many)
 	if got := a.AutoRuleHits("2026-12-06"); len(got) != 0 {
 		t.Fatalf("%d counts from a record over the bound", len(got))
+	}
+}
+
+// A pattern in observe that one or two sources no rule refused keep there
+// is shown as waiting, in the counts and in the record of the day, and the
+// case for held patterns says why each is held.
+func TestAutoRulesWaitingAndTheReasonOfAHold(t *testing.T) {
+	u := newUpdates(t, nil)
+	a := u.a
+	key := keyFile(t, u.dir, FileAutoRulesKey)
+	a.takeAutoRules(ctxb, autoFile(t, key, pack.AutoRules{Sequence: 7, Patterns: autoPatterns(0, 6)}), "a fixture", t0)
+	state := filepath.Dir(a.cfg.Sites[0].HitQueue)
+	id := func(i int) string { return fmt.Sprintf("auto.fixture-%d-query", i) }
+	probationFile(t, state, 7, map[string]*frontdoor.ProbationPattern{
+		id(0): {State: frontdoor.ProbationObserve, Since: t0},
+		id(1): {State: frontdoor.ProbationObserve, Since: t0, Unanswered: []string{"192.0.2.7", "192.0.2.8"}, Noted: t0, Days: map[string]uint64{"2026-12-06": 2}},
+		id(2): {State: frontdoor.ProbationObserve, Since: t0, Shared: 1, Noted: t0},
+		id(3): {State: frontdoor.ProbationRefuse, Since: t0},
+		id(4): {State: frontdoor.ProbationHeld, Since: t0, Reason: frontdoor.HeldCovered},
+		id(5): {State: frontdoor.ProbationHeld, Since: t0, Reason: frontdoor.HeldCovered},
+	})
+	got := a.AutoRuleHits("2026-12-06")
+	if len(got) != 6 || got[0].State != "observe" || got[1].State != AutoWaiting || got[1].N != 2 || got[2].State != AutoWaiting || got[3].State != "refuse" || got[4].State != "held" {
+		t.Fatalf("AutoRuleHits = %+v", got)
+	}
+	n := len(rulesCases(a))
+	a.pollProbation(t0.Add(time.Hour))
+	if got := a.autoRules.String(); got != "1 in observe, 2 waiting, 1 in refuse, 2 held" {
+		t.Fatalf("status: %s", got)
+	}
+	held := rulesCases(a)[n:]
+	if len(held) != 1 || !strings.Contains(held[0].Reason, "Each matched nothing: a hold on this host covers what it looks for.") || strings.Contains(held[0].Reason, "several sources") {
+		t.Fatalf("the case for patterns a hold covers: %+v", held)
+	}
+	for _, c := range []struct {
+		why  map[string]int
+		want string
+	}{
+		{map[string]int{frontdoor.HeldSources: 3}, "Each matched requests from several sources that no other rule refused."},
+		{map[string]int{"": 2}, "Each matched requests from several sources that no other rule refused."},
+		{map[string]int{frontdoor.HeldShared: 1}, "Each matched requests from a source that many visitors share, where no refusal says anything of one of them."},
+		{map[string]int{frontdoor.HeldBroad: 1}, "Each matched more than a twentieth of the requests the site served in an hour."},
+		{map[string]int{frontdoor.HeldSources: 1, frontdoor.HeldBroad: 2, frontdoor.HeldCovered: 4},
+			"Of them, 1 matched requests from several sources that no other rule refused; 2 matched more than a twentieth of the requests the site served in an hour; 4 matched nothing: a hold on this host covers what it looks for."},
+	} {
+		if got := heldWhy(c.why); got != c.want {
+			t.Errorf("heldWhy(%v) = %q", c.why, got)
+		}
+	}
+	// Of two front doors, waiting on one shows; and held for a reason on
+	// one is told before held because a hold covers it on the other.
+	_, ids := a.autoIDs()
+	one := &frontdoor.ProbationRecord{Patterns: map[string]*frontdoor.ProbationPattern{
+		id(0): {State: frontdoor.ProbationRefuse}, id(4): {State: frontdoor.ProbationHeld, Reason: frontdoor.HeldCovered}}}
+	two := &frontdoor.ProbationRecord{Patterns: map[string]*frontdoor.ProbationPattern{
+		id(0): {State: frontdoor.ProbationObserve, Shared: 2}, id(4): {State: frontdoor.ProbationHeld, Reason: frontdoor.HeldBroad}}}
+	both := autoRuleHits([]siteProbation{{"one", one}, {"two", two}}, ids, "")
+	if len(both) != 2 || both[0].State != AutoWaiting || both[1].why != frontdoor.HeldBroad {
+		t.Fatalf("two front doors: %+v", both)
 	}
 }
 
@@ -633,7 +697,7 @@ func TestAutoRulesPrinted(t *testing.T) {
 	for _, line := range []string{
 		"rules update 3 of 2026-12-06 (1 patterns) is in force\n",
 		"automated rules update 7 of 2026-12-06 (2 patterns) is in force\n",
-		"  patterns: 1 in observe, 1 in refuse, 0 held\n",
+		"  patterns: 1 in observe, 0 waiting, 1 in refuse, 0 held\n",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("agent rules prints %q, without %q", out.String(), line)
@@ -643,7 +707,7 @@ func TestAutoRulesPrinted(t *testing.T) {
 	if err := Status(u.dir, &out, t0); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "automated rules update: 7 (1 in observe, 1 in refuse, 0 held)\n") || !strings.Contains(out.String(), "rules update: 3\n") {
+	if !strings.Contains(out.String(), "automated rules update: 7 (1 in observe, 0 waiting, 1 in refuse, 0 held)\n") || !strings.Contains(out.String(), "rules update: 3\n") {
 		t.Fatalf("agent status prints %q", out.String())
 	}
 }
@@ -809,31 +873,70 @@ func TestAutoRulesKeptUpdateAfterTheStateWasLost(t *testing.T) {
 	}
 }
 
-// A notifier of an earlier version answers the question for the automated
-// update with the release rules update. The agent knows that file by its
-// format: it takes nothing, refuses nothing and opens no case.
-func TestAutoRulesAnsweredWithTheOtherKind(t *testing.T) {
+// A notifier of an earlier version does not know the question for the
+// automated update: it drops the line and answers nothing. The agent then
+// asks once a day, not every hour, says so in one log line for each
+// question, and opens no case. The release-key update is asked for and
+// taken as before.
+func TestAutoRulesQuestionWithoutAnAnswer(t *testing.T) {
 	u := newUpdates(t, nil)
 	a := u.a
+	var log bytes.Buffer
+	a.env.Log = &log
 	link := &captured{}
 	connect(t, a, link, t0)
 	rkey := rulesKey(t, u.dir)
 	keyFile(t, u.dir, FileAutoRulesKey)
 	n := len(rulesCases(a))
-	for i := 0; i < 3; i++ {
-		at := t0.Add(time.Duration(i) * 25 * time.Hour)
-		a.pollRules(ctxb, at)
+	asked := func() (release, auto int) {
 		for _, q := range rulesAsked(t, link) {
-			// Both questions get the release file, sequence going up.
-			a.handleRulesGot(ctxb, answer(q.ID, rulesFile(t, rkey, uint64(3+i))), at.Add(time.Minute))
+			if q.Auto {
+				auto++
+			} else {
+				release++
+			}
 		}
+		return
+	}
+	// Three days, a pass every ten minutes. The release question is
+	// answered, the automated one never.
+	answered := 0
+	for at := t0; at.Before(t0.Add(72 * time.Hour)); at = at.Add(10 * time.Minute) {
+		a.pollRules(ctxb, at)
+		q := rulesAsked(t, link)
+		for ; answered < len(q); answered++ {
+			if !q[answered].Auto {
+				a.handleRulesGot(ctxb, answer(q[answered].ID, rulesFile(t, rkey, 3)), at.Add(time.Minute))
+			}
+		}
+	}
+	release, auto := asked()
+	if release != 3 || auto != 3 {
+		t.Fatalf("in three days: %d questions for the release update, %d for the automated one", release, auto)
+	}
+	if lines := strings.Count(log.String(), "the question got no answer"); lines != 3 {
+		t.Fatalf("%d log lines for 3 questions without an answer:\n%s", lines, log.String())
 	}
 	for _, c := range rulesCases(a)[n:] {
 		if strings.Contains(c.Reason, "utomated") {
 			t.Fatalf("a case about the automated update: %q", c.Reason)
 		}
 	}
-	if a.st.RulesAuto.Sequence != 0 || a.st.RulesAuto.Refused != "" || !a.autoOtherKind || a.st.Rules.Sequence != 5 {
-		t.Fatalf("automated %+v, release sequence %d", a.st.RulesAuto, a.st.Rules.Sequence)
+	if a.st.Rules.Sequence != 3 || a.st.RulesAuto.Sequence != 0 {
+		t.Fatalf("sequences: release %d, automated %d", a.st.Rules.Sequence, a.st.RulesAuto.Sequence)
+	}
+	// A notifier that knows the question and cannot read the file says
+	// so, and that is asked again within the hour as before.
+	a.pollRules(ctxb, t0.Add(97*time.Hour))
+	q := rulesAsked(t, link)
+	last := q[len(q)-1]
+	if !last.Auto {
+		last = q[len(q)-2]
+	}
+	a.handleRulesGot(ctxb, wire.RulesGot{Type: wire.TypeRulesGot, V: wire.Version, ID: last.ID}, t0.Add(97*time.Hour+time.Minute))
+	_, before := asked()
+	a.pollRules(ctxb, t0.Add(98*time.Hour+2*time.Minute))
+	if _, after := asked(); after != before+1 {
+		t.Fatalf("after an answer that the file could not be read: %d more questions in the next hour", after-before)
 	}
 }

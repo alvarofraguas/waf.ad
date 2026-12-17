@@ -45,9 +45,8 @@ func signAutoRules(args []string, stdout, stderr io.Writer, now time.Time) error
 	if err := json.Unmarshal(data, &part); err != nil {
 		return fmt.Errorf("%s: %w", *rulePath, err)
 	}
-	// An update is dated by its day: the hosts count whole days between
-	// two of them, and a list signed a little earlier than the day before
-	// is still one day after it.
+	// An update is dated by its day: the hosts count the days between the
+	// dates of two of them.
 	u := pack.AutoRules{Sequence: *sequence, Issued: now.UTC().Truncate(24 * time.Hour), Patterns: part.Patterns, Withdrawn: part.Withdrawn}
 	if err := u.Validate(); err != nil {
 		return err

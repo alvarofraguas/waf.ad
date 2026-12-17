@@ -96,6 +96,38 @@ func TestAutomatedRulesOverThePack(t *testing.T) {
 		t.Fatal("the release-key pattern lost its place: it acts at once")
 	}
 
+	// Read again, the same files are the same rules: a reload changes
+	// nothing. Another file with the same sequence is not the same, nor
+	// is the same file loaded once and left out once.
+	again, _, err := loadConfig(o, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AutoDigest == "" || !sameRules(cfg, again) || sameRules(nil, again) {
+		t.Fatalf("the same files read twice: digest %q and %q", cfg.AutoDigest, again.AutoDigest)
+	}
+	other := auto
+	other.Patterns = append([]pack.Pattern{}, auto.Patterns...)
+	other.Patterns[1] = pack.Pattern{ID: "auto.fixture-two-body", Where: "body", Match: []byte("fixture-auto-other")}
+	place(frontdoor.FileAutoRules, seal(autoKey, pack.AutoRulesFormat, pack.AutoRulesMessage, other))
+	changed, _, err := loadConfig(o, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.AutoSequence != cfg.AutoSequence || sameRules(cfg, changed) {
+		t.Fatalf("another file with sequence %d counts as the same rules", changed.AutoSequence)
+	}
+	out := *again
+	out.AutoSequence, out.AutoLeftOut, out.AutoLeftOutWhy = 0, again.AutoSequence, "a fixture"
+	if sameRules(again, &out) || sameRules(&out, again) {
+		t.Fatal("an update loaded and the same update left out count as the same rules")
+	}
+	twice := out
+	if !sameRules(&out, &twice) {
+		t.Fatal("an update left out twice for the same reason is not the same rules")
+	}
+	place(frontdoor.FileAutoRules, seal(autoKey, pack.AutoRulesFormat, pack.AutoRulesMessage, auto))
+
 	// A signed file that names a pattern after a pattern of the pack, of
 	// the release-key update or after a rule of the front door, or that
 	// withdraws one, is no automated update: it is left out as a whole,
