@@ -466,6 +466,12 @@ func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 			spellings["upper case in a comment with text"] = []byte("/* a " + string(asciiCase(text, true)) + " b */")
 			spellings["upper case between comments"] = []byte("/* a */" + string(asciiCase(text, true)) + "/* b */")
 		}
+		if f := folded(text); p.Where == "query" && category(p.ID) == "xss" && (f == "javascript:" || f == "vbscript:") {
+			// A script scheme of the query is judged by its place: after
+			// a word and a space, with a space after its colon, it is a
+			// word of a sentence (README, "How a pattern is matched").
+			delete(spellings, "upper case in a comment with text")
+		}
 		for name, spelled := range spellings {
 			var raw string
 			switch p.Where {

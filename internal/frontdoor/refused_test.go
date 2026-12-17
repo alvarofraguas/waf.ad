@@ -171,6 +171,7 @@ func contentRules(t testing.TB, m *Matcher, raw []byte, window int) []string {
 	}
 	if len(body) > 0 {
 		scan := m.NewBodyScan()
+		scan.Defer()
 		for rest := body; len(rest) > 0; {
 			n := min(window, len(rest))
 			scan.Write(rest[:n])
@@ -190,6 +191,9 @@ func contentRules(t testing.TB, m *Matcher, raw []byte, window int) []string {
 			if !f.Key && namedFields(ct) && oddFieldName(f.Name) {
 				seen[RuleFieldName] = true
 			}
+		}
+		if !scan.Excuse(body, fields) {
+			scan.Release()
 		}
 		for _, h := range scan.Hits() {
 			seen[h.ID] = true

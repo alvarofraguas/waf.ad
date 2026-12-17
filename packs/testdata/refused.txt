@@ -222,6 +222,12 @@ traversal.value-drive-c-slash-query	GET /view?v=c:/users/public/notes.txt
 traversal.value-drive-c-slash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=c:/users/public/notes.txt
 traversal.value-drive-e-backslash-query	GET /view?v=E:%5Cbackup%5Csite.zip
 traversal.value-drive-e-backslash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=E:%5Cbackup%5Csite.zip
+traversal.value-drive-c-backslash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=C:%5CUsers%5CMary%5CDocuments%5C..%5C..%5Cnotes.txt
+traversal.value-drive-c-backslash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=C:%5CUsers%5CMary%5CDocuments%5Csite.config
+traversal.value-drive-c-backslash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=C:%5CUsers%5CMary%5CAppData%5CRoaming%5Cnotes.txt
+traversal.value-drive-c-backslash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=C:%5Cfakepath%5C..%5Cnotes.txt
+traversal.value-drive-c-backslash-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=C:%5CUsers%5CMary%5CDocuments%5Cnotes.txt::$DATA
+traversal.value-drive-c-backslash-query	GET /view?v=C:%5CUsers%5CMary%5CDocuments%5Cletter.docx
 traversal.value-env-windir-query	GET /view?v=%25windir%25%5Cwin.ini
 traversal.value-env-windir-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%25windir%25%5Cwin.ini
 traversal.rooted-file	GET /view?v=%5Cwindows%5Cwin.ini
@@ -420,6 +426,10 @@ xss.event-onmouseover-body	POST /view	Content-Type: application/x-www-form-urlen
 xss.event-onfocus-query	GET /view?v=%3Cinput+onfocus=fixture()+autofocus%3E
 xss.event-onfocus-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Cinput+onfocus=fixture()+autofocus%3E
 xss.js-scheme-query	GET /view?v=javascript:fixture()
+xss.js-scheme-query	GET /view?v=+javascript:+fixture()
+xss.js-scheme-query	GET /view?v=a+javascript:fixture()
+xss.js-scheme-query	GET /view?v=a+%22javascript:+fixture()
+xss.js-scheme-query	GET /view?v=I+love+JavaScript:+it+runs&next=javascript:fixture()
 xss.anchor-href-query	GET /view?v=%3Ca+href=javascript:fixture()%3Ea%3C/a%3E
 xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=%3Ca+href=javascript:fixture()%3Ea%3C/a%3E
 xss.anchor-href-query	GET /view?v=%3Ca+href=https://other.example/%3Efixture%3C/a%3E

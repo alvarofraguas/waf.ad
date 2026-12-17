@@ -1554,7 +1554,15 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
 	}
 	scan := rt.matcher.NewBodyScan()
+	// A pattern judged by its place (place.go) is held back while the body
+	// may still be held, and reported at once from the moment it is not.
+	scan.Defer()
+	holding := true
+	streaming := false
 	bodyHits := func() bool {
+		if !holding {
+			scan.Release()
+		}
 		hit := false
 		for _, h := range scan.New() {
 			if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
@@ -1572,8 +1580,6 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		reserved = 0
 	}
 	defer release()
-	holding := true
-	streaming := false
 	const step = 16 << 10
 	// unheld is called when a body cannot be held. On a path that refuses
 	// such a body it returns true and the request is refused before the web
@@ -1722,6 +1728,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					}
 				}
 				if !holding {
+					// What was held back is judged before the web server
+					// is sent the first byte.
+					if bodyHits() {
+						if streaming {
+							return abort()
+						}
+						return refuse(403, "request refused")
+					}
 					if !streaming {
 						if err := startStream(); err != nil {
 							cs.dropBackend()
@@ -1785,6 +1799,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			}
 			tx.flags |= FlagStreamed
 			s.Stats.Streamed.Add(1)
+			scan.Release()
 			if bodyHits() || refused {
 				return refuse(403, "request refused")
 			}
@@ -1838,10 +1853,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					break
 				}
 			}
+			// plain: the body is read in no copy but its own and its
+			// fields'.
+			plain := charset != charsetWide && req.Get("Content-Encoding") == ""
 			for _, f := range fields {
 				if cfg.Base64Fields.has(f.Name) {
 					if d, ok := decodeBase64(f.Value); ok {
 						scan.View(d)
+						plain = false
 					}
 				}
 				if tokenNoAlg(string(f.Value)) && !noAlg {
@@ -1878,6 +1897,9 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				if tx.judge(RuleLoginNoPassword, cases.AlertOnly, cases.SourceFrontDoor, "") {
 					refused = true
 				}
+			}
+			if !plain || !scan.Excuse(held, fields) {
+				scan.Release()
 			}
 			if bodyHits() || refused {
 				return refuse(403, "request refused")

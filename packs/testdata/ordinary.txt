@@ -130,6 +130,8 @@ Localhost is what my teacher calls his own computer.
 The address bar shows http and then a colon and two slashes.
 Javascript is disabled in my browser, is that a problem?
 Do I need Java or JavaScript for the online banking?
+I love JavaScript: it runs everywhere
+We teach two languages, Python and JavaScript: both in the first term
 The alert box pops up twice on the payment page.
 There is a script error on line 12, says the browser.
 The onload time of the page is too long on mobile.
@@ -569,3 +571,11 @@ second line</code></pre>
 <video src="clips/intro.mp4" controls width="640"></video>
 <p>The <abbr title="Value added tax">VAT</abbr> rate is 21%.</p>
 <p dir="rtl" lang="ar">مرحبا</p>
+
+# Paths a browser or a person gives for a document (body only: a drive path in the query is refused)
+C:\fakepath\letter.docx
+C:\fakepath\holiday photo (3).jpg
+C:\Users\Mary\Documents\letter.docx
+C:\Users\Mary Smith\Documents\Letters\To the bank.pdf
+C:\Users\tom\Desktop\notes\report.txt
+C:\Users\Rita\Pictures\2024\beach.jpg

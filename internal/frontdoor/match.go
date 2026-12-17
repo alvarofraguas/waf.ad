@@ -185,6 +185,9 @@ type patternSet struct {
 	again     map[string]bool
 	bare      map[string]bool
 	ids       []string
+	// deferred names the patterns of a body set a scan can hold back
+	// (place.go).
+	deferred map[string]bool
 }
 
 // shellPrefix is the category whose patterns are matched on the command
@@ -326,6 +329,10 @@ type Matcher struct {
 	headers  map[string]*patternSet // lower-case header name
 	// anyHeader holds the patterns of header "*": every header value.
 	anyHeader *patternSet
+	// schemes are the script schemes of the query patterns judged by their
+	// place (place.go), and schemeIDs those patterns.
+	schemes   [][]byte
+	schemeIDs map[string]bool
 }
 
 // NewMatcher compiles the patterns of a pack.
@@ -350,6 +357,25 @@ func NewMatcher(patterns []pack.Pattern) *Matcher {
 		m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
 	}
 	m.bodyEnd = m.queryEnd[:len(m.queryEnd):len(m.queryEnd)]
+	for _, p := range by["query"] {
+		if lit := schemePattern(p); lit != nil {
+			if m.schemeIDs == nil {
+				m.schemeIDs = map[string]bool{}
+			}
+			if !m.schemeIDs[p.ID] {
+				m.schemeIDs[p.ID] = true
+				m.schemes = append(m.schemes, lit)
+			}
+		}
+	}
+	for _, p := range by["body"] {
+		if drivePattern(p) {
+			if m.body.deferred == nil {
+				m.body.deferred = map[string]bool{}
+			}
+			m.body.deferred[p.ID] = true
+		}
+	}
 	for _, p := range by["query"] {
 		if f := foldPattern(p.Match); needsArgument(p, f) {
 			m.queryEnd = append(m.queryEnd, endPattern{id: p.ID, match: p.Match, folded: f, shell: shellPattern(p, f)})
@@ -445,6 +471,10 @@ func endValues(l *hitList, pats []endPattern, where string, data []byte) {
 type hitList struct {
 	hits []Hit
 	seen map[string]bool
+	// wait names the patterns held back (place.go); later holds the ones
+	// found so far.
+	wait  map[string]bool
+	later []Hit
 }
 
 func (l *hitList) add(id, where string, normalized bool) {
@@ -455,6 +485,10 @@ func (l *hitList) add(id, where string, normalized bool) {
 		return
 	}
 	l.seen[id] = true
+	if l.wait[id] {
+		l.later = append(l.later, Hit{ID: id, Where: where, Normalized: normalized})
+		return
+	}
 	l.hits = append(l.hits, Hit{ID: id, Where: where, Normalized: normalized})
 }
 
@@ -541,6 +575,9 @@ func (m *Matcher) MatchHead(req *Request) []Hit {
 				}
 			}
 		}
+	}
+	if len(m.schemes) > 0 {
+		return m.excuseSchemes(l.hits, req.RawQuery)
 	}
 	return l.hits
 }
@@ -661,7 +698,9 @@ type ViewScan struct {
 
 // NewView starts a view of the body. Finish ends it.
 func (s *BodyScan) NewView() *ViewScan {
-	return &ViewScan{parent: s, scan: newBodyScan(s.set, nil)}
+	v := &ViewScan{parent: s, scan: newBodyScan(s.set, nil)}
+	v.scan.list.wait = s.list.wait
+	return v
 }
 
 // Write matches the next window of the view.
@@ -671,6 +710,9 @@ func (v *ViewScan) Write(p []byte) { v.scan.Write(p) }
 func (v *ViewScan) Finish() {
 	v.scan.Finish()
 	for _, h := range v.scan.list.hits {
+		v.parent.list.add(h.ID, h.Where, true)
+	}
+	for _, h := range v.scan.list.later {
 		v.parent.list.add(h.ID, h.Where, true)
 	}
 }
