@@ -295,8 +295,10 @@ func (s *Server) SetConfig(cfg *Config) {
 	}
 	if cfg.Telemetry != TelemetryOff {
 		rt.vocab = productVocabulary()
-	} else if old := s.rt.Load(); old != nil && old.cfg.Telemetry != TelemetryOff {
-		// Turned off: what was kept is dropped, also from the file.
+		s.misses.enable()
+	} else {
+		// Off: what was kept is dropped, also from the file, and a request
+		// that began before adds nothing.
 		s.misses.clear()
 	}
 	s.observe.Sync(cfg, s.opt.Now())
@@ -1058,11 +1060,19 @@ func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail st
 	}
 	tx.flags |= FlagHit
 	tx.lastRule, tx.lastAction = rule, act
+	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) {
+		// A page that was sent a command pattern is one an event of the
+		// operating system may be tied to: what this source has forwarded
+		// to it from now on is remembered for a while (misses.go).
+		tx.s.misses.noteSent(tx.src, tx.canon, tx.now)
+	}
 	if from == cases.SourcePackPattern && act == cases.Reject && !observed && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 {
 		// The shape of the refused value is kept for a report of a wrong
 		// refusal: the hit names it, and never holds the value.
 		if where, sh := tx.refusedValue(rule, detail); len(sh) > 0 {
-			detail += refusedTag + tx.s.misses.keepRefused(rule, where, string(sh))
+			if id := tx.s.misses.keepRefused(rule, where, string(sh)); id != "" {
+				detail += refusedTag + id
+			}
 		}
 		if tx.missRule == "" {
 			tx.missRule = rule

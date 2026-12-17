@@ -3,6 +3,7 @@ package frontdoor
 import (
 	"bytes"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,7 +41,10 @@ func (s *site) level(level int) {
 
 // records are the day's records, as the file would hold them.
 func (s *site) records() []MissRecord {
-	f, _ := s.srv.misses.file(s.srv.opt.Now())
+	f, _, _ := s.srv.misses.file(s.srv.opt.Now())
+	if f == nil {
+		return nil
+	}
 	return f.Records
 }
 
@@ -140,7 +144,7 @@ func TestMissLevelZeroComputesNothing(t *testing.T) {
 	if n := m.computed.Load(); n != 0 {
 		t.Fatalf("%d shapes were computed at level 0", n)
 	}
-	if len(s.records()) != 0 || len(m.refusals) != 0 || len(m.passed) != 0 || len(m.refused) != 0 || s.srv.rt.Load().vocab != nil {
+	if len(s.records()) != 0 || m.refusals.len() != 0 || m.sent.len() != 0 || len(m.refused) != 0 || s.srv.rt.Load().vocab != nil {
 		t.Fatalf("something was kept at level 0: %+v", m)
 	}
 	if _, err := os.Stat(filepath.Join(dir, FileMisses)); !os.IsNotExist(err) {
@@ -161,8 +165,16 @@ func TestMissLevelZeroComputesNothing(t *testing.T) {
 	}
 	s.level(TelemetryOff)
 	s.srv.Tick()
-	if f, ok, err := ReadMisses(dir); err != nil || !ok || len(f.Records) != 0 || len(f.Refused) != 0 || len(m.refusals) != 0 || len(m.passed) != 0 {
-		t.Fatalf("after level 0: miss file = %+v, %v, %v", f, ok, err)
+	if _, err := os.Stat(filepath.Join(dir, FileMisses)); !os.IsNotExist(err) || m.refusals.len() != 0 || m.sent.len() != 0 || len(m.refused) != 0 {
+		t.Fatalf("after level 0 the miss file is still there, or a table is not empty: %v", err)
+	}
+	// And on again: the file is written again.
+	s.level(TelemetryKeep)
+	want(t, s.do(srcB, get(refusedQuery)), 403)
+	want(t, s.do(srcB, search(passedValue)), 200)
+	s.srv.Tick()
+	if f, ok, err := ReadMisses(dir); err != nil || !ok || len(f.Records) != 1 {
+		t.Fatalf("on again: miss file = %+v, %v, %v", f, ok, err)
 	}
 }
 
@@ -177,7 +189,7 @@ func TestMissNeverOnASignInPath(t *testing.T) {
 		t.Fatalf("proven on a sign-in path: %d, %v", n, err)
 	}
 	m := s.srv.misses
-	if len(s.records()) != 0 || len(m.refusals) != 0 || len(m.passed) != 0 || len(m.refused) != 0 || m.computed.Load() != 0 {
+	if len(s.records()) != 0 || m.refusals.len() != 0 || m.sent.len() != 0 || len(m.refused) != 0 || m.computed.Load() != 0 {
 		t.Fatalf("a sign-in path left something: records %+v, computed %d", s.records(), m.computed.Load())
 	}
 	// A field that is named as a secret is not read on any path.
@@ -203,7 +215,9 @@ func TestMissFileNamesNothing(t *testing.T) {
 	s := missSite(t, TelemetryKeep, func(o *Options) { o.StateDir = dir })
 	want(t, s.do(srcA, get("/search/orders?fixture%20marker=query")), 403)
 	want(t, s.do(srcA, get("/search/orders?customer_note="+url.QueryEscape(passedValue))), 200)
+	s.srv.misses.noteSent(mustAddr(srcB), "/search/orders", s.srv.opt.Now())
 	want(t, s.do(srcB, get("/search/orders?customer_note="+url.QueryEscape(denseValue(1)))), 200)
+	want(t, s.do(srcB, get("/search/orders?customer_note="+url.QueryEscape(denseValue(2)))), 200)
 	if n, err := s.srv.MissPath("fixture", pathFix(t, "/search/orders")); err != nil || n != 2 {
 		t.Fatalf("proven: %d, %v", n, err)
 	}
@@ -263,6 +277,7 @@ func TestMissCapPerSourceAndPath(t *testing.T) {
 
 func TestMissCapPerDay(t *testing.T) {
 	s := missSite(t, TelemetryKeep)
+	const nearMost = MissPerDay - missProvenReserve
 	n := 0
 	for src := 0; n < MissPerDay+16; src++ {
 		from := "198.51.100." + strconv.Itoa(1+src)
@@ -270,18 +285,41 @@ func TestMissCapPerDay(t *testing.T) {
 		for i := 0; i < MissPerSourcePath; i++ {
 			want(t, s.do(from, search(denseValue(n))), 200)
 			n++
+			if n == 3 {
+				// The first record is seen twice.
+				want(t, s.do(from, search(denseValue(0))), 200)
+			}
 		}
 	}
-	if recs := s.records(); len(recs) != MissPerDay {
-		t.Fatalf("%d records in a day, want %d", len(recs), MissPerDay)
+	// The near tier leaves a part of the day to the proven one.
+	recs := s.records()
+	if len(recs) != nearMost {
+		t.Fatalf("%d records in a day, want %d", len(recs), nearMost)
 	}
-	if s.srv.misses.dropped.Load() == 0 {
-		t.Fatal("no record was counted as left out")
+	// A new record took the place of the oldest that was seen once; the
+	// one seen twice stays.
+	shapeOfValue := func(i int) string {
+		sh, _, _ := shapeOf(nil, []byte(denseValue(i)), productVocabulary())
+		return string(sh)
+	}
+	if recs[0].Shape != shapeOfValue(0) || recs[0].N != 2 {
+		t.Fatalf("first record = %+v", recs[0])
+	}
+	if last := recs[len(recs)-1]; last.Shape != shapeOfValue(n-1) {
+		t.Fatalf("the newest record is %+v, want the shape of the last value", last)
+	}
+	for _, r := range recs {
+		if r.Shape == shapeOfValue(1) {
+			t.Fatal("the oldest record seen once is still kept")
+		}
+	}
+	if got := s.srv.misses.replaced.Load(); got != uint64(n-nearMost) {
+		t.Fatalf("%d records made room, want %d", got, n-nearMost)
 	}
 	// A record of the day is still counted.
 	want(t, s.do("198.51.100.1", get(refusedQuery)), 403)
 	want(t, s.do("198.51.100.1", search(denseValue(0))), 200)
-	if recs := s.records(); recs[0].N != 2 {
+	if recs := s.records(); recs[0].N != 3 {
 		t.Fatalf("first record = %+v", recs[0])
 	}
 	// The next day starts empty.
@@ -293,28 +331,153 @@ func TestMissCapPerDay(t *testing.T) {
 	}
 }
 
+// The day's table: near records leave room for proven ones, a proven record
+// takes the place of the least counted near one, and a near record never
+// that of a proven one.
+func TestMissDayTableRoom(t *testing.T) {
+	m := newMisses()
+	m.enable()
+	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	near := func(i int) missTableKey {
+		return missTableKey{TierNear, "fixture", "query", "<" + strconv.Itoa(i) + ">"}
+	}
+	proven := func(i int) missTableKey {
+		return missTableKey{TierProven, "cmdi", "query", "|" + strconv.Itoa(i) + "|"}
+	}
+	const nearMost = MissPerDay - missProvenReserve
+	for i := 0; i < nearMost; i++ {
+		if !m.add(near(i), 2+i%3, now) {
+			t.Fatalf("near record %d was not kept", i)
+		}
+	}
+	// Every near record was seen more than once: a new one finds no room.
+	if m.add(near(1000), 1, now) || m.dropped.Load() != 1 {
+		t.Fatal("a near record took the place of one seen more often")
+	}
+	for i := 0; i < missProvenReserve; i++ {
+		if !m.add(proven(i), 1, now) {
+			t.Fatalf("proven record %d found no room", i)
+		}
+	}
+	if len(m.today.order) != MissPerDay || m.replaced.Load() != 0 {
+		t.Fatalf("%d records, %d replaced", len(m.today.order), m.replaced.Load())
+	}
+	// The day is full: a proven record takes the place of the least counted
+	// near one, the oldest of them.
+	if !m.add(proven(1000), 1, now) || m.today.count[near(0)] != 0 || m.today.count[near(1)] == 0 || m.today.near != nearMost-1 {
+		t.Fatalf("a proven record did not take the place of the least counted near one: near %d", m.today.near)
+	}
+	// Until no near record is left; then a proven record is left out.
+	for i := 0; i < nearMost-1; i++ {
+		if !m.add(proven(2000+i), 1, now) {
+			t.Fatalf("proven record %d found no room", i)
+		}
+	}
+	if m.today.near != 0 || len(m.today.order) != MissPerDay || m.add(proven(5000), 1, now) {
+		t.Fatalf("near %d, records %d", m.today.near, len(m.today.order))
+	}
+	if m.add(near(6000), 1, now) {
+		t.Fatal("a near record took the place of a proven one")
+	}
+	// A count has a most.
+	m.add(proven(1000), MaxMissCount, now)
+	m.add(proven(1000), MaxMissCount, now)
+	if m.today.count[proven(1000)] != MaxMissCount {
+		t.Fatalf("count = %d", m.today.count[proven(1000)])
+	}
+}
+
+// One source gives a bounded number of new records in a day, whatever
+// paths it uses: a path of its own for each shape does not get it more.
+func TestMissCapPerSourceAndDay(t *testing.T) {
+	m := newMisses()
+	m.enable()
+	vocab := productVocabulary()
+	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	q := func(i int) []Field { return []Field{{Name: "q", Value: []byte(denseValue(i))}} }
+	send := func(src string, first, n int) {
+		for i := first; i < first+n; i++ {
+			path := "/p/" + strconv.Itoa(i)
+			m.noteRefusal(mustAddr(src), path, "fixture", now)
+			m.forwarded(vocab, mustAddr(src), path, q(i), nil, nil, now)
+		}
+	}
+	send("2001:db8:1::1", 0, MissPerSourceDay+20)
+	if n := len(m.today.order); n != MissPerSourceDay {
+		t.Fatalf("%d records from one source in a day, want %d", n, MissPerSourceDay)
+	}
+	// Another address of the same /64 is the same source.
+	m.noteRefusal(mustAddr("2001:db8:1::2"), "/q", "fixture", now)
+	m.forwarded(vocab, mustAddr("2001:db8:1::2"), "/q", q(900), nil, nil, now)
+	if n := len(m.today.order); n != MissPerSourceDay {
+		t.Fatalf("%d records, want %d", n, MissPerSourceDay)
+	}
+	// A record the day already holds is still counted for it.
+	m.forwarded(vocab, mustAddr("2001:db8:1::2"), "/q", q(0), nil, nil, now)
+	if n := m.today.count[m.today.order[0]]; n != 2 {
+		t.Fatalf("count = %d, want 2", n)
+	}
+	// Another source has its own count, and so has the next day.
+	send("2001:db8:2::1", 500, 3)
+	if n := len(m.today.order); n != MissPerSourceDay+3 {
+		t.Fatalf("%d records, want %d", n, MissPerSourceDay+3)
+	}
+	now = now.Add(24 * time.Hour)
+	m.noteRefusal(mustAddr("2001:db8:1::1"), "/q", "fixture", now)
+	m.forwarded(vocab, mustAddr("2001:db8:1::1"), "/q", q(901), nil, nil, now)
+	if n := len(m.today.order); n != 1 {
+		t.Fatalf("%d records on the next day, want 1", n)
+	}
+}
+
 func TestMissTablesAreBounded(t *testing.T) {
 	m := newMisses()
+	m.enable()
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	src := func(i int) netip.Addr { return mustAddr(fmt.Sprintf("2001:db8:%x::1", i+1)) }
 	for i := 0; i < maxMissSources+500; i++ {
-		m.noteRefusal(mustAddr(fmt.Sprintf("2001:db8::%x", i+1)), "/p", "fixture", now)
+		m.noteRefusal(src(i), "/p", "fixture", now.Add(time.Duration(i)*time.Millisecond))
 	}
-	if len(m.refusals) != maxMissSources {
-		t.Fatalf("%d refusals kept, want %d", len(m.refusals), maxMissSources)
+	if m.refusals.len() != maxMissSources {
+		t.Fatalf("%d refusals kept, want %d", m.refusals.len(), maxMissSources)
+	}
+	// A full table takes the new refusal and lets the oldest go.
+	if _, ok := m.refusals.get(missKey{src(maxMissSources + 499), "/p"}); !ok {
+		t.Fatal("the newest refusal is not kept")
+	}
+	if _, ok := m.refusals.get(missKey{src(0), "/p"}); ok {
+		t.Fatal("the oldest refusal is still kept")
+	}
+	// A refusal that happens again is the newest again.
+	m.noteRefusal(src(500), "/p", "fixture", now.Add(time.Minute))
+	m.noteRefusal(src(9000), "/p", "fixture", now.Add(time.Minute))
+	if _, ok := m.refusals.get(missKey{src(500), "/p"}); !ok {
+		t.Fatal("a refusal that happened again made room for a new one")
 	}
 	vocab := productVocabulary()
 	q := func(i int) []Field { return []Field{{Name: "q", Value: []byte(denseValue(i))}} }
-	for i := 0; i < maxPassedPaths+500; i++ {
+	// Only a page that was sent a command pattern has a memory, and only
+	// of the source that sent it.
+	for i := 0; i < 50; i++ {
 		m.forwarded(vocab, mustAddr(srcA), "/p/"+strconv.Itoa(i), q(i), nil, nil, now)
 	}
-	if len(m.passed) != maxPassedPaths {
-		t.Fatalf("%d paths remembered, want %d", len(m.passed), maxPassedPaths)
+	if m.sent.len() != 0 || m.computed.Load() != 0 {
+		t.Fatalf("%d pages remembered and %d shapes computed with no pattern sent", m.sent.len(), m.computed.Load())
 	}
+	for i := 0; i < maxSentPages+500; i++ {
+		m.noteSent(mustAddr(srcA), "/p/"+strconv.Itoa(i), now)
+	}
+	if m.sent.len() != maxSentPages {
+		t.Fatalf("%d pages remembered, want %d", m.sent.len(), maxSentPages)
+	}
+	last := "/p/" + strconv.Itoa(maxSentPages+499)
 	for i := 0; i < 3*maxPassedShapes; i++ {
-		m.forwarded(vocab, mustAddr(srcA), "/p/0", q(i), nil, nil, now)
+		m.forwarded(vocab, mustAddr(srcA), last, q(i), nil, nil, now)
+		m.forwarded(vocab, mustAddr(srcB), last, q(100+i), nil, nil, now)
 	}
-	if n := len(m.passed["/p/0"].shapes); n != maxPassedShapes {
-		t.Fatalf("%d shapes remembered for a path, want %d", n, maxPassedShapes)
+	p, _ := m.sent.get(missKey{mustAddr(srcA), last})
+	if n := len(p.shapes); n != maxPassedShapes {
+		t.Fatalf("%d shapes remembered for a page, want %d", n, maxPassedShapes)
 	}
 	for i := 0; i < 2*maxRefusedShapes; i++ {
 		m.keepRefused("fixture.r", "query", "W<"+strings.Repeat(">", i%200)+strconv.Itoa(i/200))
@@ -322,59 +485,106 @@ func TestMissTablesAreBounded(t *testing.T) {
 	if len(m.refused) != maxRefusedShapes {
 		t.Fatalf("%d refused shapes kept, want %d", len(m.refused), maxRefusedShapes)
 	}
-	// Everything expires.
+	// Everything expires, a bounded number of entries at each pass.
 	m.sweep(now.Add(2 * time.Hour))
-	if len(m.refusals) != 0 || len(m.passed) != 0 || m.live.Load() != 0 {
-		t.Fatalf("after two hours: %d refusals, %d paths", len(m.refusals), len(m.passed))
+	if got := m.refusals.len(); got != maxMissSources-maxSweep {
+		t.Fatalf("one pass left %d refusals, want %d", got, maxMissSources-maxSweep)
 	}
-	// A request with many fields costs a bounded number of shapes.
+	for i := 0; i < maxMissSources/maxSweep; i++ {
+		m.sweep(now.Add(2 * time.Hour))
+	}
+	if m.refusals.len() != 0 || m.sent.len() != 0 || m.live.Load() != 0 {
+		t.Fatalf("after two hours: %d refusals, %d pages", m.refusals.len(), m.sent.len())
+	}
+	// A request with many fields costs a bounded number of shapes: 64
+	// values of the query and 64 of the body, whatever stands between them.
 	var many []Field
 	for i := 0; i < 10*maxMissFields; i++ {
-		many = append(many, Field{Name: "f", Value: []byte("plain")})
+		many = append(many, Field{Name: "k"}, Field{Name: "f", Value: []byte("a <b> c")})
 	}
+	now = now.Add(3 * time.Hour)
+	m.noteRefusal(mustAddr(srcA), "/q", "fixture", now)
 	before := m.computed.Load()
 	m.forwarded(vocab, mustAddr(srcA), "/q", many, many, nil, now)
 	if n := m.computed.Load() - before; n != 2*maxMissFields {
 		t.Fatalf("%d shapes computed for one request, want %d", n, 2*maxMissFields)
 	}
+	// A value that cannot have a dense shape costs none.
+	plain := []Field{{Name: "a", Value: []byte("alice")}, {Name: "b", Value: []byte("42")}, {Name: "c", Value: []byte("2026-12-06")},
+		{Name: "d", Value: []byte("user_4711")}, {Name: "e", Value: []byte("Zo\xc3\xab 7")}}
+	before = m.computed.Load()
+	m.forwarded(vocab, mustAddr(srcA), "/q", plain, plain, nil, now)
+	if n := m.computed.Load() - before; n != 0 {
+		t.Fatalf("%d shapes computed for plain values", n)
+	}
 }
 
 func TestMissProven(t *testing.T) {
-	s := missSite(t, TelemetryKeep)
-	// Sources that were never refused: nothing is recorded for them.
+	edit := func(p *pack.Pack) {
+		p.Rule.Patterns = append(p.Rule.Patterns,
+			pack.Pattern{ID: "cmdi.fixture-q", Where: "query", Match: []byte("<fixture|command>")})
+	}
+	s := newSite(t, edit)
+	s.level(TelemetryKeep)
+	command := func(path string) []byte { return get(path + "?q=" + url.QueryEscape("<fixture|command>")) }
+	// What passes before any pattern was sent is not remembered, and costs
+	// no shape.
 	want(t, s.do(srcB, search(passedValue)), 200)
-	want(t, s.do(srcC, search(passedValue)), 200)
-	want(t, s.do(srcB, get("/search/deep?q="+url.QueryEscape(denseValue(1)))), 200)
+	if n := s.srv.misses.computed.Load(); n != 0 || s.srv.misses.sent.len() != 0 {
+		t.Fatalf("%d shapes computed, %d pages remembered before a pattern was sent", n, s.srv.misses.sent.len())
+	}
+	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/search")); n != 0 {
+		t.Fatalf("%d shapes recorded with no pattern sent", n)
+	}
+	// One source sends the page a command pattern. From then on what that
+	// source has forwarded to that page is remembered, and nothing else:
+	// not another source, not another page.
+	want(t, s.do(srcB, command("/search")), 403)
+	want(t, s.do(srcB, search(passedValue)), 200)
+	want(t, s.do(srcB, search(passedValue)), 200)
+	want(t, s.do(srcC, search(denseValue(1))), 200)
 	want(t, s.do(srcB, get("/other?q="+url.QueryEscape(denseValue(2)))), 200)
 	want(t, s.do(srcB, search("an ordinary value")), 200)
-	if len(s.records()) != 0 {
-		t.Fatalf("records before the event: %+v", s.records())
+	// The refusal itself gives near records, as any refusal does.
+	near := s.records()
+	for _, r := range near {
+		if r.Tier != TierNear || r.Family != "cmdi" {
+			t.Fatalf("records before the event: %+v", near)
+		}
 	}
 	// The agent ties an event to the page.
 	n, err := s.srv.MissPath("cmdi", pathFix(t, "/search"))
 	recs := s.records()
-	if err != nil || n != 1 || len(recs) != 1 || recs[0] != (MissRecord{TierProven, "cmdi", "query", valueShape, 2}) {
+	if err != nil || n != 1 || len(recs) != len(near)+1 || recs[len(recs)-1] != (MissRecord{TierProven, "cmdi", "query", valueShape, 2}) {
 		t.Fatalf("proven: %d, %v, %+v", n, err, recs)
 	}
-	// Once: the memory of the path is empty now.
-	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/search")); n != 0 || len(s.records()) != 1 {
+	// Once: the memory of the page is empty now.
+	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/search")); n != 0 || len(s.records()) != len(near)+1 {
 		t.Fatalf("recorded twice: %d, %+v", n, s.records())
 	}
 	// What passed more than a few minutes before is not recorded.
+	want(t, s.do(srcB, command("/other")), 403)
+	want(t, s.do(srcB, get("/other?q="+url.QueryEscape(denseValue(3)))), 200)
 	s.advance(passedFor)
 	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/other")); n != 0 {
 		t.Fatalf("%d shapes recorded after %v", n, passedFor)
 	}
-	// At most eight for a path in an hour.
+	// At most eight for a page in an hour.
 	for i := 0; i < MissPerSourcePath+4; i++ {
 		want(t, s.do(srcB, get("/other?q="+url.QueryEscape(denseValue(10+i)))), 200)
 	}
 	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/other")); n != MissPerSourcePath {
-		t.Fatalf("%d shapes recorded for a path, want %d", n, MissPerSourcePath)
+		t.Fatalf("%d shapes recorded for a page, want %d", n, MissPerSourcePath)
 	}
 	want(t, s.do(srcB, get("/other?q="+url.QueryEscape(denseValue(50)))), 200)
 	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/other")); n != 0 {
-		t.Fatalf("%d more shapes recorded for the path inside the hour", n)
+		t.Fatalf("%d more shapes recorded for the page inside the hour", n)
+	}
+	// An hour after the pattern the page has no memory any more.
+	s.advance(sentPageFor)
+	want(t, s.do(srcB, search(denseValue(60))), 200)
+	if n, _ := s.srv.MissPath("cmdi", pathFix(t, "/search")); n != 0 {
+		t.Fatalf("%d shapes recorded an hour after the pattern", n)
 	}
 	// Not a family, not a path.
 	if _, err := s.srv.MissPath("Cmdi.x", pathFix(t, "/other")); err == nil {
@@ -403,7 +613,7 @@ func TestMissRefusedValueShape(t *testing.T) {
 		if !ok || id == "" {
 			t.Fatalf("%s: detail %q names no shape", rule, ev.Detail)
 		}
-		f, _ := s.srv.misses.file(s.srv.opt.Now())
+		f, _, _ := s.srv.misses.file(s.srv.opt.Now())
 		for _, r := range f.Refused {
 			if r.ID == id {
 				return r, where

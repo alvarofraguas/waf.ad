@@ -35,7 +35,7 @@ func (s *site) refusedShape(t *testing.T, rule string) string {
 	if id == "" {
 		return ""
 	}
-	f, _ := s.srv.misses.file(s.srv.opt.Now())
+	f, _, _ := s.srv.misses.file(s.srv.opt.Now())
 	for _, r := range f.Refused {
 		if r.ID == id {
 			return r.Shape
@@ -75,7 +75,7 @@ func TestMissHeadersNeverShaped(t *testing.T) {
 			t.Errorf("%s: %d shapes computed, want none", name, n)
 		}
 	}
-	if f, _ := s.srv.misses.file(s.srv.opt.Now()); len(f.Refused) != 0 {
+	if f, _, _ := s.srv.misses.file(s.srv.opt.Now()); len(f.Refused) != 0 {
 		t.Fatalf("kept %+v", f.Refused)
 	}
 	// Any other header gives the shape of what was matched. A header that

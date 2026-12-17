@@ -29,8 +29,9 @@ import (
 //     missRefusalFor the same source has a request forwarded to that path
 //     with a value whose shape is dense;
 //   - proven: the agent says an operating-system event of a site unit came
-//     through a path (MissPath); the dense shapes of the requests forwarded
-//     to that path in the passedFor before are kept.
+//     through a path (MissPath); the dense shapes that a source which sent
+//     that page a command pattern in the hour before had forwarded to it
+//     in the passedFor before are kept.
 //
 // With the level at 0 nothing of this file runs: no table is filled and no
 // shape is computed. A path that takes credentials is never looked at.
@@ -58,8 +59,16 @@ const (
 	TierProven = "proven"
 
 	missSchema = 1
-	// MaxMissFile bounds FileMisses.
-	MaxMissFile = 256 << 10
+	// MaxMissCount is the most a record counts.
+	MaxMissCount = 1 << 30
+	// MaxMissFile bounds FileMisses. It is what the file holds when every
+	// table is full of the longest entries: a shape of shape.Max bytes, each
+	// written as two (a quote, a backslash or a line break), and around it
+	// the longest tier, family, place and count; for a refused shape the id
+	// and a rule id of maxRecRule bytes, each written as six at worst.
+	missRecordMax  = 2*shapeMax + 128
+	missRefusedMax = 2*shapeMax + 6*maxRecRule + 64
+	MaxMissFile    = 256 + 2*MissPerDay*missRecordMax + maxRefusedShapes*missRefusedMax
 	// maxTelemetryFile bounds FileTelemetry.
 	maxTelemetryFile = 256
 
@@ -72,14 +81,28 @@ const (
 	MissPerSourcePath = 8
 	MissPerDay        = 200
 	missWindow        = time.Hour
-	// maxMissSources bounds the table of sources that were refused.
+	// MissPerSourceDay is the most new records one source gives in a day,
+	// whatever paths it uses, and missProvenReserve the part of MissPerDay
+	// that near records leave to the proven tier.
+	MissPerSourceDay  = 32
+	missProvenReserve = 50
+	// MissNearPerDay is the most near records of a day.
+	MissNearPerDay = MissPerDay - missProvenReserve
+	// maxMissSources bounds the table of sources that were refused, and
+	// the table of the sources that gave a record today.
 	maxMissSources = 4096
-	// passedFor is how long the dense shapes forwarded to a path are
-	// remembered for the proven tier, maxPassedPaths the paths that have
-	// such a memory and maxPassedShapes the shapes of one path.
+	// sentPageFor is how long a page counts as sent a command pattern by a
+	// source, maxSentPages how many pages and sources are remembered so,
+	// passedFor how long a dense shape that source had forwarded to the
+	// page is remembered for the proven tier, and maxPassedShapes how many.
+	sentPageFor     = time.Hour
+	maxSentPages    = 1024
 	passedFor       = 5 * time.Minute
-	maxPassedPaths  = 1024
 	maxPassedShapes = 16
+	// commandFamily is the family of the command patterns.
+	commandFamily = "cmdi"
+	// maxSweep bounds the entries of one table a sweep looks at.
+	maxSweep = 512
 	// maxRefusedShapes bounds the shapes of refused values kept for
 	// "agent report".
 	maxRefusedShapes = 256
@@ -117,10 +140,15 @@ type RefusedShape struct {
 // MissFile is FileMisses. Day is a UTC date; a time finer than the day is
 // not kept.
 type MissFile struct {
-	Schema  int            `json:"schema"`
-	Day     string         `json:"day"`
-	Records []MissRecord   `json:"records,omitempty"`
-	Refused []RefusedShape `json:"refused,omitempty"`
+	Schema  int          `json:"schema"`
+	Day     string       `json:"day"`
+	Records []MissRecord `json:"records,omitempty"`
+	// Before is the day before Day and BeforeRecords its records, as they
+	// stood when it ended. They are written for a day more, so a reader
+	// that did not read the last minutes of a day finds them.
+	Before        string         `json:"before,omitempty"`
+	BeforeRecords []MissRecord   `json:"before_records,omitempty"`
+	Refused       []RefusedShape `json:"refused,omitempty"`
 }
 
 // MissFamily is the family of a rule: the part of its id before the first
@@ -195,35 +223,120 @@ type passedShape struct {
 	at           time.Time
 }
 
-// passedPath is the dense shapes forwarded to one path, newest last, and
-// how many of them were recorded as proven since window began.
-type passedPath struct {
+// sentPage is one page that one source sent a command pattern: until when
+// that counts, the dense shapes the same source had forwarded to the page
+// since, newest last, and how many of them were recorded as proven since
+// window began.
+type sentPage struct {
+	until  time.Time
 	shapes []passedShape
 	window time.Time
 	proven int
 }
 
+func (p *sentPage) gone(now time.Time) bool {
+	return !now.Before(p.until) && (p.proven == 0 || !now.Before(p.window.Add(missWindow)))
+}
+
 type missTableKey struct{ tier, family, where, shape string }
+
+// missDayTable is the records of one day, in the order they were first
+// kept.
+type missDayTable struct {
+	day   string
+	count map[missTableKey]int
+	order []missTableKey
+	near  int
+}
+
+func newDayTable(day string) *missDayTable {
+	return &missDayTable{day: day, count: map[missTableKey]int{}}
+}
+
+func (t *missDayTable) records() []MissRecord {
+	if t == nil {
+		return nil
+	}
+	out := make([]MissRecord, 0, len(t.order))
+	for _, k := range t.order {
+		out = append(out, MissRecord{k.tier, k.family, k.where, k.shape, t.count[k]})
+	}
+	return out
+}
+
+// put places a record read from a file. It reports false for one the day
+// has no room for.
+func (t *missDayTable) put(r MissRecord) bool {
+	k := missTableKey{r.Tier, r.Family, r.Where, r.Shape}
+	if _, ok := t.count[k]; ok || len(t.order) >= MissPerDay {
+		return false
+	}
+	t.order, t.count[k] = append(t.order, k), min(r.N, MaxMissCount)
+	if k.tier == TierNear {
+		t.near++
+	}
+	return true
+}
+
+// makeRoom takes one near record out for a new record. For a new near
+// record it is the oldest of those seen once, so a shape seen twice is not
+// lost to a run of new ones; for a proven record it is the least counted.
+// It reports false when there is none to take. The day holds MissPerDay
+// records at most, so this reads no more than that.
+func (t *missDayTable) makeRoom(near bool) bool {
+	at, least := -1, 0
+	for i, k := range t.order {
+		if k.tier != TierNear {
+			continue
+		}
+		if n := t.count[k]; at < 0 || n < least {
+			at, least = i, n
+		}
+	}
+	if at < 0 || near && least > 1 {
+		return false
+	}
+	delete(t.count, t.order[at])
+	t.order = slices.Delete(t.order, at, at+1)
+	t.near--
+	return true
+}
 
 // misses is the tables of this file.
 type misses struct {
-	mu       sync.Mutex
-	refusals map[missKey]*missRefusal
-	passed   map[string]*passedPath
-	day      string
-	table    map[missTableKey]int
-	order    []missTableKey
-	refused  []RefusedShape
-	dirty    bool
-	// live is the number of entries in refusals, read without the lock.
+	mu sync.Mutex
+	// off is true while the level is 0: nothing is added, whatever a
+	// request that began before the level changed still holds.
+	off bool
+	// refusals are the sources a pattern rule refused on a path, and sent
+	// the pages a source sent a command pattern, both by source and path.
+	refusals *recent[missKey, *missRefusal]
+	sent     *recent[missKey, *sentPage]
+	// sources counts the new records each source gave today.
+	sources *recent[netip.Addr, *int]
+	// today and before are the records of the day and of the day before.
+	// The day before is written until the next day ends, so the agent has
+	// a day to read what was counted last.
+	today, before *missDayTable
+	refused       []RefusedShape
+	dirty         bool
+	// remove says the file is to be removed: the level went to 0.
+	remove bool
+	// live is the number of entries in refusals and in sent, read without
+	// the lock: a request looks at neither table while it is 0.
 	live atomic.Int64
-	// computed counts the shapes computed, and dropped the records a cap
-	// left out.
-	computed, dropped atomic.Uint64
+	// computed counts the shapes computed, dropped the records a cap left
+	// out and replaced the near records that made room for another.
+	computed, dropped, replaced atomic.Uint64
 }
 
 func newMisses() *misses {
-	return &misses{refusals: map[missKey]*missRefusal{}, passed: map[string]*passedPath{}, table: map[missTableKey]int{}}
+	return &misses{
+		refusals: newRecent[missKey, *missRefusal](maxMissSources),
+		sent:     newRecent[missKey, *sentPage](maxSentPages),
+		sources:  newRecent[netip.Addr, *int](maxMissSources),
+		today:    newDayTable(""),
+	}
 }
 
 func missPath(path string) string {
@@ -233,30 +346,58 @@ func missPath(path string) string {
 	return path
 }
 
-// roll starts the table of a new day. The lock is held.
+// setLive tells the requests whether there is a table to look at. The lock
+// is held.
+func (m *misses) setLive() { m.live.Store(int64(m.refusals.len() + m.sent.len())) }
+
+// roll starts the table of a new day and keeps the one that ended. The
+// lock is held.
 func (m *misses) roll(now time.Time) {
-	if day := missDay(now); day != m.day {
-		m.day, m.table, m.order, m.dirty = day, map[missTableKey]int{}, nil, m.dirty || len(m.order) > 0
+	day := missDay(now)
+	if day == m.today.day {
+		return
 	}
+	// The day that ended is kept when it was yesterday; an older one is
+	// past reading.
+	had := m.before != nil
+	if m.before = nil; m.today.day == missDay(now.AddDate(0, 0, -1)) && len(m.today.order) > 0 {
+		m.before = m.today
+	}
+	m.dirty = m.dirty || had || len(m.today.order) > 0
+	m.today = newDayTable(day)
+	m.sources = newRecent[netip.Addr, *int](maxMissSources)
 }
 
 // add counts one record of the day. It reports false when the day holds its
-// most and the record is not one of them. The lock is held.
+// most and the record is not one of them. missProvenReserve of the day's
+// records are for the proven tier: near records fill the rest, and when
+// there is no room a near record makes it (makeRoom). The lock is held.
 func (m *misses) add(k missTableKey, n int, now time.Time) bool {
 	m.roll(now)
-	if _, ok := m.table[k]; !ok {
-		if len(m.order) >= MissPerDay {
+	t := m.today
+	if have, ok := t.count[k]; ok {
+		t.count[k] = min(have+n, MaxMissCount)
+		m.dirty = true
+		return true
+	}
+	near := k.tier == TierNear
+	if len(t.order) >= MissPerDay || near && t.near >= MissPerDay-missProvenReserve {
+		if !t.makeRoom(near) {
 			m.dropped.Add(1)
 			return false
 		}
-		m.order = append(m.order, k)
+		m.replaced.Add(1)
 	}
-	m.table[k] += n
+	t.order, t.count[k] = append(t.order, k), min(n, MaxMissCount)
+	if near {
+		t.near++
+	}
 	m.dirty = true
 	return true
 }
 
 // noteRefusal remembers that a pattern rule of family refused src on path.
+// When the table is full the refusal longest ago makes room.
 func (m *misses) noteRefusal(src netip.Addr, path, family string, now time.Time) {
 	if !src.IsValid() {
 		return
@@ -264,39 +405,101 @@ func (m *misses) noteRefusal(src netip.Addr, path, family string, now time.Time)
 	k := missKey{src, missPath(path)}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if r := m.refusals[k]; r != nil {
-		r.family, r.until = family, now.Add(missRefusalFor)
+	if m.off {
 		return
 	}
-	if len(m.refusals) >= maxMissSources {
-		for key, r := range m.refusals {
-			if r.gone(now) {
-				delete(m.refusals, key)
-			}
-		}
-		if len(m.refusals) >= maxMissSources {
-			// The table is full of live entries: this one is not kept.
-			m.live.Store(int64(len(m.refusals)))
-			return
-		}
+	if r, ok := m.refusals.get(k); ok {
+		r.family, r.until = family, now.Add(missRefusalFor)
+		m.refusals.touch(k)
+		return
 	}
-	m.refusals[k] = &missRefusal{family: family, until: now.Add(missRefusalFor)}
-	m.live.Store(int64(len(m.refusals)))
+	m.refusals.put(k, &missRefusal{family: family, until: now.Add(missRefusalFor)})
+	m.setLive()
+}
+
+// CommandRule reports whether a rule is a command pattern: the ones the
+// agent ties an operating-system event of a site unit to a page by.
+func CommandRule(rule string) bool {
+	family, ok := MissFamily(rule)
+	return ok && family == commandFamily
+}
+
+// noteSent remembers that src sent a command pattern to path: for
+// sentPageFor the dense shapes that source has forwarded to that page are
+// remembered, for the proven tier. No other page and no other source has
+// such a memory.
+func (m *misses) noteSent(src netip.Addr, path string, now time.Time) {
+	if !src.IsValid() {
+		return
+	}
+	k := missKey{src, strings.ToLower(missPath(path))}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.off {
+		return
+	}
+	if p, ok := m.sent.get(k); ok {
+		p.until = now.Add(sentPageFor)
+		m.sent.touch(k)
+		return
+	}
+	m.sent.put(k, &sentPage{until: now.Add(sentPageFor)})
+	m.setLive()
 }
 
 // shaped is one dense shape of a request.
 type shaped struct{ where, shape string }
 
+// plainValue reports a value that cannot have a dense shape, so none is
+// made of it: it holds nothing but letters, digits, bytes outside ASCII,
+// spaces and the marks of a name, a number or a date (. , - _ @ + ? !), no
+// mark twice in a row, and fewer than two runs of ASCII letters. A word, a
+// number, an identifier and a date are such values; a kept word needs
+// another mark or a second word, and so do three marks that are not
+// ordinary.
+func plainValue(v []byte) bool {
+	runs, inRun := 0, false
+	var last byte
+	for _, c := range v {
+		switch {
+		case c|0x20 >= 'a' && c|0x20 <= 'z':
+			if !inRun {
+				if runs++; runs > 1 {
+					return false
+				}
+				inRun = true
+			}
+			last = c
+			continue
+		case c >= '0' && c <= '9', c >= 0x80, c == ' ':
+		case c == '.', c == ',', c == '-', c == '_', c == '@', c == '+', c == '?', c == '!':
+			if c == last {
+				return false
+			}
+		default:
+			return false
+		}
+		inRun, last = false, c
+	}
+	return true
+}
+
 // shapes returns the dense shapes of the values of fields, each once. A
 // field that holds a secret by its name or by a key around it, and the
-// content of an uploaded file, are not looked at (fieldUnread).
+// content of an uploaded file, are not looked at (fieldUnread). At most
+// maxMissFields values are looked at; a field with no value, as the key of
+// a JSON object is one, is not counted.
 func (m *misses) shapes(out []shaped, where string, fields []Field, up []int32, vocab vocabulary) []shaped {
 	var buf [shapeMax]byte
+	looked := 0
 	for i, f := range fields {
-		if i >= maxMissFields {
+		if len(f.Value) == 0 {
+			continue
+		}
+		if looked++; looked > maxMissFields {
 			break
 		}
-		if len(f.Value) == 0 || fieldUnread(fields, up, i) {
+		if plainValue(f.Value[:min(len(f.Value), maxMissValue)]) || fieldUnread(fields, up, i) {
 			continue
 		}
 		m.computed.Add(1)
@@ -312,11 +515,40 @@ func (m *misses) shapes(out []shaped, where string, fields []Field, up []int32, 
 	return out
 }
 
-// forwarded looks at a request that was sent on to the web server: its
-// dense shapes are remembered for the path, and recorded when its source
-// was refused on that path a moment ago.
+// wanted reports whether a request of src that was forwarded to path can
+// give a record: src was refused on that path a moment ago, or sent it a
+// command pattern in the last hour. Nothing is computed for any other
+// request.
+func (m *misses) wanted(src netip.Addr, path string, now time.Time) (near, sent bool) {
+	if m.live.Load() == 0 || !src.IsValid() {
+		return false, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.off {
+		return false, false
+	}
+	if r, ok := m.refusals.get(missKey{src, path}); ok && now.Before(r.until) {
+		near = true
+	}
+	if p, ok := m.sent.get(missKey{src, strings.ToLower(path)}); ok && now.Before(p.until) {
+		sent = true
+	}
+	return near, sent
+}
+
+// forwarded looks at a request that was sent on to the web server. Its
+// dense shapes are recorded when its source was refused on that path a
+// moment ago, and remembered when its source sent that page a command
+// pattern in the last hour. A request of any other source or to any other
+// path costs one look at a counter, or at two tables.
 func (m *misses) forwarded(vocab vocabulary, src netip.Addr, path string, query, body []Field, up []int32, now time.Time) {
 	if len(query) == 0 && len(body) == 0 {
+		return
+	}
+	path = missPath(path)
+	near, sent := m.wanted(src, path, now)
+	if !near && !sent {
 		return
 	}
 	found := m.shapes(nil, "query", query, nil, vocab)
@@ -324,57 +556,59 @@ func (m *misses) forwarded(vocab vocabulary, src netip.Addr, path string, query,
 	if len(found) == 0 {
 		return
 	}
-	path = missPath(path)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.remember(path, found, now)
-	if m.live.Load() == 0 || !src.IsValid() {
+	if m.off {
 		return
 	}
-	r := m.refusals[missKey{src, path}]
-	if r == nil || !now.Before(r.until) {
+	if p, ok := m.sent.get(missKey{src, strings.ToLower(path)}); ok && now.Before(p.until) {
+		p.remember(found, now)
+	}
+	r, ok := m.refusals.get(missKey{src, path})
+	if !ok || !now.Before(r.until) {
 		return
 	}
 	if r.shapes == nil || !now.Before(r.window.Add(missWindow)) {
 		r.window, r.shapes = now, map[string]bool{}
 	}
+	m.roll(now)
 	for _, s := range found {
 		k := missTableKey{TierNear, r.family, s.where, s.shape}
 		id := s.where + "\x00" + s.shape
-		if !r.shapes[id] {
-			if len(r.shapes) >= MissPerSourcePath {
+		if r.shapes[id] {
+			m.add(k, 1, now)
+			continue
+		}
+		if len(r.shapes) >= MissPerSourcePath {
+			m.dropped.Add(1)
+			continue
+		}
+		if _, have := m.today.count[k]; !have {
+			// A record the day does not hold yet counts against its
+			// source: one source gives MissPerSourceDay new records a day.
+			sk := sourceKey(src)
+			n, ok := m.sources.get(sk)
+			if !ok {
+				n = new(int)
+				m.sources.put(sk, n)
+			}
+			if *n >= MissPerSourceDay {
 				m.dropped.Add(1)
 				continue
 			}
 			if !m.add(k, 1, now) {
 				continue
 			}
-			r.shapes[id] = true
-			continue
+			*n++
+		} else {
+			m.add(k, 1, now)
 		}
-		m.add(k, 1, now)
+		r.shapes[id] = true
 	}
 }
 
-// remember keeps the dense shapes of a forwarded request for its path. The
-// lock is held.
-func (m *misses) remember(path string, found []shaped, now time.Time) {
-	path = strings.ToLower(path)
-	p := m.passed[path]
-	if p == nil {
-		if len(m.passed) >= maxPassedPaths {
-			for key, old := range m.passed {
-				if old.expired(now) {
-					delete(m.passed, key)
-				}
-			}
-			if len(m.passed) >= maxPassedPaths {
-				return
-			}
-		}
-		p = &passedPath{}
-		m.passed[path] = p
-	}
+// remember keeps the dense shapes of a forwarded request for the page.
+func (p *sentPage) remember(found []shaped, now time.Time) {
 	p.shapes = slices.DeleteFunc(p.shapes, func(s passedShape) bool { return now.Sub(s.at) >= passedFor })
 next:
 	for _, s := range found {
@@ -386,31 +620,33 @@ next:
 			}
 		}
 		if len(p.shapes) >= maxPassedShapes {
-			p.shapes = p.shapes[1:]
+			p.shapes = slices.Delete(p.shapes, 0, 1)
 		}
 		p.shapes = append(p.shapes, passedShape{s.where, s.shape, 1, now})
 	}
 }
 
-func (p *passedPath) expired(now time.Time) bool {
-	for _, s := range p.shapes {
-		if now.Sub(s.at) < passedFor {
-			return false
-		}
-	}
-	return p.proven == 0 || !now.Before(p.window.Add(missWindow))
-}
-
-// prove records the shapes forwarded to the paths the template names in the
-// passedFor before now as proven misses of family, and returns how many.
-// A shape is recorded once: it leaves the memory.
+// prove records, as proven misses of family, the shapes that the source
+// which sent a command pattern to a page the template names had forwarded
+// to that page in the passedFor before now, and returns how many. A shape
+// is recorded once: it leaves the memory. The pages are matched against
+// the template outside the lock.
 func (m *misses) prove(family string, fix EdgeFix, now time.Time) int {
 	set := newEdgeSet([]EdgeFix{fix})
+	m.mu.Lock()
+	keys := make([]missKey, 0, m.sent.len())
+	m.sent.each(func(k missKey, _ *sentPage) { keys = append(keys, k) })
+	m.mu.Unlock()
+	keys = slices.DeleteFunc(keys, func(k missKey) bool { return !set.denied(candidatePaths(k.path)) })
 	n := 0
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for path, p := range m.passed {
-		if !set.denied(candidatePaths(path)) {
+	if m.off {
+		return 0
+	}
+	for _, key := range keys {
+		p, ok := m.sent.get(key)
+		if !ok {
 			continue
 		}
 		if p.proven > 0 && !now.Before(p.window.Add(missWindow)) {
@@ -439,11 +675,15 @@ func (m *misses) prove(family string, fix EdgeFix, now time.Time) int {
 	return n
 }
 
-// keepRefused keeps the shape of a refused value and returns its id.
+// keepRefused keeps the shape of a refused value and returns its id, or ""
+// when nothing is kept any more.
 func (m *misses) keepRefused(rule, where, sh string) string {
 	id := RefusedID(rule, where, sh)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.off {
+		return ""
+	}
 	for _, r := range m.refused {
 		if r.ID == id {
 			return id
@@ -457,69 +697,145 @@ func (m *misses) keepRefused(rule, where, sh string) string {
 	return id
 }
 
-// sweep drops what expired. It runs with the clock, not with a request.
+// sweep drops what expired, the oldest first and at most maxSweep entries
+// of a table in one call. It runs with the clock, not with a request.
 func (m *misses) sweep(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.roll(now)
-	for k, r := range m.refusals {
+	for i := 0; i < maxSweep; i++ {
+		k, r, ok := m.refusals.oldest()
+		if !ok || now.Before(r.until) {
+			break
+		}
 		if r.gone(now) {
-			delete(m.refusals, k)
+			m.refusals.remove(k)
+		} else {
+			// A count of the hour hangs on it: it is looked at again later.
+			m.refusals.touch(k)
 		}
 	}
-	m.live.Store(int64(len(m.refusals)))
-	for path, p := range m.passed {
-		if p.expired(now) {
-			delete(m.passed, path)
+	for i := 0; i < maxSweep; i++ {
+		k, p, ok := m.sent.oldest()
+		if !ok || now.Before(p.until) {
+			break
+		}
+		if p.gone(now) {
+			m.sent.remove(k)
+		} else {
+			m.sent.touch(k)
 		}
 	}
+	m.setLive()
 }
 
-// clear empties every table: the level went to 0.
+// clear empties every table and stops the adding: the level is 0. The file
+// is removed at the next tick.
 func (m *misses) clear() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	empty := len(m.order) == 0 && len(m.refused) == 0
-	m.refusals, m.passed = map[missKey]*missRefusal{}, map[string]*passedPath{}
-	m.table, m.order, m.refused = map[missTableKey]int{}, nil, nil
+	if m.off {
+		return
+	}
+	m.off, m.remove = true, true
+	m.refusals = newRecent[missKey, *missRefusal](maxMissSources)
+	m.sent = newRecent[missKey, *sentPage](maxSentPages)
+	m.sources = newRecent[netip.Addr, *int](maxMissSources)
+	m.today, m.before, m.refused = newDayTable(""), nil, nil
+	m.dirty = false
 	m.live.Store(0)
-	m.dirty = m.dirty || !empty
+}
+
+// enable lets the tables fill: the level is above 0.
+func (m *misses) enable() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.off, m.remove = false, false
 }
 
 // file returns what FileMisses holds now, and whether it changed since the
-// last call.
-func (m *misses) file(now time.Time) (*MissFile, bool) {
+// last call. remove is true when there is to be no file: the level went to
+// 0 since the last call.
+func (m *misses) file(now time.Time) (f *MissFile, changed, remove bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.roll(now)
-	changed := m.dirty
-	m.dirty = false
-	f := &MissFile{Schema: missSchema, Day: m.day, Refused: slices.Clone(m.refused)}
-	for _, k := range m.order {
-		f.Records = append(f.Records, MissRecord{k.tier, k.family, k.where, k.shape, m.table[k]})
+	if m.off {
+		remove, m.remove = m.remove, false
+		return nil, false, remove
 	}
-	return f, changed
+	m.roll(now)
+	changed = m.dirty
+	m.dirty = false
+	f = &MissFile{Schema: missSchema, Day: m.today.day, Records: m.today.records(), Refused: slices.Clone(m.refused)}
+	if m.before != nil {
+		f.Before, f.BeforeRecords = m.before.day, m.before.records()
+	}
+	return f, changed, false
 }
 
-// restore takes the file of an earlier run: the records when they are of
-// today, so that the day's cap holds across a restart, and the refused
-// shapes.
+// restore takes the file of an earlier run: the records of today, so that
+// the day's cap holds across a restart, those of the day before, which the
+// agent may not have read to the end, and the refused shapes.
 func (m *misses) restore(f *MissFile, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.roll(now)
-	if f.Day == m.day {
-		for _, r := range f.Records {
-			k := missTableKey{r.Tier, r.Family, r.Where, r.Shape}
-			if _, ok := m.table[k]; !ok && len(m.order) < MissPerDay {
-				m.order = append(m.order, k)
-				m.table[k] = r.N
+	yesterday := missDay(now.AddDate(0, 0, -1))
+	fill := func(day string, recs []MissRecord) {
+		var t *missDayTable
+		switch day {
+		case m.today.day:
+			t = m.today
+		case yesterday:
+			if m.before == nil {
+				m.before = newDayTable(day)
 			}
+			t = m.before
+		default:
+			return
+		}
+		for _, r := range recs {
+			t.put(r)
 		}
 	}
+	fill(f.Day, f.Records)
+	fill(f.Before, f.BeforeRecords)
 	for _, r := range f.Refused {
 		if len(m.refused) < maxRefusedShapes {
 			m.refused = append(m.refused, r)
+		}
+	}
+}
+
+// trim takes the oldest entries out of a file that would pass MaxMissFile:
+// the refused shapes first, then the day before, then the day. It reports
+// false when there is nothing left to take.
+func (f *MissFile) trim() bool {
+	switch {
+	case len(f.Refused) > 0:
+		f.Refused = f.Refused[(len(f.Refused)+1)/2:]
+	case len(f.BeforeRecords) > 0:
+		f.BeforeRecords = f.BeforeRecords[(len(f.BeforeRecords)+1)/2:]
+	case len(f.Records) > 0:
+		f.Records = f.Records[(len(f.Records)+1)/2:]
+	default:
+		return false
+	}
+	return true
+}
+
+// encode writes the file as JSON. "<", ">" and "&" are written as they are:
+// a shape is mostly such bytes, and the bound of the file counts on it.
+func (f *MissFile) encode() ([]byte, error) {
+	for {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(f); err != nil {
+			return nil, err
+		}
+		if b.Len() <= MaxMissFile || !f.trim() {
+			return b.Bytes(), nil
 		}
 	}
 }
@@ -535,12 +851,17 @@ func (f *MissFile) check() error {
 	if _, err := time.Parse("2006-01-02", f.Day); err != nil {
 		return errors.New("the day is not a date")
 	}
-	if len(f.Records) > MissPerDay || len(f.Refused) > maxRefusedShapes {
+	if len(f.Records) > MissPerDay || len(f.BeforeRecords) > MissPerDay || len(f.Refused) > maxRefusedShapes {
 		return errors.New("more entries than a front door keeps")
 	}
-	for _, r := range f.Records {
+	if f.Before != "" || len(f.BeforeRecords) > 0 {
+		if day, err := time.Parse("2006-01-02", f.Before); err != nil || day.AddDate(0, 0, 1).Format("2006-01-02") != f.Day {
+			return errors.New("the day before is not the day before")
+		}
+	}
+	for _, r := range slices.Concat(f.Records, f.BeforeRecords) {
 		if r.Tier != TierNear && r.Tier != TierProven || !familyOK(r.Family) ||
-			r.Where != "query" && r.Where != "body" || !shape.InAlphabet([]byte(r.Shape)) || r.N < 1 {
+			r.Where != "query" && r.Where != "body" || !shape.InAlphabet([]byte(r.Shape)) || r.N < 1 || r.N > MaxMissCount {
 			return errors.New("a record is not one a front door writes")
 		}
 	}
@@ -615,7 +936,7 @@ func writeStateFile(dir, name string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, name))
+	return renameRetry(tmp.Name(), filepath.Join(dir, name))
 }
 
 // telemetryFile is FileTelemetry.
@@ -662,7 +983,8 @@ func (s *Server) MissPath(family string, fix EdgeFix) (int, error) {
 	if rt.cfg.Telemetry == TelemetryOff {
 		return 0, nil
 	}
-	// A path that takes credentials has no memory, so it gives no record.
+	// A path that takes credentials is never noted as sent a pattern, so
+	// it gives no record.
 	return s.misses.prove(family, fix, s.opt.Now()), nil
 }
 
@@ -671,11 +993,21 @@ func (s *Server) saveMisses(now time.Time) error {
 	if s.opt.StateDir == "" {
 		return nil
 	}
-	f, changed := s.misses.file(now)
+	f, changed, remove := s.misses.file(now)
+	if remove {
+		// Nothing is kept at level 0, also not what was written before.
+		if err := os.Remove(filepath.Join(s.opt.StateDir, FileMisses)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.misses.mu.Lock()
+			s.misses.remove = s.misses.off
+			s.misses.mu.Unlock()
+			return err
+		}
+		return nil
+	}
 	if !changed {
 		return nil
 	}
-	data, err := json.Marshal(f)
+	data, err := f.encode()
 	if err == nil {
 		err = writeStateFile(s.opt.StateDir, FileMisses, data)
 	}
@@ -840,11 +1172,15 @@ func (tx *txn) refusedValue(rule, place string) (where string, sh []byte) {
 		return "", nil
 	}
 	in := func(where string, fields []Field, up []int32) (string, []byte) {
+		looked := 0
 		for i, f := range fields {
-			if i >= maxMissFields {
+			if len(f.Value) == 0 {
+				continue
+			}
+			if looked++; looked > maxMissFields {
 				break
 			}
-			if len(f.Value) == 0 || len(f.Value) > maxMissValue || fieldUnread(fields, up, i) {
+			if len(f.Value) > maxMissValue || fieldUnread(fields, up, i) {
 				continue
 			}
 			if tx.rt.valueRefused(rule, where, f.Value) {

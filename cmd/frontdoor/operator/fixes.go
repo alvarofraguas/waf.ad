@@ -45,8 +45,9 @@ const (
 	MissPath          Verb = "miss-path"
 
 	// MaxFixRequest bounds an edge-fix request, newline included. The
-	// longest is "remove-deny-path " and a template of
-	// frontdoor.MaxFixTemplate bytes.
+	// longest is "miss-path ", a rule family of 32 bytes, a space and a
+	// template of frontdoor.MaxFixTemplate bytes: 300 bytes with the
+	// newline (TestLongestRequestFits).
 	MaxFixRequest = 320
 	// MaxListReply bounds the answer to list.
 	MaxListReply = frontdoor.MaxEdgeFixes*MaxFixRequest + len(Reply)
