@@ -247,7 +247,7 @@ A day at `2` sends at most one usage record, the batches of that day's shapes (o
 
 `agent misses -dir DIR` prints the records of the last 7 days, one day after another: a line with the day and the number of records, then the records as the JSON a batch would hold, so what you read is what would leave the host at `2`. A record is a tier (`near` or `proven`), a rule family, `query` or `body`, a shape and a count. It names no source, no path, no site and no field. `no records are kept` means none were made: a shape is kept only when a source that was just refused on a path gets a request through to the same path, or when a shell of the site is tied to a page.
 
-What to do with a record: a `near` record says the pack let through something from a source it had just refused there. Look at the `wafad.hit` lines (or the cases) of that rule family around the time the `wafad.miss` line was written. A `proven` record comes with a shell or file case of the unit: handle that case first.
+What to do with a record: a `near` record says the pack let through something from a source it had just refused there. Look at the `wafad.hit` lines (or the cases) of that rule family on the day the `wafad.miss` line names: the line has the day and no time of day. A `proven` record comes with a shell or file case of the unit: handle that case first.
 
 If the command prints records at `telemetry 0`, they are from before the setting changed and leave with their day.
 
