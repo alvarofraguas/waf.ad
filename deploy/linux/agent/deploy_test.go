@@ -809,6 +809,27 @@ func TestUpgradePlacesTheAutomationKey(t *testing.T) {
 		h.expect(name, "v1", "")
 	}
 
+	// Listed in the signed manifest and not in the bundle: the release is
+	// not whole. The upgrade stops before it places any key.
+	h = newUpgradeHost(t)
+	out, code = upgrade(h, listed, nil)
+	if code == 0 || !strings.Contains(out, "lists rules-auto.pub") || !strings.Contains(out, "Nothing was changed") {
+		t.Errorf("listed and not there: exit %d: %s", code, out)
+	}
+	for _, name := range []string{"rules.pub", "rules-auto.pub"} {
+		if _, err := os.Stat(filepath.Join(h.dir, "data", name)); err == nil {
+			t.Errorf("listed and not there: %s was placed", name)
+		}
+	}
+	h.expect("listed and not there", "v1", "")
+	script, err := os.ReadFile("upgrade-agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read, place := strings.Index(string(script), "\n  vr_auto_key\n"), strings.Index(string(script), `"$release_pub" "$dir/rules.pub"`); read < 0 || place < read {
+		t.Errorf("upgrade-agent.sh: the automation key is read at %d, the release key placed at %d", read, place)
+	}
+
 	// A release without an automation key: the upgrade goes through, and
 	// the key the host has stays.
 	h = newUpgradeHost(t)

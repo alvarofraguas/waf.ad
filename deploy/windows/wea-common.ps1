@@ -114,7 +114,14 @@ function Invoke-WeaReleaseVerify {
 # the manifest does not list is not the release's.
 function Get-WeaRulesAutoKey([string] $Manifest) {
     $file = Join-Path (Split-Path -Parent $Manifest) 'rules-auto.pub'
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        # A manifest that lists the key ships it: without the file the
+        # release is not whole.
+        if (@(Get-Content -LiteralPath $Manifest) -cmatch '^[0-9a-f]{64}  rules-auto\.pub$') {
+            throw "$Manifest lists rules-auto.pub and $file is not there. The release is not whole. Nothing was changed."
+        }
+        return ''
+    }
     $sum = Get-WeaSha256 $file
     if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  rules-auto.pub")) {
         throw "$file SHA-256 $sum is not in $Manifest as rules-auto.pub. The release is not authentic. Nothing was changed."

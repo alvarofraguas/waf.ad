@@ -332,9 +332,18 @@ func TestWindowsAutomationKey(t *testing.T) {
 		}
 		return harness(t, fmt.Sprintf(`    "KEY=[$(Get-WeaRulesAutoKey '%s')]"`, manifest), "WEA_T_LOG="+filepath.Join(t.TempDir(), "icacls.log"))
 	}
-	// A release without the file has no automation key.
-	if out, ok := ask(listed); !ok || !strings.Contains(out, "KEY=[]") {
+	// A release without the file and without the line has no automation
+	// key. A manifest that lists the key ships it: without the file the
+	// release is not whole.
+	if out, ok := ask(""); !ok || !strings.Contains(out, "KEY=[]") {
 		t.Fatalf("no file beside the manifest:\n%s", out)
+	}
+	if out, ok := ask(listed); ok || !strings.Contains(out, "lists rules-auto.pub") || !strings.Contains(out, "The release is not whole. Nothing was changed") {
+		t.Fatalf("listed and no file beside the manifest:\n%s", out)
+	}
+	// Listed for another place, it is not the key beside the manifest.
+	if out, ok := ask(hex.EncodeToString(sum[:]) + "  windows-amd64/rules-auto.pub\n"); !ok || !strings.Contains(out, "KEY=[]") {
+		t.Fatalf("a line for another file:\n%s", out)
 	}
 	file := filepath.Join(dir, "rules-auto.pub")
 	if err := os.WriteFile(file, key, 0o644); err != nil {
@@ -363,6 +372,10 @@ func TestWindowsAutomationKey(t *testing.T) {
 	upgrade := code(read(t, filepath.Join("agent", "upgrade-agent.ps1")))
 	verified = strings.Index(upgrade, "Invoke-WeaReleaseVerify")
 	asked = strings.Index(upgrade, "Get-WeaRulesAutoKey $Manifest")
+	// Every key is checked before one is placed.
+	if first := strings.Index(upgrade, "Copy-Item -LiteralPath $ReleasePub"); first < 0 || asked > first || strings.Count(upgrade, "Get-WeaRulesAutoKey") != 1 {
+		t.Errorf("upgrade-agent.ps1: the automation key is read at %d, the release key placed at %d", asked, first)
+	}
 	if verified < 0 || asked < verified || !strings.Contains(upgrade, "Join-Path $DataDir 'rules-auto.pub'") {
 		t.Errorf("upgrade-agent.ps1: verified at %d, the automation key read at %d", verified, asked)
 	}

@@ -232,6 +232,9 @@ if ($Manifest -ne '') {
     } catch { Refuse "$_" }
     Write-Output "upgrade-agent.ps1: $line"
     $want = Get-Sha256 $newExe
+    # Every key of the release is checked before one is placed: the
+    # automation key of a release that has one, for automated rules updates.
+    try { $rulesAutoPub = Get-WeaRulesAutoKey $Manifest } catch { Refuse "$_" }
     # The release key that was just verified against its pin is the key
     # rules updates are verified with (SPEC section 11.6).
     if (Test-Path -LiteralPath $DataDir -PathType Container) {
@@ -240,9 +243,7 @@ if ($Manifest -ne '') {
             Copy-Item -LiteralPath $ReleasePub -Destination $rulesPub -Force
             $script:rulesPlaced = $true
         }
-        # The automation key of a release that has one, for automated rules
-        # updates. A release without one leaves the host's file as it is.
-        try { $rulesAutoPub = Get-WeaRulesAutoKey $Manifest } catch { Refuse "$_" }
+        # A release without an automation key leaves the host's file as it is.
         if ($rulesAutoPub -ne '') {
             $autoPub = Join-Path $DataDir 'rules-auto.pub'
             if (-not (Test-Path -LiteralPath $autoPub -PathType Leaf) -or (Get-Sha256 $autoPub) -ne (Get-Sha256 $rulesAutoPub)) {

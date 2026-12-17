@@ -208,15 +208,16 @@ if [ -n "$manifest" ]; then
   verify_release "$bin" "$here" -- "$new"
   want="$(hash_of "$new")"
   say "release manifest verified"
+  # Every key of the release is checked before one is placed: the
+  # automation key of a release that has one, for automated rules updates.
+  vr_auto_key
   # The release key that was just verified against its pin is the key
   # rules updates are verified with (SPEC section 11.6).
   if [ -d "$dir" ] && ! cmp -s "$release_pub" "$dir/rules.pub"; then
     install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
     rules_placed=1
   fi
-  # The automation key of a release that has one, for automated rules
-  # updates. A release without one leaves the host's file as it is.
-  vr_auto_key
+  # A release without an automation key leaves the host's file as it is.
   if [ -n "$rules_auto_pub" ] && [ -d "$dir" ] && ! cmp -s "$rules_auto_pub" "$dir/rules-auto.pub"; then
     install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
     auto_placed=1

@@ -93,13 +93,20 @@ vr_listed() {
 # lists it on a line "HASH  rules-auto.pub". Call it after verify_release:
 # it sets rules_auto_pub to the file, or to nothing for a release without
 # one. A file that is there and that the manifest does not list is not the
-# release's: the install stops.
+# release's, and a manifest that lists one that is not there is not the
+# whole release: either way the install stops. Call it before anything is
+# placed, so that nothing was changed when it stops.
 vr_auto_key() {
   local file got
   # shellcheck disable=SC2034 # read by the caller
   rules_auto_pub=""
   file="$(dirname "$manifest")/rules-auto.pub"
-  [ -f "$file" ] || return 0
+  if [ ! -f "$file" ]; then
+    if awk 'NF == 2 && $2 == "rules-auto.pub" { found = 1 } END { exit !found }' "$manifest" 2>/dev/null; then
+      die "$manifest lists rules-auto.pub and $file is not there. The release is not whole. Nothing was changed."
+    fi
+    return 0
+  fi
   got="$(vr_hash "$file")"
   awk -v hash="$got" 'NF == 2 && $1 == hash && $2 == "rules-auto.pub" { found = 1 } END { exit !found }' "$manifest" 2>/dev/null \
     || die "$file SHA-256 $got is not in $manifest as rules-auto.pub. The release is not authentic. Nothing was changed."
