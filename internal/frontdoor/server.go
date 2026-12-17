@@ -1824,9 +1824,11 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 			// The name of a field of a form or of a multipart body. The
-			// key of a JSON member is data.
+			// key of a JSON member is data, and a body of any other
+			// type (text, XML, a file) has no field names: its lines
+			// are not names.
 			for _, f := range fields {
-				if f.Key {
+				if f.Key || !namedFields(ct) {
 					break
 				}
 				if oddFieldName(f.Name) {

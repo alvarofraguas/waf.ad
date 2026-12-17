@@ -168,6 +168,12 @@ func TestFieldNameRule(t *testing.T) {
 		"encoded twice": get("/search?q%2520=shoes"),
 		"multipart":     multi("first name"),
 		"JSON key":      post("/form", "application/json", []byte(`{"a key ":"value","b\tc":1}`)),
+		"text":          post("/form", "text/plain", []byte("line one\nline two\n")),
+		"text, spaces":  post("/form", "text/plain", []byte(" one line ")),
+		"XML":           post("/form", "application/xml", []byte("<a>\n <b>1</b>\n</a>\n")),
+		"CSV":           post("/form", "text/csv", []byte("a,b\n1,2\n")),
+		"a file":        post("/form", "application/octet-stream", []byte("\x00\x01\x02 abc\n")),
+		"no type":       post("/form", "", []byte("line one\nline two\n")),
 	} {
 		if r := a.do(srcB, req); r.Status != 200 {
 			t.Errorf("%s: status %d, want 200", name, r.Status)

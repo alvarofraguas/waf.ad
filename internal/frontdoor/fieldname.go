@@ -1,6 +1,7 @@
 package frontdoor
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -54,4 +55,11 @@ func escapeLeft(name string) bool {
 		}
 	}
 	return false
+}
+
+// namedFields reports a body whose content type gives it field names: a
+// form or a multipart body.
+func namedFields(contentType string) bool {
+	mt := mediaType(contentType)
+	return mt == "application/x-www-form-urlencoded" || strings.HasPrefix(mt, "multipart/")
 }
