@@ -326,6 +326,10 @@ func lex(value []byte, toks []token, vocab *Vocabulary) (n int, whole bool) {
 						w[k] = value[i+k] | 0x20
 					}
 					t.class, t.other = classes[string(w)], vocab.words[string(w)]
+					if t.class&cSQL != 0 && titleCase(value[i:j]) {
+						// A word of a query written as a name is: a name.
+						t.class, t.other = 0, false
+					}
 				}
 				i = j
 			default:
@@ -338,6 +342,20 @@ func lex(value []byte, toks []token, vocab *Vocabulary) (n int, whole bool) {
 		n++
 	}
 	return n, true
+}
+
+// titleCase reports a word written as a name is: a capital letter and then
+// small letters only.
+func titleCase(w []byte) bool {
+	if len(w) < 2 || w[0] < 'A' || w[0] > 'Z' {
+		return false
+	}
+	for _, b := range w[1:] {
+		if b < 'a' || b > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // reduction is the tokens of one value while their words are decided.
@@ -421,7 +439,8 @@ func codeMark(b byte) bool {
 }
 
 // literals marks the tokens that are no place for a word of a query: what
-// a quoted string holds, and a word directly after "=".
+// a quoted string holds, between quotes of one kind ("'", '"' or "`"), and
+// a word after "=", directly or after white space.
 //
 // Which side of a quote is the string is not written in a value: one that
 // breaks out of a quote starts inside the string the page wrote ("x' or
@@ -430,22 +449,33 @@ func codeMark(b byte) bool {
 // ways, and the way is taken that leaves the pieces written as a query is
 // (with one of the marks of codeMark, set off from its quote by white
 // space, or both, which counts twice) outside the strings. When neither
-// way has more of that, an even number of quotes is read as strings of the value's own, and an odd
-// number as a value that breaks out. Only punctuation and white space are
-// looked at, so a value and its shape are read the same way.
+// way has more of that, an even number of quotes is read as strings of the
+// value's own, and an odd number as a value that breaks out. A value that
+// is one quoted pair and nothing else is a string whatever marks it holds,
+// unless white space sets what it holds off from a quote ("' or 9=9 or '").
+// Only
+// punctuation and white space are looked at, so a value and its shape are
+// read the same way.
 func (r *reduction) literals() {
 	t := r.t
 	for i := range t {
 		t[i].lit = false
 	}
-	for _, q := range [...]byte{'\'', '"'} {
+	for _, q := range [...]byte{'\'', '"', '`'} {
 		var code [2]int
 		n, start := 0, 0
+		// around: something stands outside the first pair; off: what the
+		// first pair holds is set off from a quote by white space.
+		around, off := false, false
 		piece := func(a, b, k int, last bool) {
 			padded, marked, held := false, false, false
 			for i := a; i < b; i++ {
 				held = held || !r.isSpace(i)
 				marked = marked || codeMark(r.mark(i))
+			}
+			around = around || held && k != 1
+			if a < b && k == 1 {
+				off = held && (r.isSpace(a) || r.isSpace(b-1))
 			}
 			if a < b {
 				padded = k > 0 && r.isSpace(a) || !last && r.isSpace(b-1)
@@ -469,7 +499,7 @@ func (r *reduction) literals() {
 		piece(start, len(t), n, true)
 		// The pieces with this parity are the strings.
 		inside := 1
-		if code[1] > code[0] || code[1] == code[0] && n&1 == 1 {
+		if (code[1] > code[0] || code[1] == code[0] && n&1 == 1) && (n != 2 || around || off) {
 			inside = 0
 		}
 		k := 0
@@ -482,7 +512,7 @@ func (r *reduction) literals() {
 		}
 	}
 	for i := range t {
-		if r.mark(i-1) == '=' {
+		if j := r.skip(i-1, -1); r.mark(j) == '=' && !r.isSpace(i) {
 			t[i].lit = true
 		}
 	}
@@ -524,7 +554,13 @@ func (r *reduction) prose(i int) bool {
 // where a name or a value is: before "=" or ":", with or without a closing
 // quote, directly after "=", or inside a quoted string (literals).
 func (r *reduction) eligible(i int) bool {
-	if i < 0 || i >= len(r.t) || r.t[i].kind != kWord || r.t[i].class&cSQL == 0 || r.t[i].keep || r.t[i].lit {
+	return r.place(i) && !r.t[i].keep
+}
+
+// place is eligible for a word whatever was kept: what a word of a query
+// that nothing else keeps is asked.
+func (r *reduction) place(i int) bool {
+	if i < 0 || i >= len(r.t) || r.t[i].kind != kWord || r.t[i].class&cSQL == 0 || r.t[i].lit {
 		return false
 	}
 	j := i + 1
@@ -533,6 +569,14 @@ func (r *reduction) eligible(i int) bool {
 	}
 	m := r.mark(j)
 	return m != '=' && m != ':'
+}
+
+// word reports whether token i is the word w of a query standing where one
+// is kept: eligible, or kept as one already. The place of a noun is decided
+// by such words only, so it is the same in a value and in its shape, where
+// every other word is Word.
+func (r *reduction) word(i int, w string) bool {
+	return r.is(i, w) && r.place(i) && (!r.t[i].keep || r.t[i].why == cSQL)
 }
 
 // placed reports whether the noun at token i stands where a statement has
@@ -552,34 +596,34 @@ func (r *reduction) placed(i int) bool {
 	number := func(j int) bool { return j >= 0 && j < len(r.t) && r.t[j].kind == kNumber }
 	switch {
 	case r.is(i, "order"), r.is(i, "group"):
-		return r.is(next, "by")
+		return r.word(next, "by")
 	case r.is(i, "limit"), r.is(i, "offset"):
 		return number(next)
 	case r.is(i, "case"):
-		return r.is(next, "when")
+		return r.word(next, "when")
 	case r.is(i, "end"):
 		for k := 0; k < i; k++ {
-			if r.is(k, "case") && r.placed(k) {
+			if r.word(k, "case") && r.placed(k) {
 				return true
 			}
 		}
 	case r.is(i, "set"):
 		if r.wordLike(prev) && r.isSpace(prev-1) {
-			return r.is(r.skip(prev-1, -1), "update")
+			return r.word(r.skip(prev-1, -1), "update")
 		}
 	case r.is(i, "values"):
 		if r.mark(r.skip(i+1, 1)) != '(' {
 			return false
 		}
 		for k := 0; k < i; k++ {
-			if r.is(k, "into") {
+			if r.word(k, "into") {
 				return true
 			}
 		}
 	case r.is(i, "table"), r.is(i, "database"), r.is(i, "schema"):
-		return r.is(prev, "drop") || r.is(prev, "alter") || r.is(prev, "create")
+		return r.word(prev, "drop") || r.word(prev, "alter") || r.word(prev, "create")
 	case r.is(i, "delay"):
-		return r.is(prev, "waitfor")
+		return r.word(prev, "waitfor")
 	}
 	return false
 }
@@ -919,9 +963,9 @@ func (r *reduction) decideOnce() {
 		}
 		r.keep(i, cShell)
 	}
-	// The words of a query: all of them or none, and an ordinary noun among
-	// them only in its place in a statement or when the value has two forms
-	// of a query.
+	// The words of a query: none unless the value is written as one, and an
+	// ordinary noun among them only in its place in a statement or when the
+	// value has two forms of a query.
 	if r.pairs() == 0 {
 		if n := r.forms(); n > 0 {
 			for i := range t {
@@ -1272,7 +1316,7 @@ func stringsToWords(toks []token) int {
 //     the bracket follows another bracket or an operator of a filter, or
 //     "*" follows the "="; an object of a page directly before "." and one
 //     of its properties; a directive directly after "<!--#";
-//   - a word of a query, all of them or none: all when the value has one of
+//   - a word of a query, none unless the value has one of
 //     the forms of a query (a comparison with "=" after a query word and a
 //     value; a quote, then a joining word, then a quote, a bracket, a
 //     number or a query word; a joining word directly before "(" with
@@ -1280,14 +1324,19 @@ func stringsToWords(toks []token) int {
 //     ";" and then two query words; a comment mark "/*", or "--" or "#" at
 //     the end; one of a few runs of words no sentence has, such as "union
 //     select") and no two words that stay Word stand side by side with only
-//     white space between them, as in a sentence. A query word directly
-//     before "=" or ":" is a name and is never kept; neither is one
-//     directly after "=" or inside a quoted string (literals), where only
-//     what is syntax by itself stays. A query word that is
-//     an ordinary noun ("order", "table", "group", "limit", "set" and the
-//     like) makes no form and is kept only where a statement has it
-//     ("order by", "limit 9", "drop table") or in a value with two
-//     different forms.
+//     white space between them, as in a sentence. In such a value a query
+//     word is kept unless it stands where a name or a value is, is written
+//     as a name is, or is an ordinary noun out of its place. A query word
+//     directly before "=" or ":" is a name and is never kept; neither is
+//     one after "=", directly or after white space, or inside a quoted
+//     string (literals), where only what is syntax by itself stays. A
+//     query word written with a capital letter and then small letters only
+//     ("Else", "Null") is a name and is kept nowhere, in no class it has.
+//     A query word that is an ordinary noun ("order", "table", "group",
+//     "limit", "set" and the like) makes no form and is kept only where a
+//     statement has it ("order by", "limit 9", "drop table"), which is
+//     read from query words that are kept themselves, or in a value with
+//     two different forms.
 //
 // A value that starts as a JSON document ("{" and a quote, "[" and a quote
 // or a bracket) keeps no word, and what each of its quoted strings holds is

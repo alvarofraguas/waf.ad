@@ -538,6 +538,108 @@ func TestShapeOfAShapeIsItself(t *testing.T) {
 		}
 		_, _ = dense, denseAgain
 	}
+	// Values written as code is, with the product's vocabulary: the words
+	// of a statement beside quotes, "=", brackets and comment marks, where
+	// the place of one word is read from another.
+	v = Product()
+	n = 400000
+	if testing.Short() {
+		n = 40000
+	}
+	for range n {
+		value := writtenValue(rng, 2+rng.Intn(14))
+		got, dense, _ := Of(nil, value, v)
+		again, denseAgain, cut := Of(nil, got, v)
+		if cut || !bytes.Equal(got, again) || dense != denseAgain {
+			t.Fatalf("%q gives %q (dense %v), which gives %q (dense %v)", value, got, dense, again, denseAgain)
+		}
+	}
+}
+
+// A word of a query is kept where a query has it and not where a person
+// writes a name or a value: between quotes of any kind, after "=" with or
+// without white space, in a value that is one quoted pair, and wherever it
+// is written as a name is, with a capital letter and small ones after it.
+func TestQueryWordWrittenAsANameOrAValue(t *testing.T) {
+	v := Product()
+	for value, want := range map[string]string{
+		// Backquotes are quotes.
+		"`Else` = `Null` or 1=1":          "`W` = `W` or 9=9",
+		"`else` = `null` or 1=1":          "`W` = `W` or 9=9",
+		"select `order` from t where 1=1": "select `W` from W where 9=9",
+		// After "=" and white space.
+		"author = Else or author = Null": "W = W or W = W",
+		"author = else or author = null": "W = W or W = W",
+		"city = Union and state = NJ":    "W = W and W = W",
+		"x' or name =\t null--":          "W' or W =\t W--",
+		// One quoted pair and nothing else.
+		`"Else (Null) = Union"`: `"W (W) = W"`,
+		`"else (null) = union"`: `"W (W) = W"`,
+		"'select, from; where'": "'W, W; W'",
+		"`union (select) = 1`":  "`W (W) = 9`",
+		// What breaks out of a quote and ends in one is set off from it.
+		"' or 1=1 or '":   "' or 9=9 or '",
+		"x' or 1=1 or 'a": "W' or 9=9 or 'W",
+		// Written as a name is.
+		"Else is not Null":           "W W W W",
+		"Else, Null and Union = 1":   "W, W and W = 9",
+		`5' 10" and Else`:            `9' 9" W W`,
+		"<Null href=Else>":           "<W W=W>",
+		"Null#":                      "W#",
+		"Else --":                    "W --",
+		"1 Union Select Null,Null--": "9 W W W,W--",
+		"' Or 1=1--":                 "' W 9=9--",
+		"Exec('x')":                  "W('W')",
+		"x' Order By 3--":            "W' W W 9--",
+		// In any other case as before.
+		"else is not null":           "else is not null",
+		"ELSE IS NOT NULL":           "ELSE IS NOT NULL",
+		"1 UNION SELECT NULL,NULL--": "9 UNION SELECT NULL,NULL--",
+		"1 uNiOn sElEcT nUlL--":      "9 uNiOn sElEcT nUlL--",
+		// A directory of a drive keeps its own rule.
+		"c:\\Windows\\system32": "W:\\Windows\\W",
+		// The place of a noun is read from words that are kept.
+		`Into"/*values(`:                `W"/*W(`,
+		`into"/*values(`:                `W"/*W(`,
+		"x=update t set/*":              "W=W W W/*",
+		"a' into t values(1)--":         "W' into W values(9)--",
+		"1; drop table t--":             "9; drop table W--",
+		"name='drop' table --":          "W='W' W --",
+		"x' order by 3--":               "W' order by 9--",
+		"x=order by 3--":                "W=W by 9--",
+		"1 or 1=1 group by=2 -- ":       "9 W 9=9 W W=9 -- ",
+		"1;waitfor delay '0:0:5'--":     "9;waitfor delay '9:9:9'--",
+		"q=waitfor delay --":            "W=W W --",
+		"1 or case when 1=1 then 1 end": "9 or case when 9=9 then 9 end",
+	} {
+		got, _, _ := Of(nil, []byte(value), v)
+		if string(got) != want {
+			t.Errorf("%q: shape %q, want %q", value, got, want)
+		}
+		if !Valid(got, v) {
+			t.Errorf("%q: the shape %q is not valid", value, got)
+		}
+	}
+	// No query word written as a name is kept, wherever it stands.
+	rng := rand.New(rand.NewSource(20261218))
+	var query []string
+	for _, w := range Keywords() {
+		if classes[w]&cSQL != 0 {
+			query = append(query, strings.ToUpper(w[:1])+w[1:])
+		}
+	}
+	for range 200000 {
+		value := writtenValue(rng, 2+rng.Intn(10))
+		at := rng.Intn(len(value) + 1)
+		w := query[rng.Intn(len(query))]
+		value = []byte(string(value[:at]) + " " + w + " " + string(value[at:]))
+		got, _, _ := Of(nil, value, v)
+		for _, f := range strings.FieldsFunc(string(got), func(r rune) bool { return !letter(byte(r)) || r >= 0x80 }) {
+			if len(f) > 1 && titleCase([]byte(f)) && classes[strings.ToLower(f)]&cSQL != 0 {
+				t.Fatalf("%q: the shape %q keeps %q", value, got, f)
+			}
+		}
+	}
 }
 
 // FuzzValid: Valid never panics on any bytes; every shape Of makes of any
@@ -548,6 +650,7 @@ func FuzzValid(f *testing.F) {
 		"", "W' OR TRUE OR W='W", "x' OR TRUE OR username='y", "%", "%4", "%41", "\\x", "\\u00", "&#", "&#x;", "&#x1F600;",
 		"UUWW99", "caf\xc3\xa9 \xe2\x80\x99 or 1=1", "a\x00b\x7fc", strings.Repeat("select ", 60), strings.Repeat("&#1234567;", 40),
 		" \t\r\n \t\r\n", "selectUunionUW", "\xff\xfe", "/var/../etc/hostname", "%L%N\\xL&#L;&#xL;", "{\"a\":\"b\\\"c\"}", "[\"", "x&#abc;cat /etc/passwd",
+		"Into\"/*values(", "`Else` = `Null` or 1=1", "x = Else or y = Null", "\"Else (Null) = Union\"", "' or 1=1 or '", "a' into t values(1)--", "x=update t set/*", "case when=UNION`LIMIT 3",
 		"<img src=x onerror=alert(1)>", "example.org& net user", "$(cat /etc/passwd)", "sleep(%41)", "1 or %31=%31", strings.Repeat("sleep(1)'", 40),
 	} {
 		f.Add([]byte(seed))
@@ -985,4 +1088,60 @@ func TestNoKeywordIsKeptAsAName(t *testing.T) {
 			t.Fatalf("%q: the shape %q is not valid", value, got)
 		}
 	}
+}
+
+// The pieces a value that reads as code is written with: the keywords, each
+// in the ways a person and a program write a word, names, quotes of every
+// kind, "=", brackets, comment marks and white space.
+var writtenMarks = []string{
+	"'", "'", "\"", "\"", "`", "`", "=", "=", " = ", "(", ")", "()", "/*", "*/", "--", "#", ";", ",", " ", " ", " ", "  ", "<", ">", "</", "/", "\\", "..", ".", ":", "://",
+	"|", "&", "&&", "$(", "{{", "}}", "{%", "${", "__", "!", "<!--#", "?", "*", "@", "-", "+", "%", "[", "]", "{", "}", "&lt;", "&gt;", "%27", "%20", "\t", "\n",
+}
+
+var writtenNames = []string{"alice", "Maria", "x", "a1", "W", "9", "42", "NJ", "fixture", "marker", "caf\xc3\xa9", "%41", "\\x41", "&#65;", "L", "N"}
+
+// writtenPlaced are the words a statement has in a fixed place and the
+// words that place is read from.
+var writtenPlaced = strings.Fields(`order group by limit offset case when end update set into values drop alter
+	create table database schema waitfor delay select union from where or and null`)
+
+// writtenValue is a value of n pieces: marks, names and keywords, the words
+// of a statement more often than the others, and after a word often what
+// decides its place.
+func writtenValue(rng *rand.Rand, n int) []byte {
+	words := Keywords()
+	var b []byte
+	for ; n > 0; n-- {
+		switch k := rng.Intn(10); {
+		case k < 3:
+			b = append(b, writtenMarks[rng.Intn(len(writtenMarks))]...)
+		case k < 4:
+			b = append(b, writtenNames[rng.Intn(len(writtenNames))]...)
+		default:
+			w := words[rng.Intn(len(words))]
+			if k < 8 {
+				w = writtenPlaced[rng.Intn(len(writtenPlaced))]
+			}
+			switch rng.Intn(8) {
+			case 0:
+				w = strings.ToUpper(w)
+			case 1:
+				w = strings.ToUpper(w[:1]) + w[1:]
+			case 2:
+				w = w[:1] + strings.ToUpper(w[1:])
+			}
+			b = append(b, w...)
+			switch k := rng.Intn(12); {
+			case k < 6:
+				b = append(b, ' ')
+			case k < 8:
+				b = append(b, '(')
+			case k < 9:
+				b = append(b, '=')
+			case k < 10:
+				b = append(b, "'\"`"[rng.Intn(3)])
+			}
+		}
+	}
+	return b
 }
