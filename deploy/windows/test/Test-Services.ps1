@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Acceptance test of the Windows services on a lab host or a Windows runner
+Acceptance test of the Windows services on a test machine or a Windows runner
 where install.ps1 and install-agent.ps1 have run.
 
 .DESCRIPTION

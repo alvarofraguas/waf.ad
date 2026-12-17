@@ -7,7 +7,8 @@
 // The checks that need Windows itself (a process running as the front door's
 // account is denied notify.env and the pipes, a killed front door is back
 // within five seconds, a thousand forced crashes) are test\Test-Services.ps1,
-// which runs on a lab host or a Windows runner and writes what it measured.
+// which runs on a Windows machine kept for testing or a Windows runner and
+// writes what it measured.
 package windowsdeploy
 
 import (
@@ -541,5 +542,22 @@ func TestSetupProbesTheWebServer(t *testing.T) {
 	}
 	if strings.Contains(text, `$Probes += "http://127.0.0.1:$($pair.Public)/"`) {
 		t.Error("setup.ps1 still probes the public port")
+	}
+}
+
+// The files of the tree say where a test runs by what the machine is for,
+// and name no place of anybody's own.
+func TestTreeNamesNoPlaceOfItsOwn(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, name := range []string{
+		"deploy/windows/deploy_test.go", "deploy/windows/test/Test-Services.ps1", "scripts/package-linux.sh", "scripts/package-windows.sh",
+	} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if regexp.MustCompile(`(?i)\bla` + `b (host|build)\b`).Match(data) {
+			t.Errorf("%s names such a place", name)
+		}
 	}
 }
