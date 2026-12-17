@@ -101,7 +101,7 @@ The shape of a value that passed the front door after its source was refused on 
 {"@timestamp":"2026-12-13","event.kind":"event","event.dataset":"wafad.miss","observer.product":"WAF.ad","observer.type":"waf","host.name":"web-01","wafad.miss.tier":"near","wafad.miss.family":"sqli","wafad.miss.where":"query","wafad.miss.shape":"W' OR TRUE OR W='W","wafad.miss.count":3}
 ```
 
-The line has no source address, no path, no site and no field name. Its `@timestamp` is the day of the record (UTC) and nothing finer: a record holds no time of day, and the line does not add one. It has `host.name` like every line of this file, which is the operator's own; the host name is in no record and in nothing that is sent. To see which requests a shape came from, look at the `wafad.hit` lines of that rule family before it.
+The line has no source address, no path of the site, no site and no field name (of a path, a shape keeps the separators, the depth and the system directories it names from its root). The family is one of the published ones or `other`. Its `@timestamp` is the day of the record (UTC) and nothing finer: a record holds no time of day, and the line does not add one. It has `host.name` like every line of this file, which is the operator's own; the host name is in no record and in nothing that is sent. To see which requests a shape came from, look at the `wafad.hit` lines of that rule family before it.
 
 ### What a line never holds
 

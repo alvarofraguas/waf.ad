@@ -2,151 +2,120 @@
 
 ## Unreleased
 
-### Changed
-
-- **Telemetry is on unless turned off.** The default of `telemetry` is
-  now 2. A host where nobody set it keeps the shapes of request values
-  that passed after their source was refused and, once a day, sends them
-  to the project, sealed, with a usage record of five words (operating
-  system, product version, rules update, kind of web server, age range
-  of the install). No request, path, address or name is in a message,
-  and nothing says which host sent it. Nothing is sent in the first 24
-  hours after an install or an upgrade to this version, and nothing
-  without `telemetry.pub`, which a verified install places.
-  `agent settings -dir DIR telemetry 0` turns it off, `1` keeps the
-  shapes on the host only, and `agent misses -dir DIR` prints what would
-  be sent. A pack can set the level for its hosts, and one that pins the
-  host settings decides alone (SPEC sections 6.11 and 11.5).
-
-- **Telemetry: a shape says less.** A shape now keeps a word only when it
-  is a reviewed keyword and stands where its language has it: a function
-  before its bracket, a tag after `<`, a scheme before `://`, a system
-  directory from the root of a path, a command after `;`, and the words of
-  a query only in a value written as one. A keyword anywhere else is `W`
-  like any other word, so a sentence made of such words gives no record.
-  An escape that stands for a letter or a digit is no longer kept as it
-  was sent: `%61%6c%69` is `%L`. A value that is a JSON document keeps no
-  name and one `W` for each string. A shape is valid exactly when reducing
-  it changes nothing, so a reader can check that it holds nothing the
-  reducer would not have kept. `telemetry/shape/words.txt` now holds only
-  the words of the patterns that are not keywords, and such a word is kept
-  only as a function that is called (SPEC section 6.11).
-
-- **Telemetry: less is read.** The value of `Cookie`, `Set-Cookie`,
-  `Authorization` and `Proxy-Authorization`, and of a header whose name
-  says it holds a secret, is never read for a shape. A JSON value is left
-  unread when any key around it names a secret, not only the nearest one,
-  and so is the content of an uploaded file. Of a refused path or header
-  value the shape now covers what the rule matched and 16 bytes on each
-  side; the rest is one `W` (SPEC section 6.11).
-
-- **Telemetry: bounds and files.** A proven record is made only of what
-  the source that sent a page a command pattern had forwarded to it, and a
-  front door computes a shape only for a request that can give a record.
-  One source gives at most 32 new records a day; 50 of the day's 200 are
-  left to the proven tier and to refusals marked as wrong; a full table
-  lets its oldest entry go instead of refusing a new one. `misses.json`
-  holds the day before for one day more, is written without HTML escapes
-  and fits its bound with every table full. With `telemetry` 0 the agent
-  removes its store, `wrong.offered` and the front doors' `misses.json`,
-  also when it starts at 0. A refusal marked as wrong is no longer lost
-  when the day is full or while the agent takes the file. The agent
-  writes into a front door's directory without following a link or
-  waiting on a FIFO, and reads every file there the same way: the
-  records of the day, the level, the probation record of the automated
-  patterns and the record of the pack in force. A `wafad.miss` line
-  carries the day and no time of
-  day (SPEC sections 6.11 and 13.2).
-
 ### Added
 
-- **Telemetry: sending.** With `telemetry` 2 and `telemetry.pub` in the
-  agent's directory, the agent seals the day's records and hands the
-  sealed bytes to the notifier, which posts them to
-  `https://in.waf.ad/v1/batch` with two fixed headers and nothing else.
-  Three kinds of message, each alone and at its own random time of the
-  day: the shapes that passed, the refusals marked as wrong, and the
-  usage record of five words. At most 12 batches a day; a full batch or
-  one with a `proven` record leaves after 5 to 60 minutes. Nothing leaves
-  in the first 24 hours after the setting first reads 2. A message that
-  was not taken waits in a bounded spool for at most 3 days. A record
-  leaves once: a restart between taking, sealing and keeping loses none
-  and repeats none. `agent status` says the level, whether the key is
-  there, when sending starts, the day of the last message taken and how
-  many wait (SPEC section 6.11).
-- **Telemetry: the key comes with the release.** The agent's installer
-  and upgrade script, on Linux and Windows, place `telemetry.pub` when
-  the signed manifest lists it, and print a short notice when the level
-  in force is 2. The integrity record covers the key. Both keys a
-  release may ship, this one and `rules-auto.pub`, are checked before
-  either is placed: a key file the manifest does not list, and a
-  manifest that lists a key whose file the bundle lacks, stop the
-  install or the upgrade with nothing changed.
-- **Telemetry: the day's counts of automated patterns.** With
-  `telemetry` 1 or 2 the agent keeps, for each pattern of the automated
-  rules update in force and each day, one `hits` record: the pattern's
-  id, what the host does on its hits (`observe`, `waiting`, `refuse` or
-  `held`) and how many requests it matched over all front doors, also
-  when that is 0. It is taken once, a few minutes after the day ended,
-  and only for a day the level was above 0 from its start. `agent
-  misses` prints the records; at 2 they leave in the day's batches of
-  shapes, under the same rules: each once, the most counted first, at
-  most 12 batches a day. `telemetry/batch` reads and writes the state
-  `waiting`. A match of an automated pattern that does not refuse is
-  not a refusal for the shapes either: it starts no `near` record and
-  keeps no shape, and only a refusal can be marked as wrong. A refusal
-  by an automated pattern is recorded under the family its id names
-  (SPEC sections 6.11 and 11.6).
-- **Refused wrongly.** The notice of a refused request whose shape the
-  host kept offers a **Refused wrongly** button: what
-  `agent report -wrong` does, from the chat.
-- **Rules updates from the project's own name.** The notifier asks
-  `https://in.waf.ad/v1/rules` first and reads the file from the
-  repository when that does not answer, and the same for the automated
-  update at `https://in.waf.ad/v1/rules-auto`. The signature decides, as
-  before.
-- **Telemetry: the shared parts.** The format of what a host records and
-  sends when `telemetry` is 1 or 2, as public packages that import nothing
-  else of the repository, so that whoever reads a message uses the code
-  that wrote it. `telemetry/shape` reduces a value to its shape and checks
-  that a shape holds only its alphabet and public words; a shape is now at
-  most 256 bytes. `telemetry/batch` writes and reads the records (`miss`,
-  `wrong`, `hits`) and the daily usage record, refuses every field and
-  value the format does not name, and pads a message to 1, 4 or 16 KiB.
-  `telemetry/seal` seals a padded message with HPKE to the public key in
-  `telemetry.pub`, a hybrid of ML-KEM-768 and X25519, and opens one.
-  `telemetry/check` loads a rule part and says which patterns a value
-  matches, with the front door's own matcher, which is now the public
-  package `rulematch`; the front door matches as before. `rulematch` also
-  holds the one fold of a pattern's bytes and the one reading of a
-  family from an id, which the pack reader uses for the size and the
-  content of an automated pattern (SPEC section 6.11).
-
-- **Telemetry: one vocabulary for a version.** A shape is made and checked
-  with a word list fixed for the version of the product, the same on every
-  host: the words of the published rule part and the keyword list
-  (`telemetry/shape/words.txt`, generated, embedded in the programs,
-  `shape.Product()`). A pattern of the operator's own pack adds no word. The
-  `pack` field of a message is now only the project's rules update in force,
-  written `u12`, `u0` with none: nothing of the operator's own pack is in a
-  message, in `agent misses` or in `agent report` (SPEC section 6.11).
-- **Telemetry: recording on the host.** With `telemetry` 1 or 2 a front
-  door keeps the shape of a value that passed after its source was refused
-  by a pattern on the same path in the 10 minutes before (tier `near`), and
-  the shapes that passed to a page in the 5 minutes before a shell or a new
-  file of the site was tied to it (tier `proven`). A path that takes
-  credentials and a field named as a secret are never read. The same shape
-  is one record with a count; at most 8 different shapes for one source and
-  path in an hour and 200 for the host in a day. The agent tells each front
-  door the level in force (`telemetry.json` in its state directory), takes
-  the records, keeps 7 days of them, and writes each to the event file as a
-  `wafad.miss` line (`docs/siem.md`). `agent misses -dir DIR` prints them
-  as the batches that would hold them. `agent report -dir DIR CASE` prints
-  a refusal as a report: the rule, the place, the versions and the shape of
-  the refused value, with a link to the new issue form "A request was
-  refused that should not have been"; `-wrong` keeps it with the day's
-  records. Nothing is sent by this release, and with the setting at 0,
-  which is the default, no shape is computed (SPEC section 6.11).
+- **Telemetry.** A host keeps the shape of a request value that passed
+  the front door when it should have been refused, and sends it to the
+  project, sealed, so that the next rules are written from what the
+  current ones let through. The setting is `telemetry`, a threshold of the
+  pack and a host setting: 0 records nothing and sends nothing, 1 keeps
+  the shapes on the host and in the operator's own log, 2 also sends
+  them. It is 2 on a host where nobody set it (SPEC sections 6.11 and
+  11.5).
+  - **The operator is told.** When the level first reads 2 the agent opens
+    one `alert_only` case (`host.telemetry-on`): telemetry is on, what is
+    sent, the day the first messages leave and how to turn it off. A host
+    is told once; again only after the level went below 2 and came back,
+    or when a host that had no key got one. `agent status` and the notice
+    of the install and upgrade scripts, on Linux and Windows, say the
+    same. `agent settings -dir DIR telemetry 0` turns it off, `1` keeps
+    the shapes on the host, and `agent misses -dir DIR` prints what would
+    be sent. A pack can set the level for its hosts, and on a host whose
+    pack pins the host settings every notice names the setting of the
+    pack, because the command changes nothing there.
+  - **When a shape is recorded.** In two cases. *Near:* a source was
+    refused by a pattern on a path, and within 10 minutes the same source
+    gets a request through to the same path with a value whose shape is
+    dense. *Proven:* a shell or a new file of the site is tied to a page,
+    and the source that sent that page a command pattern had requests
+    forwarded to it in the 5 minutes before. The same shape in the same
+    place is one record with a count. One source gives at most 32 new
+    records a day and a host keeps 200 a day, 50 of them left to the
+    proven tier and to refusals marked as wrong; the agent keeps 7 days.
+  - **What is never read.** A path that takes credentials; a field whose
+    name says it holds a secret, in the languages forms are written in,
+    and every value under such a key of a JSON body; the content of an
+    uploaded file; the value of `Cookie`, `Set-Cookie`, `Authorization`,
+    `Proxy-Authorization` and of a header named as a secret. Of a refused
+    path or header value the shape covers what the rule matched and 16
+    bytes on each side.
+  - **What a shape is.** The punctuation of one value, with `W` for each
+    word and `9` for each number. A word is kept only as syntax: a
+    reviewed keyword where its language has it (a function before its
+    bracket, a tag after `<`, a scheme before `://`, a system directory
+    from the root of a path, a command after `;` with its argument, the
+    words of a query in a value written as one). A keyword that is also an
+    ordinary word, a field of a form or the name of a product has a
+    narrower place: `version()` and `count(*)` are kept and `Version(2)`
+    is `W(9)`; `order by 9` is kept and `order = 5` is `W = 9`. An escape
+    that stands for a letter or a digit is part of its word
+    (`%61%6c%69` is `%L`), and a JSON document keeps no name and one `W`
+    for each string. Of a path a shape shows the separators, the depth
+    and the system directories of the list. A shape is at most 256 bytes,
+    and it is valid exactly when reducing it changes nothing, so a reader
+    can check that it holds nothing the reducer would not have kept.
+  - **One vocabulary for a version.** The keywords
+    (`telemetry/shape/keywords.go`) and 16 names of functions from the
+    published rule part (`telemetry/shape/words.txt`, generated, with the
+    reviewed list of what it leaves out in `excluded.txt`) are the same on
+    every host of a version. A pattern of the operator's own pack adds no
+    word.
+  - **The records.** `miss`: tier, rule family, place, shape and count.
+    `wrong`: a refusal the operator marked as wrong, as the id of the
+    pattern, the place and the shape of the refused value. `hits`: for
+    each pattern of the automated rules update in force and each day, its
+    id, what the host does on its hits and the range it was seen in (`0`,
+    `1-9`, `10-99`, `100+`), counted only where shapes are read. The
+    usage record, a message of its own: operating system, product
+    version, whether a rules update is in force, kind of web server and
+    the age range of the install; with one version there are at most 96
+    different ones. Nothing in a message comes from the operator's own
+    pack: a family is one of the 16 published ones or `other`, and a
+    pattern id is one the project published or `own`. No message names
+    the host, the site or a visitor.
+  - **Sealing and sending.** A message is padded to 1, 4 or 16 KiB and
+    sealed with HPKE to `telemetry.pub`, a hybrid of ML-KEM-768 and
+    X25519. The installer and the upgrade script place that key when the
+    signed manifest of the release lists it, and the integrity record
+    covers it; a host without it sends nothing. The agent seals and makes
+    no outbound call: the notifier posts the sealed bytes to
+    `https://in.waf.ad/v1/batch` with two fixed headers and nothing else.
+    The 24 hours before the first send begin when the level reads 2, the
+    key is there and the operator was told; the first messages leave on
+    the first day (UTC) that begins after them, and no miss or count of a
+    day that had begun before they did leaves the host. The three kinds
+    of message (shapes and ranges, marked refusals, the usage record)
+    each have a random minute of the day of their own; a kind whose
+    minute passed while the agent did not run gets a new one in what is
+    left of the day, and two kinds are never sealed in one pass. At most
+    12 batches a day; a full batch or one with a `proven` record leaves
+    after 5 to 60 minutes. A message that was not taken waits in a
+    bounded spool for at most 3 days, and a record leaves once: a restart
+    between taking, sealing and keeping loses none and repeats none.
+  - **A refusal that was wrong.** `agent report -dir DIR CASE` prints a
+    refusal as a report (the rule, the place, the versions and the shape
+    of the refused value) with a link to the issue form "A request was
+    refused that should not have been", which takes the shape as plain
+    text; `-wrong` keeps it with the day's records, and the notice of
+    such a case offers a **Refused wrongly** button that does the same
+    from the chat.
+  - **At 0.** No shape is computed. The agent removes its store,
+    `wrong.offered` and the front doors' `misses.json`, also when it
+    starts at 0; `sending.json` keeps two days (the first run and the
+    last message taken) and no case names a kept shape.
+  - **On the host.** The agent tells each front door the level
+    (`telemetry.json` in its state directory) and reads and writes there
+    without following a link or waiting on a FIFO. Each record is also a
+    `wafad.miss` line of the event file, with the day and no time of day
+    (`docs/siem.md`).
+  - **The shared parts.** What makes a shape, checks one, writes and
+    reads a message and seals it is in public packages that import
+    nothing else of the repository, so that whoever reads a message uses
+    the code that wrote it: `telemetry/shape`, `telemetry/batch`,
+    `telemetry/seal`. `telemetry/check` says which patterns of a rule
+    part a value matches, with the front door's own matcher, the public
+    package `rulematch`, which also holds the one fold of a pattern's
+    bytes and the one reading of a family from an id.
 
 - **37 more front-door patterns** (1218 in all). Java reflection and type
   references written as a call (`forName('`, `getMethod('`, `loadClass('`,
@@ -157,10 +126,11 @@
   search for the same words, a relative link and a posted stack trace do
   not match. The notes in `packs/README.md` say what each one leaves alone.
 
-- **Rules updates.** Between two packs a host now takes the project's
+- **Rules updates.** Between two packs a host takes the project's
   current pattern list by itself. Once a day the agent asks the notifier
-  for the published file (`packs/rules/core.rules` of this repository); the
-  agent verifies its signature with `rules.pub`, the release key the
+  for the published file, which the notifier reads from the project's own
+  name (`https://in.waf.ad/v1/rules`) and, when that does not answer, from
+  this repository (`packs/rules/core.rules`); the agent verifies its signature with `rules.pub`, the release key the
   installer places, and each front door verifies it again and lays its
   patterns over those of the pack. An update carries patterns only: every
   action, threshold and allowlist stays in the operator's signed pack. A
@@ -171,7 +141,7 @@
   a file by hand; `packsign sign-rules` and `verify-rules` write and check
   one (SPEC section 11.6, `docs/release.md`).
 - **Rules updates from a second key that start in observe.** Between two
-  releases a host can now also take patterns signed with a second key, the
+  releases a host also takes patterns signed with a second key, the
   automation key (`rules-auto.pub`, placed by the installer from a release
   that ships one; a host without it takes none). The host gives that key
   less than the release key.
@@ -234,9 +204,15 @@
     update off; `packsign sign-auto-rules` and `verify-auto-rules` write
     and check one. A front door told to read again takes an automated
     file that changed, also under the same sequence. The release-key
-    update works as before. A notifier of an earlier version gives the
+    update is taken the same with or without the second key.
+  - The automated update is read from the public repository and from
+    nowhere else (`packs/rules/auto.rules`): the file every host reads is
+    the file anybody can read. A notifier of an earlier version gives the
     automated question no answer: the agent asks it again once a day,
-    with one log line a day and no case (SPEC section 11.6,
+    with one log line a day and no case.
+  - A match that refuses nothing is counted, per pattern and day, where
+    shapes are read, and with `telemetry` at 1 or 2 the agent keeps the
+    range of each count as a `hits` record (SPEC sections 6.11 and 11.6,
     `docs/release.md`).
 - **24 more front-door patterns** (1289 in all): a `..` segment with a space
   after it, and a document type whose `SYSTEM` identifier is a local
@@ -859,7 +835,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   makes a draft with the Linux archives only; `scripts/publish-windows.sh`
   adds the Authenticode-signed Windows archive and the signed manifest from
   the operator's machine after checking both, then publishes.
-- **Release verification is the default** (review S-49). `install.sh`,
+- **Release verification is the default**. `install.sh`,
   `install-agent.sh`, `setup.sh` and their Windows counterparts stop unless
   they are given `--manifest SHA256SUMS --release-pub release.pub`
   (`-Manifest`, `-ReleasePub`), or `--unverified` (`-Unverified`) for a
@@ -871,18 +847,18 @@ First public beta release of WAF.ad (GNU AGPLv3).
   `packsign.exe` only when its Authenticode signature is valid, and every
   Windows program must be Authenticode-signed (`-SignerThumbprint` pins the
   certificate).
-- **`scripts/publish-windows.sh` takes `--sign RELEASE.key`** (review S-50):
+- **`scripts/publish-windows.sh` takes `--sign RELEASE.key`**:
   it signs `SHA256SUMS.archives`, so the archives and packages are covered
   by the release signature, and it checks each draft archive file by file
   against the operator's signed build before publishing.
 - **CI**: the shellcheck download is checked against its pinned SHA-256,
   PSScriptAnalyzer is installed at a pinned version, no checkout keeps the
   job token, and the weekly govulncheck runs
-  without the setup-go cache (review S-57). `release.sh --sign` no longer
+  without the setup-go cache. `release.sh --sign` no longer
   signs with a packsign found on `PATH`, and `package-linux.sh` refuses Go
   settings that would skip the checksum database for the pinned nFPM.
 - **Host and origin entries are stored in the form they are looked up**
-  (review S-69). The host record name and `site-hosts`, `cors-origins`,
+. The host record name and `site-hosts`, `cors-origins`,
   `redirect` and `script-hosts` entries are read the same way by the pack
   check and the front door: lower case, no trailing dot, a name in another
   script in its `xn--` form, and the port apart. A `site-hosts` entry with a
@@ -899,7 +875,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   list and the entry; for a pack already in force the agent names it in its
   `pack.problems` case and the front door leaves the entry out.
 - **A path template that matches no request is refused when a pack is
-  signed** (review S-70). The front door compares templates with the
+  signed**. The front door compares templates with the
   request path after decoding it, splitting it at `/` and `\`, dropping
   `;parameters` and resolving `.` and `..`, so a template segment that is
   `.` or `..`, or holds `;`, `\` or a `%XX` escape, protected nothing. The
@@ -909,8 +885,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
 
 ### Fixed
 
-- **The file checks are bounded and run off the agent's pass** (review
-  S-59): the script-hash check and the secret scan read only regular files,
+- **The file checks are bounded and run off the agent's pass**: the script-hash check and the secret scan read only regular files,
   opened without following a link and without waiting, and take the size
   from the open file. A script or page file over 16 MiB, or one that cannot
   be read in two seconds, is not hashed and is reported as one
@@ -922,7 +897,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   feed, ending timed actions and sending the heartbeat while they read. A
   check that cannot run, or does not come back, is one `needs_help` case
   (`check_not_run`) that ends when the check runs again.
-- **A Windows process no longer names its own unit** (review S-61): the
+- **A Windows process no longer names its own unit**: the
   unit of a Sysmon event comes from the account of the process's token (an
   application pool identity), then from the process that started it, then
   from the IIS worker list, then from the full path of a service's program.
@@ -931,34 +906,32 @@ First public beta release of WAF.ad (GNU AGPLv3).
   service manager started it. A unit that only a file name or a command
   line names is not acted on: what the process would have raised is one
   `needs_help` case that names no unit, and no containment runs.
-- **New scripts with a space or a non-ASCII byte in the name** (review
-  S-62): the audit reader decodes the names auditd writes as hex, so the
+- **New scripts with a space or a non-ASCII byte in the name**: the audit reader decodes the names auditd writes as hex, so the
   new-script rule sees them, and a site root with such a character keeps
   its working directory.
-- **The persistence check and a user's own `authorized_keys`** (review
-  S-63): the file is opened without following a link and without waiting,
+- **The persistence check and a user's own `authorized_keys`**: the file is opened without following a link and without waiting,
   and read only when it is a regular file, at most 1 MiB and 512 lines. A
   file that is a link, a FIFO or a device, one that is larger, and one that
   cannot be read are each one item, so they are reported once and can be
   accepted with `agent baseline -accept`; they no longer stop the pass or
   switch the check off. More than eight new lines in one file are one case.
-- **Identity of an `authorized_keys` line** (review S-64): a line is
+- **Identity of an `authorized_keys` line**: a line is
   identified by the key the SSH server reads from it: the key at the start
   of the line or after its options, read with their quotes. Key-shaped text
   inside an option is not the key, and a blob of another type than the line
   names is no key.
-- **32-bit connects through `socketcall`** (review S-71): the audit reader
+- **32-bit connects through `socketcall`**: the audit reader
   reads them like any other connect.
-- **An approved script hash approves one file** (review S-72): a hash in
+- **An approved script hash approves one file**: a hash in
   `file_hashes` approves a change to the file it is published for. The same
   content written over another page is reported. The code fix reads
   `file_hashes` the same way: content is the site's own, and may be sent
   for a fix, only when its hash is published for that file.
-- **A shell left to process 1** (review S-73): a shell, tool or database
+- **A shell left to process 1**: a shell, tool or database
   client whose process and parent are both gone, started outside any login
   session under the account a site unit runs as, is one `needs_help` case
   per program and day. Nothing is held for it.
-- **One audit reader** (review S-75): the agent reads the Linux audit log
+- **One audit reader**: the agent reads the Linux audit log
   through `internal/execfeed`, the reader the Windows path already used, and
   its own parser is gone. The shell rule now reads one list: the shells of
   the shell-deny profile, interpreters, transfer tools started by a web
@@ -968,7 +941,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   control-group path, so a group made below a unit cannot carry another
   unit's name, and a Windows shell under another file name is known by the
   name it was built with.
-- **A Windows upgrade that stops half way** (review S-66):
+- **A Windows upgrade that stops half way**:
   `upgrade-frontdoor.ps1` and `upgrade-agent.ps1` stopped the services,
   moved the programs and started the services as separate steps, so a move
   refused by a file lock or another program, or a process that outlived its
@@ -979,7 +952,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   path out. The way back after a failed check sets the failed program aside
   instead of deleting it first. Such an upgrade exits 3 with the previous
   programs running.
-- **Upgrades record only what they replaced** (review S-74):
+- **Upgrades record only what they replaced**:
   `upgrade-agent.sh`, `upgrade-agent.ps1`, `setup.sh --upgrade`
   (`wea-setup --upgrade`) and `setup.ps1 -Upgrade` ran a full
   `integrity -accept`, which also accepted any other file that differed
@@ -988,12 +961,12 @@ First public beta release of WAF.ad (GNU AGPLv3).
   program, and on Linux each unit file, that is now the release's), so a
   change nobody made on purpose stays drift. With no record yet, nothing is
   accepted: the agent writes the first record on its first pass.
-- **A manifest hash vouches for the file it names** (review S-74): release
+- **A manifest hash vouches for the file it names**: release
   verification accepted a program whose SHA-256 was on any line of
   `SHA256SUMS`. The hash must now be listed for that program
   (`windows-amd64/NAME`, `linux-ARCH/NAME`), so another file of a signed
   release does not pass under a program's name.
-- **The Windows permission profile never follows a link** (review S-58):
+- **The Windows permission profile never follows a link**:
   the profile wrote its access-list entries by path name, so an entry for
   a directory that had been replaced by a junction landed on the directory
   the junction led to. Each directory is now opened as itself, refused when
@@ -1006,7 +979,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   directory, its program directory or the Windows directory. A site root
   or writable directory that is itself a mount point or a link is no
   longer profiled; name the directory it leads to.
-- **The owner of a file cannot undo the Windows profile** (review S-67):
+- **The owner of a file cannot undo the Windows profile**:
   the profile adds an inherited `OWNER RIGHTS` entry (read permissions
   only) on the site root and on each writable directory, so a unit that
   owns the files it creates there cannot change their access lists and
@@ -1014,8 +987,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   taken back like the others; while a profile is applied, other accounts
   that own files below those directories change their permissions through
   the rights their own entries give them, not as owner.
-- **The agent checks who serves a front door's operator pipe** (review
-  S-65): on Windows the agent now reads the account of the process behind
+- **The agent checks who serves a front door's operator pipe**: on Windows the agent now reads the account of the process behind
   the pipe before it sends a block, an unblock or an edge fix, and sends
   nothing unless it is that port's front door service account
   (`NT SERVICE\wea-frontdoor-PORT`) or LocalSystem. A pipe held by another
@@ -1024,25 +996,25 @@ First public beta release of WAF.ad (GNU AGPLv3).
   without its entry for good: it logs who holds the name and tries again
   every five seconds until the entry is its own (on Linux too, for a socket
   that could not be opened).
-- **winget is started by its full path or not at all** (review S-68): the
+- **winget is started by its full path or not at all**: the
   agent no longer falls back to a `winget.exe` found through the search
   path. Without the App Installer package under `Program Files\WindowsApps`
   the host has one `needs_help` case and no winget command is run. Of
   several installed App Installer versions the highest is used, compared
-  as a version (review S-77). `sc.exe`, `reg.exe`, `wusa.exe`, `expand.exe`
+  as a version. `sc.exe`, `reg.exe`, `wusa.exe`, `expand.exe`
   and `systeminfo.exe` of the permission profile, the service hold and the
   update install are started from `%SystemRoot%\System32` by full path.
-- **Update packages must be signed by Microsoft** (review S-77): an `.msu`
+- **Update packages must be signed by Microsoft**: an `.msu`
   in the updates directory was accepted with any signature the host
   trusts. Its signer must now lead to a Microsoft root.
-- **winget dependencies on a Windows in another language** (review S-77):
+- **winget dependencies on a Windows in another language**:
   the dependency list of a manifest was found by its English heading only.
   A manifest without the English headings is now read by its layout, and a
   nested list in it refuses the install like a named dependency.
-- **Certificate store key handle** (review S-76): the front door refuses a
+- **Certificate store key handle**: the front door refuses a
   key handle Windows did not hand over instead of signing with a handle
   that is freed with the certificate context.
-- **Crash output of the last run** (review S-78): a Windows service read
+- **Crash output of the last run**: a Windows service read
   the whole `.crash` file to copy its last 64 KiB to the log; it now reads
   only that end. `service.Faults` names a log file that could not be opened
   under the service manager and resource caps that are not in force, for a
@@ -1058,23 +1030,23 @@ First public beta release of WAF.ad (GNU AGPLv3).
   the drift it leaves. The running agent sees a new record on its next tick
   instead of at the next scheduled pass, so the heartbeat no longer says
   "failed" until a restart.
-- **Secrets on the command line during setup** (review S-48): `setup.sh`
+- **Secrets on the command line during setup**: `setup.sh`
   wrote the bot token and the Ollama key into notify.env with awk, so both
   were in the argv the execve audit rule records. notify.env is now written
   with shell builtins only, and a value with a line break is refused.
-- **Package upgrade left the old programs running** (review S-51):
+- **Package upgrade left the old programs running**:
   `wea-setup --upgrade` found the new programs already in place and stopped.
   It now passes `--restart` to `upgrade-frontdoor.sh` and `upgrade-agent.sh`,
   which restart the front doors one at a time, the supervisor, the agent
   and the notifier, and check them. The package says so after an upgrade.
-- **Pre-created ProgramData directories** (review S-47): `install.ps1` and
+- **Pre-created ProgramData directories**: `install.ps1` and
   `install-agent.ps1` refuse a data or log directory that is, or holds, a
   junction or symbolic link, and make Administrators the owner of it and of
   everything in it before replacing its access list.
-- **A custom `-InstallDir` kept its parent's access** (review S-54): the
+- **A custom `-InstallDir` kept its parent's access**: the
   programs' directory gets the access Program Files gives (Administrators
   and SYSTEM full, users read and execute), wherever it is.
-- **Unit hardening** (review S-53 and the install review's systemd list):
+- **Unit hardening**:
   `wea-notify.service` gets a system call filter, `MemoryDenyWriteExecute`,
   `RestrictNamespaces`, `RestrictRealtime`, `ProtectKernelLogs`,
   `ProtectClock`, `ProtectHostname`, `ProtectProc=invisible` and
@@ -1084,7 +1056,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   `IPAddressDeny=any`. `systemd-analyze verify` runs on the agent's units
   where it is installed.
 - **Two-operator signing did not cover the site part, and no host could
-  require it** (review S-30): `packsign cosign` now signs both parts, and a
+  require it**: `packsign cosign` now signs both parts, and a
   co-signature counts towards the threshold only when it covers both, so
   one operator cannot put another site part (arming, trusted networks,
   auto sites) under a rule part two signed. The agent configuration gains
@@ -1092,38 +1064,38 @@ First public beta release of WAF.ad (GNU AGPLv3).
   -config` apply it. A number above the accepted keys refuses new packs and
   opens one `needs_help` case.
 - **`agent restore` could bring back a retired key and lower the sequence
-  floor** (review S-31): the pack state is now merged, not replaced. Every
+  floor**: the pack state is now merged, not replaced. Every
   retirement stays, the higher sequence and the higher signature threshold
   stay, and the host's own `host.pack` stays when its pack stays in force.
 - **Egress deny lapsed after a unit restart, and one stopped unit voided
-  the table** (review S-32): a unit with no cgroup is left out of the
+  the table**: a unit with no cgroup is left out of the
   table, and the table is loaded again on the agent's next pass when a site
   unit's cgroup appears, goes or is made again.
-- **An armed `block_ip` never ran and said nothing** (review S-26): a
+- **An armed `block_ip` never ran and said nothing**: a
   front-door hit may not trigger it (SPEC section 5). The hit's case now
   says the source was not blocked, and one `needs_help` case per rule names
   the arming that cannot run.
 - **A forbidden phrase inside a SQL string could trigger `hold_service`**
-  (review S-23): the statement reader reads each engine's quoting, and an
+: the statement reader reads each engine's quoting, and an
   armed hold runs only for a phrase in the statement's code under every
   reading. A phrase only inside a quoted string still opens the alert and
   says so.
-- **Package rollback had no simulation** (review S-24): an undo or an
+- **Package rollback had no simulation**: an undo or an
   automatic rollback (apt, dnf) runs the installer's simulation of the
   downgrade first and downgrades nothing when it would change another
   package. The automatic rollback takes the notifier's probe answer only
   when it holds one status for each address probed.
-- **`packsnap` dropped CSAF fixes for module-stream rpms** (review S-34):
+- **`packsnap` dropped CSAF fixes for module-stream rpms**:
   a release such as `1.module+el9.3.0+...` or `1.module_el9...` is now read
   as a build for el9.
-- **`packsign` echoed the passphrase** (review S-36): the echo is off while
+- **`packsign` echoed the passphrase**: the echo is off while
   it is typed at a terminal. New key files use 600000 PBKDF2 rounds (files
   with 100000 still open), and a key file naming fewer than 100000 or more
   than 10000000 is refused before the passphrase is asked for.
-- **A stale pack lock could admit two writers** (review S-37): the lock is
+- **A stale pack lock could admit two writers**: the lock is
   now the operating system's lock on `pack.lock` (flock, LockFileEx), let go
   when its holder ends, and never removed as stale.
-- **`packsnap` printed inventory text unescaped** (review S-38): control
+- **`packsnap` printed inventory text unescaped**: control
   bytes, C1 codes, bidi controls and line separators from inventories and
   feeds are printed as escapes.
 - **The persistence baseline could not be recorded again**: a service the
@@ -1131,7 +1103,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   FILE -accept` records the host's persistence items as they are now; the
   running agent reads it on its next scheduled pass and ends the cases of
   the items it now holds.
-- **Path marks missed spellings IIS serves as the same page** (review S-07):
+- **Path marks missed spellings IIS serves as the same page**:
   `/page.aspx/extra` (PATH_INFO, also `.php` and the other script
   extensions), an ASP.NET cookieless segment `(S(...))`, a trailing dot or
   encoded space, and the `::$DATA` stream reached a `requires_session` page
@@ -1141,7 +1113,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   site whose visitors use cookieless sessions lists the cookieless form of an
   excepted path as a template of its own (`/{s}/api/*`).
 - **One source could fill the body hold, and unheld bodies skipped the field
-  checks** (review S-08): the hold was taken for the whole Content-Length
+  checks**: the hold was taken for the whole Content-Length
   when a request began, so 64 slow connections pinned the 64 MiB hold and
   every other body was streamed past the forbidden-field, base64 and account
   checks. The hold is now taken as the bytes arrive; one source takes at
@@ -1153,20 +1125,19 @@ First public beta release of WAF.ad (GNU AGPLv3).
   the limit, 503 hold full, 408 too slow) instead of streaming it unread;
   `refuse-unheld-checked: 0` lets such bodies stream as before, and a path
   marked `upload` always streams.
-- **Login and volume counters skipped responses that ended early** (review
-  S-10): a client that closed the connection as soon as it had the status of
+- **Login and volume counters skipped responses that ended early**: a client that closed the connection as soon as it had the status of
   a failed login was never counted, so it could guess without limit; the
   same held for the per-source volume. Both counters now see every answered
   request however its relay ends, and a login response not relayed to its
   end counts as a failure. One source can no longer flush the volume table
   with requests to many paths: it keeps at most 256 entries, and an entry
   over a threshold is the last one dropped.
-- **Login-abuse gaps** (review S-11): only POST-like requests were counted
+- **Login-abuse gaps**: only POST-like requests were counted
   and refused, so credentials sent in a GET query or an Authorization
   header were not; they are now. Any request to the second-step path ended
   the wait for the second step; now only one that went through does, and a
   wrong second-step code counts as a failed attempt.
-- **Short forwarding-header strip list** (review S-13): where the front door
+- **Short forwarding-header strip list**: where the front door
   sets X-Forwarded-For (Windows), it now also removes the `X-Client-IP`
   family (`Client-IP`, `True-Client-IP`, `X-Cluster-Client-IP`,
   `CF-Connecting-IP`, `X-Originating-IP`, `X-Remote-Addr` and others), the
@@ -1178,7 +1149,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   still forwarded, and the request is now also judged as that method. A
   header pattern also matches the header's `_` spelling.
 - **Front door memory outside its budget, idle WebSocket tunnels, a POST
-  sent twice** (review S-14): a decompressed request body and a decoded
+  sent twice**: a decompressed request body and a decoded
   base64 or UTF-16 copy were matched as whole copies made outside the hold,
   so a 4 KiB gzip body cost tens of megabytes; they are now matched window
   by window, and the copy a held body's fields are read into is taken from
@@ -1189,8 +1160,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   longer sent to the web server a second time when a kept connection closes
   without an answer; before it is sent on a kept connection, the connection
   is checked to be open, so a POST still finds a live one.
-- **Body fields could be read differently from the web server** (review
-  S-09): a Content-Type with "json" anywhere in it (`...urlencoded; x=json`)
+- **Body fields could be read differently from the web server**: a Content-Type with "json" anywhere in it (`...urlencoded; x=json`)
   made a form body be read as JSON, so its forbidden fields were not seen.
   The body is now split by its media type. Field names in forbidden-fields,
   base64-fields and login-account-field are matched without regard to case
@@ -1200,7 +1170,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   and read decoded; one in a character set the front door does not read
   (EBCDIC, UTF-7, an unknown name), or a UTF-16 body too large to hold, is
   refused 415 under the new rule `request.charset`.
-- **Renewing the watcher certificate locked the host out** (review S-05):
+- **Renewing the watcher certificate locked the host out**:
   the watcher issued the renewed certificate but kept the old fingerprint,
   so every later check-in was refused and the host showed as silent. The
   watcher now records the renewed certificate. The notifier also renews
@@ -1208,36 +1178,36 @@ First public beta release of WAF.ad (GNU AGPLv3).
   certificate against the pinned authority, and with a token set enrolls
   again when its certificate is refused or expired, keeping the old one if
   that fails.
-- **`agent upgrade` compared version stamps as text** (review S-03): it
+- **`agent upgrade` compared version stamps as text**: it
   refused v1.0.0 over any release candidate and rc.10 over rc.9, and took
   v1.9.0 over v1.10.0. Stamps are now compared as versions, and a stamp
   that is not one is refused.
-- **Posture plan could hand a setuid file to root** (review S-01): a code
+- **Posture plan could hand a setuid file to root**: a code
   file the web account owned and could write was planned "owner -> code
   owner" with its mode kept, setuid and setgid included, so an approved or
   auto-applied plan made it a root-owned setuid file. Such a file is now
   reported with no plan, and the applier refuses any plan that gives a file
   a new owner or group and keeps the matching bit.
-- **Armed response rules acted only on the first response** (review S-06):
+- **Armed response rules acted only on the first response**:
   `response.disclosure`, `response.script-host` and `response.error-detail`
   armed `reject` cut the response that was reported and relayed the same
   page whole after that. They now act on every response with the
   condition; the report is still once per change. The once-set no longer
   stops reporting when it holds 4096 keys: a new key replaces an old one.
 - **`error-generic` missed a detailed page in a coding the front door does
-  not read** (review S-12): a client that offered brotli or zstd could get
+  not read**: a client that offered brotli or zstd could get
   the web server's detailed error page compressed that way, and it passed
   unread. With `error-generic` armed, the request's `Accept-Encoding` keeps
   only gzip, deflate and identity.
 - **The front door's account could crash or stall the root agent**
-  (review S-04). The agent mapped the hit queue and the ring at a size it
+. The agent mapped the hit queue and the ring at a size it
   read first; a file cut short under it was a fatal fault. It opened
   `pack-in-force.json` with a plain open, which a FIFO holds forever, and
   all three followed links. The agent now opens these files without
   following a link and without waiting, checks they are regular files, and
   reads the header and each slot it needs into its own memory; a short
   read is "not a queue".
-- **A login could make a client-chosen cookie a session** (review S-02):
+- **A login could make a client-chosen cookie a session**:
   when a login response set no cookie and showed no failure marker, the
   front door recorded the first cookie the request carried as the session
   of the account typed in the request, which let a client pass
@@ -1245,42 +1215,41 @@ First public beta release of WAF.ad (GNU AGPLv3).
   carried value is now kept only when the web server set it earlier; the
   front door keeps hashes of the session cookie values it sees set, in the
   state file, as hashes only.
-- **A file name with a control byte silenced its own alert** (review S-25):
+- **A file name with a control byte silenced its own alert**:
   a path, unit, package or detail with a control byte was refused by the
   protocol and the case's notice was dropped. Such runes, and bidi marks,
   line separators and other runes that do not show as themselves, are now
   written out as escapes (`\x01`, `\u202e`) and the notice is sent; the
   protocol and the message composer refuse them unescaped.
-- **The Windows notifier could be served by a pipe squatter** (review
-  S-39): it now opens the agent's pipes with an identification-level
+- **The Windows notifier could be served by a pipe squatter**: it now opens the agent's pipes with an identification-level
   security quality of service, and uses a pipe only when its server runs
   as LocalSystem, the agent's account.
-- **The item a button approves was not shown** (review S-40): the message
+- **The item a button approves was not shown**: the message
   now names the signing key id, the package and the version an install
   installs, or the persistence item, above the button, as deploy/README.md
   tells the operator to compare. The escalation copy names it too.
-- **Taps could be lost after a quiet week** (review S-41): Telegram picks the
+- **Taps could be lost after a quiet week**: Telegram picks the
   next update id at random after a week with none, and the notifier took a
   lower id for a replay. Replays are now refused by the ids seen, and after
   a gap longer than Telegram keeps updates the poll starts from the
   earliest update Telegram holds.
-- **An enrolled host could flood the watcher's alert chat** (review S-42):
+- **An enrolled host could flood the watcher's alert chat**:
   each host has a budget of alerts (8 in a row, one more every 15 minutes);
   past it the chat is told once that the host's alerts are held and its
   latest state is told when the budget allows.
-- **The agent's local socket** (review S-43): each connection's peer is
+- **The agent's local socket**: each connection's peer is
   checked (root, the agent's account, or the socket's group), lines from
   the notifier are metered, and on Windows an empty `notifier_sid` no
   longer falls back to LOCAL SERVICE: the pipes are not opened and the
   error says to set it (install-agent.ps1 always writes it).
-- **A notice that could not be composed blocked the queue** (review S-44):
+- **A notice that could not be composed blocked the queue**:
   it is now replaced by the short fixed notice and acknowledged, like one
   Telegram refused for good.
-- **The model's summary was not labelled** (review S-45): it is shown as
+- **The model's summary was not labelled**: it is shown as
   "model summary (not checked)", apart from the fixed template's
   "summary". The screen also discards a reply that names an operator
   decision or a common package by name.
-- **Spent enrollment token, secret file modes, proxy** (review S-46): the
+- **Spent enrollment token, secret file modes, proxy**: the
   notifier forgets the watcher enrollment token once spent and records it
   as spent, so a token left in `notify.env` is not used again; it tightens
   a state directory or client key others can read and refuses a linked
@@ -1344,25 +1313,24 @@ First public beta release of WAF.ad (GNU AGPLv3).
   `egress plan not applied: ... is not a service unit name` and install no
   deny at all. Units are now checked per platform: systemd service units for
   the Linux ruleset, pool and service names for Windows Firewall.
-- **The agent trusted the hit queue's write count** (review S-20): a count
+- **The agent trusted the hit queue's write count**: a count
   moved back below the agent's position made it read the queue from the
   start and file hits it had already filed, and a count far ahead was
   logged as lost hits. The count is now checked against the slots: one
   ahead of its records is refused, and one that went back restarts the
   position only for a queue that was really laid out again.
-- **TLS minimum fixed at start, and TLS 1.0 by default** (review S-18): the
+- **TLS minimum fixed at start, and TLS 1.0 by default**: the
   public listener took its lowest TLS version from the pack it started
   with, so a reload that armed `tls.old` changed nothing. The minimum now
   follows the pack in force at each handshake, and is TLS 1.2 unless the
   pack arms `tls.old` as `alert_only`, which keeps clients that need an
   older handshake and reports each one. A site with such clients arms
   `tls.old: alert_only` in its pack.
-- **Start took another pack with the recorded sequence number** (review
-  S-19): a reload refused a pack carrying the sequence number of the pack in
+- **Start took another pack with the recorded sequence number**: a reload refused a pack carrying the sequence number of the pack in
   force with other contents, but a restart put it in force. At start such a
   pack is now refused too, and the front door starts on its kept copy of
   the pack in force.
-- **Any local account could have a Linux host bypassed** (review S-16): the
+- **Any local account could have a Linux host bypassed**: the
   front door's health listener was a loopback port with 16 connection
   slots, so any account on the host could hold them open, the supervisor's
   probes went unanswered, and the host failed open. On Linux the listener
@@ -1375,7 +1343,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   loopback port until `install.sh` runs again. Windows keeps the loopback
   port.
 - **The bypass limit let new sources through once its table was full**
-  (review S-52): on Linux the per-source meter's set holds 65536 addresses,
+: on Linux the per-source meter's set holds 65536 addresses,
   and a source it could not add was not limited at all; on Windows a source
   past the 65536 tracked ones was not counted, and a source going over the
   limit while 1024 were blocked was not blocked. On Linux a rule behind
@@ -1383,21 +1351,20 @@ First public beta release of WAF.ad (GNU AGPLv3).
   take over one shared rate (64 times one source's rate and burst); on
   Windows the sources quiet the longest are forgotten to make room, and
   the block that would end first ends to make room for the new one.
-- **The supervisor found nft and ip through PATH** (review S-56): it runs
+- **The supervisor found nft and ip through PATH**: it runs
   them as root. A program named without a path is now taken only from
   `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin`. The front door keeps
   `CAP_NET_ADMIN`: every connection it opens to the web server is a new
   transparent socket carrying the client's address, so the capability is
   needed after the start too.
-- **The supervisor did not notice a flushed redirect table** (review S-55):
+- **The supervisor did not notice a flushed redirect table**:
   a firewall reload or `nft flush ruleset` took the front door out of the
   path, and the host stayed unfiltered while the supervisor reported it
   filtering. Every five probes, while the redirect should be in (filtering,
   or a fail-closed site), the supervisor now lists the table and compares
   it with the record of `attach attach`; a table that is gone or changed is
   loaded again and reported in the journal.
-- **One source could hold about 10,000 stalled HTTP/2 streams** (review
-  S-15): streams were capped per connection only (`h2-streams`, on each of
+- **One source could hold about 10,000 stalled HTTP/2 streams**: streams were capped per connection only (`h2-streams`, on each of
   up to `connections-per-source` connections), and each held a goroutine
   and its buffers from the moment its head arrived, so a source that sent
   heads and no bodies could take much of the front door's memory. One
@@ -1409,19 +1376,17 @@ First public beta release of WAF.ad (GNU AGPLv3).
   its first DATA frame (a request with `Expect` begins at once), and a body
   must keep an average of 1 KiB a second after the grace of the header
   timeout, or it is answered 408.
-- **HTTP/2 WINDOW_UPDATE frames were free and woke every stream** (review
-  S-17): a client could send them without end, and each woke every waiting
+- **HTTP/2 WINDOW_UPDATE frames were free and woke every stream**: a client could send them without end, and each woke every waiting
   stream of the connection. A WINDOW_UPDATE that gives credit the front door
   had not used, or names a stream that is over, now counts against the
   frame budget; credit for what was sent stays free, so downloads are
   unaffected. Each stream now has its own wake-up, and a connection update
   wakes only the writes waiting for the connection's window.
-- **The `code_fixed` release could hang the agent** (review S-22): it hashed
+- **The `code_fixed` release could hang the agent**: it hashed
   each named file by name, so a FIFO put in a file's place held the agent's
   loop. The file is now opened through the site root without waiting, only a
   regular file is hashed, and the read stops at 64 MiB.
-- **A code fix was written and rolled back by the file's whole name** (review
-  S-21): the agent read the owner, wrote, read back and restored a fixed page
+- **A code fix was written and rolled back by the file's whole name**: the agent read the owner, wrote, read back and restored a fixed page
   by path, as root on Linux and as SYSTEM on Windows, so a directory of the
   site swapped for a link could lead the write out of the site. Every step
   now goes through the site root: the owner is read on a descriptor, the new
@@ -1429,13 +1394,13 @@ First public beta release of WAF.ad (GNU AGPLv3).
   (on Windows its security descriptor is copied by handle), and
   `agent writefix` takes the site root as well as the file.
 - **A failed code-fix write could leave the page changed with no rollback
-  record** (review S-35): an in-place write that stopped part way returned an
+  record**: an in-place write that stopped part way returned an
   error and kept nothing. The rollback record is now saved before the first
   byte is written, a failed write puts the kept original back at once, and
   one that cannot be undone at once (or an agent that stopped mid-write) is
   undone by the rollback watch.
 - **A quarantined file kept the site's owner, and restore could overwrite**
-  (review S-27): the held file stayed owned by the site's account, which
+: the held file stayed owned by the site's account, which
   could still change it through another link or, on Windows, change its
   access list; and restore checked that the original path was free and then
   renamed over whatever was there by the time of the move. The held file is
@@ -1444,7 +1409,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   restore. Every move of a quarantined file refuses to replace an entry
   (`renameat2` with `RENAME_NOREPLACE` on Linux, `RENAME_EXCL` on macOS,
   `MoveFileEx` without replace on Windows).
-- **Syntax checkers ran as root on model-drafted content** (review S-29):
+- **Syntax checkers ran as root on model-drafted content**:
   `php -l`, `python3 -m py_compile`, `node --check`, `ruby -c` and `gofmt`
   parsed the drafted file as root. On Linux and other Unix hosts the check
   now runs as the site file's owner (or `nobody` when root owns the file),
@@ -1452,8 +1417,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   on a copy in a fresh temporary directory that account owns, and is killed
   with its process group after one minute. Windows still runs the check
   through the agent's runner and its time limit.
-- **Auto mode could apply a fix that removed a check, unread** (review
-  S-33): the deny-list screened only the lines a diff adds. A drafted fix is
+- **Auto mode could apply a fix that removed a check, unread**: the deny-list screened only the lines a diff adds. A drafted fix is
   now also screened for what it takes away: a condition or an early return,
   throw or error answer that its run of changed lines does not put back, a
   condition turned into a test of a constant, or a call, decorator or
@@ -1463,7 +1427,7 @@ First public beta release of WAF.ad (GNU AGPLv3).
   template; it waits for the operator's Apply tap as in approve mode, and the
   notice says why. Auto mode is otherwise unchanged.
 - **Windows posture ACL plans read and wrote the access list by name**
-  (review S-28): a junction put in the site's tree between the check and the
+: a junction put in the site's tree between the check and the
   write could turn the change onto another file. An ACL plan now opens its
   path like every other plan, through the site root without following a
   link, and reads, checks, writes and reads back the list on that handle
