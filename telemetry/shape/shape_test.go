@@ -49,7 +49,9 @@ func TestOf(t *testing.T) {
 		// only when no word is first inside.
 		"sleep(5)":               "sleep(9)",
 		"alert(document.cookie)": "alert(document.cookie)",
-		"fixture(1)":             "fixture(9)",
+		"fixture()":              "fixture()",
+		"marker(*)":              "marker(*)",
+		"marker(fixture())":      "marker(fixture())",
 		"marker('a')":            "marker('W')",
 		"{%print(7*7)%}":         "{%print(9*9)%}",
 		// Markup.
@@ -247,12 +249,12 @@ func TestOrdinaryValuesKeepNoContent(t *testing.T) {
 		{"a string that holds a document",
 			`{"payload":"{\"name\":\"Maria\",\"from\":\"web\"}"}`,
 			`{"W":"W"}`, true},
-		// The backslashes make it dense: how many directories, and that it
-		// starts at a drive. No name of a directory, of the user or of the
-		// file.
+		// How many directories, and that it starts at a drive. No name of
+		// a directory, of the user or of the file; and with the words of
+		// the file name side by side it is not dense.
 		{"a path of Windows with a user name",
 			`C:\Users\maria\Documents\order from system.pdf`,
-			`W:\W\W\W\W W W.W`, true},
+			`W:\W\W\W\W W W.W`, false},
 		// "var" and "log" are directories of the system only from the root:
 		// after a directory that is not one they are a name.
 		{"a path of Unix with a user name",
@@ -398,7 +400,7 @@ func TestVocabulary(t *testing.T) {
 	}
 	// A word of the patterns is kept only with the vocabulary that holds
 	// it; a keyword with any.
-	if got, _, _ := Of(nil, []byte("fixture(1) sleep(1)"), NewVocabulary(nil)); string(got) != "W(9) sleep(9)" {
+	if got, _, _ := Of(nil, []byte("fixture() sleep(1)"), NewVocabulary(nil)); string(got) != "W() sleep(9)" {
 		t.Fatalf("with no patterns: %q", got)
 	}
 }
@@ -415,7 +417,7 @@ func TestValid(t *testing.T) {
 		"W%00.W":                     true,
 		"W\r\nW\tW":                  true,
 		"/etc/passwd":                true,
-		"fixture(9)":                 true,
+		"fixture()":                  true,
 		"'":                          true,
 		"W W W":                      true,
 
@@ -465,6 +467,7 @@ func TestValid(t *testing.T) {
 		"fixture":      false,
 		"W fixture W":  false,
 		"fixture(W)":   false,
+		"fixture(9)":   false,
 	} {
 		if got := Valid([]byte(shape), v); got != want {
 			t.Errorf("Valid(%q) = %v, want %v", shape, got, want)
@@ -484,7 +487,7 @@ func TestValid(t *testing.T) {
 	}
 	// A word of the patterns is valid only with the vocabulary that holds
 	// it, and a keyword only with a vocabulary.
-	if Valid([]byte("fixture(9)"), NewVocabulary(nil)) || Valid([]byte("fixture(9)"), nil) {
+	if Valid([]byte("fixture()"), NewVocabulary(nil)) || Valid([]byte("fixture()"), nil) {
 		t.Fatal("a pattern word is valid without the pattern")
 	}
 	if Valid([]byte("W' OR 9=9"), nil) || !Valid([]byte("W' OR 9=9"), NewVocabulary(nil)) || !Valid([]byte("W'=9"), nil) {
@@ -577,4 +580,243 @@ func FuzzValid(f *testing.F) {
 			_ = cut
 		}
 	})
+}
+
+// A word before a bracket is kept only when the bracket is written as a
+// call is. A name with a number or a note after it in brackets keeps no
+// letter, whatever the name: a first name, a company, a product, or a word
+// that is the name of a function elsewhere.
+func TestNameBeforeBracketIsNotKept(t *testing.T) {
+	v := Product()
+	for value, want := range map[string]string{
+		"Ruby(34)":             "W(9)",
+		"Maria(29)":            "W(9)",
+		"Google(!)":            "W(!)",
+		"Java(8)":              "W(9)",
+		"Key(9)":               "W(9)",
+		"Users(9)":             "W(9)",
+		"User(9)":              "W(9)",
+		"Count(3)":             "W(9)",
+		"Length(12 cm)":        "W(9 W)",
+		"String(-)":            "W(-)",
+		"System(64 bit)":       "W(9 W)",
+		"Echo(2nd generation)": "W(W W)",
+		"Version(2)":           "W(9)",
+		"Print(A4)":            "W(W)",
+		"Name(*)":              "W(*)",
+		"Sqlmap()":             "W()",
+		// The forms a call has.
+		"version()":           "version()",
+		"user()":              "user()",
+		"count(*)":            "count(*)",
+		"lower(user())":       "lower(user())",
+		"upper(@@version)":    "upper(@@W)",
+		"gzinflate($x)":       "gzinflate($W)",
+		"decode('a')":         "decode('W')",
+		"system(\"id\")":      "system(\"W\")",
+		"database()":          "database()",
+		"lower(version(2))":   "W(W(9))",
+		"string(count(name))": "W(W(W))",
+		"constructor('a')()":  "constructor('W')()",
+	} {
+		got, _, _ := Of(nil, []byte(value), v)
+		if string(got) != want {
+			t.Errorf("%q: shape %q, want %q", value, got, want)
+		}
+		if !Valid(got, v) {
+			t.Errorf("%q: the shape %q is not valid", value, got)
+		}
+	}
+}
+
+// Over every word the patterns hold, every exclusion-worthy name and every
+// function that is also an ordinary word: "Name(number)" and "Word(mark)"
+// keep no run of letters, in any case of the letters, for any number and
+// for every mark that is not the first byte of a call's argument.
+func TestNameWithNumberOrMarkKeepsNoLetters(t *testing.T) {
+	v := Product()
+	names := append([]string{}, v.Others()...)
+	names = append(names, strings.Fields(`ruby maria google java key users lopez smith nguyen ivan apple amazon
+		oracle windows python perl php meta order group table file data session type id uid`)...)
+	for w, c := range classes {
+		if c&cCallStrict != 0 || c&cCall == 0 {
+			names = append(names, w)
+		}
+	}
+	rng := rand.New(rand.NewSource(20261217))
+	spell := func(w string) string {
+		switch rng.Intn(3) {
+		case 0:
+			return strings.ToUpper(w)
+		case 1:
+			return strings.ToUpper(w[:1]) + w[1:]
+		}
+		return w
+	}
+	const marks = "!#%&+,-./:;<=>?[\\]^_`{|}~( "
+	check := func(value string) {
+		got, _, _ := Of(nil, []byte(value), v)
+		for i := 0; i < len(got); i++ {
+			if letter(got[i]) && (i+1 < len(got) && letter(got[i+1]) || got[i] != Word) {
+				t.Fatalf("%q: the shape %q keeps letters", value, got)
+			}
+		}
+		if !Valid(got, v) {
+			t.Fatalf("%q: the shape %q is not valid", value, got)
+		}
+	}
+	n := 0
+	for _, w := range names {
+		for range 40 {
+			check(spell(w) + "(" + strings.Repeat("7", 1+rng.Intn(6)) + ")")
+			check(spell(w) + "(" + string(marks[rng.Intn(len(marks))]) + ")")
+			check(spell(w) + " (" + strings.Repeat("1", 1+rng.Intn(4)) + ")")
+			n += 3
+		}
+	}
+	if n < 20000 {
+		t.Fatalf("only %d values", n)
+	}
+}
+
+// A keyword that is also an ordinary word, the name of a product or the
+// name of a field is kept only where it is part of the syntax of its
+// language.
+func TestOrdinaryKeywordsOnlyAsSyntax(t *testing.T) {
+	v := Product()
+	for value, want := range map[string]string{
+		// A directory of a drive: after the root of a drive, after "..",
+		// after a kept directory.
+		"/windows/install":         "/W/W",
+		"\\windows\\notes":         "\\W\\W",
+		"mac/linux/windows":        "W/W/W",
+		"c:\\windows\\win.ini":     "W:\\windows\\W.W",
+		"..\\..\\windows\\win.ini": "..\\..\\windows\\W.W",
+		"c:\\inetpub\\wwwroot\\a":  "W:\\inetpub\\wwwroot\\W",
+		// A command that is also a word: with an argument, or as the whole
+		// of a substitution.
+		"php;python;perl":        "W;W;W",
+		"java;python":            "W;W",
+		"name;id":                "W;W",
+		"size|type|id":           "W|W|W",
+		"x;curl":                 "W;W",
+		"red&&cat":               "W&&W",
+		"a;powershell;b":         "W;W;W",
+		"x;python -c 1":          "W;python -W 9",
+		"x|perl -e 'a'":          "W|perl -W 'W'",
+		"x;curl http://a.b/":     "W;curl http://W.W/",
+		"x;powershell -enc aaaa": "W;powershell -W W",
+		"x;cat /etc/passwd":      "W;cat /etc/passwd",
+		"x;type c:\\a.txt":       "W;type W:\\W.W",
+		"x;echo $a":              "W;echo $W",
+		"x;sleep 5":              "W;sleep 9",
+		"x;id 5":                 "W;W 9",
+		"x;type 2;size 3":        "W;W 9;W 9",
+		"$(id)":                  "$(id)",
+		"`id`":                   "`id`",
+		"`id` and more":          "`id` W W",
+		"x;whoami":               "W;whoami",
+		// A tag: before white space, "/", ">" or the end.
+		"a<base":            "W<base",
+		"height<base.width": "W<W.W",
+		"<form.x":           "<W.W",
+		"<form>":            "<form>",
+		"<svg/onload=a>":    "<svg/onload=W>",
+		// "meta" only with an attribute, "php" only after "<?".
+		"<Meta>":                        "<W>",
+		"x <meta platforms> y":          "W <W W> W",
+		"<meta http-equiv=a content=b>": "<meta W-W=W W=W>",
+		"<meta charset=a>":              "<meta W=W>",
+		"<php>":                         "<W>",
+		"<?php echo 1;?>":               "<?php W 9;?>",
+		// A scheme with no "//".
+		"JavaScript:Basics":     "W:W",
+		"javascript:alert(1)":   "javascript:alert(9)",
+		"javascript://x":        "javascript://W",
+		"Data:None":             "W:W",
+		"data:5":                "W:9",
+		"data:text/html,a":      "data:W/W,W",
+		"data:;base64,aaaa":     "data:;W,W",
+		"jndi:overview":         "W:W",
+		"${jndi:rmi://a.b/c}":   "${jndi:W://W.W/W}",
+		"${jndi:${lower:l}dap}": "${jndi:${W:W}W}",
+		// An attribute of a directory filter: inside a filter.
+		"Jon (uid=1000)":           "W (W=9)",
+		"(uid=7)":                  "(W=9)",
+		"(uid=*)":                  "(uid=*)",
+		"a)(uid=b":                 "W)(uid=W",
+		"(&(objectclass=a)(cn=b))": "(&(objectclass=W)(cn=W))",
+	} {
+		got, _, _ := Of(nil, []byte(value), v)
+		if string(got) != want {
+			t.Errorf("%q: shape %q, want %q", value, got, want)
+		}
+		if !Valid(got, v) {
+			t.Errorf("%q: the shape %q is not valid", value, got)
+		}
+	}
+}
+
+// A query word that is an ordinary noun makes no form of a query and is
+// kept only where a statement has it, or in a value with two forms.
+func TestQueryNouns(t *testing.T) {
+	v := Product()
+	for value, want := range map[string]string{
+		"order = 5 and table = 3":               "W = 9 and W = 9",
+		"group = 2 or limit = 4":                "W = 9 or W = 9",
+		"set = 1 and end = 2":                   "W = 9 and W = 9",
+		"case 5 and values = 3":                 "W 9 and W = 9",
+		"table 'a' or 'b'":                      "W 'W' or 'W'",
+		"limit' or 'a":                          "W' or 'W",
+		"1 order by 5--":                        "9 order by 9--",
+		"1 group by 2 having 1=1":               "9 group by 9 having 9=9",
+		"1' or 1=1 limit 9":                     "9' or 9=9 limit 9",
+		"1; drop table t":                       "9; drop table W",
+		"1; update t set a=1 where b=2":         "9; update W set W=9 where W=9",
+		"1 and case when 1=1 then 1 else 2 end": "9 and case when 9=9 then 9 else 9 end",
+		"1); insert into t values (1)--":        "9); insert into W values (9)--",
+		"1; waitfor delay '0:0:5'":              "9; waitfor delay '9:9:9'",
+		// Two forms: a comment and a comparison.
+		"1' or 1=1 from table--": "9' or 9=9 from table--",
+		// One form: the noun is a word.
+		"1 or table > 1 or x=1": "9 or W > 9 or W=9",
+	} {
+		got, _, _ := Of(nil, []byte(value), v)
+		if string(got) != want {
+			t.Errorf("%q: shape %q, want %q", value, got, want)
+		}
+		if !Valid(got, v) {
+			t.Errorf("%q: the shape %q is not valid", value, got)
+		}
+	}
+}
+
+// A value is dense exactly when its shape is: the answer is read from what
+// the shape shows.
+func TestDenseIsOfTheShape(t *testing.T) {
+	for _, v := range []*Vocabulary{fixtureVocabulary(), Product()} {
+		same := func(value []byte) {
+			out, dense, _ := Of(nil, value, v)
+			if len(out) == 0 {
+				return
+			}
+			again, denseAgain, _ := Of(nil, out, v)
+			if !bytes.Equal(out, again) || dense != denseAgain {
+				t.Fatalf("%q: shape %q is dense %v, and as a value %q dense %v", value, out, dense, again, denseAgain)
+			}
+		}
+		for _, value := range []string{
+			"select from <<<", "delete order !!! ###", "order table' or 'a'='a", "(set) [limit] {end}",
+			`C:\Users\maria\Documents\order from system.pdf`, "update all ((( )))", "a' and b' or c' in d'",
+		} {
+			same([]byte(value))
+		}
+		rng := rand.New(rand.NewSource(7))
+		for range 200000 {
+			same(randomValue(rng, 14))
+		}
+	}
+	if _, dense, _ := Of(nil, []byte("select from <<<"), Product()); dense {
+		t.Fatal("two words side by side and three marks are dense")
+	}
 }

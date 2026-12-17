@@ -172,7 +172,7 @@ func TestLoad(t *testing.T) {
 	if !v.Has("fixture") || !v.Has("marker") || !v.Has("agent") || !v.Has("select") || v.Has("alice") {
 		t.Fatal("the vocabulary of the part")
 	}
-	if !shape.Valid([]byte("fixture(9)' OR W='W"), v) || shape.Valid([]byte("fixture' OR W='W"), v) {
+	if !shape.Valid([]byte("fixture()' OR W='W"), v) || shape.Valid([]byte("fixture' OR W='W"), v) {
 		t.Fatal("a shape with a word of the part is not valid with its vocabulary")
 	}
 	// A signed part has the fields a signer adds; they are not read.

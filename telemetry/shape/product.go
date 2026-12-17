@@ -7,15 +7,19 @@ import (
 	"sync"
 )
 
-//go:generate go run ./gen -rules ../../packs/rules/core.json -o words.txt
+//go:generate go run ./gen -rules ../../packs/rules/core.json -exclude excluded.txt -o words.txt
 
 // words.txt is the words of the patterns of this version of the product:
 // the letter runs of the patterns of the published rule part
-// (packs/rules/core.json) that are not reviewed keywords (keywords.go), in
-// lower case, sorted, one to a line. It is written by "go generate" and a
-// test fails when it is not what the rule part gives. A word of this list is
-// kept in a shape in one place only: as the name of a function that is
-// called. The keywords are reviewed by hand and are not generated.
+// (packs/rules/core.json) that are not reviewed keywords (keywords.go) and
+// are not on the reviewed list of exclusions (excluded.txt), in lower case,
+// sorted, one to a line. It is written by "go generate" and a test fails
+// when it is not what the rule part and the exclusions give. A word of this
+// list is kept in a shape in one place only: as the name of a function
+// that is called, in the forms a call has. So the list holds names of
+// functions and nothing else: a pattern's name of a person, a company, a
+// product, a tool, a file or a directory, and its ordinary words, are
+// exclusions. The keywords are reviewed by hand and are not generated.
 //
 //go:embed words.txt
 var productWords string
@@ -29,6 +33,34 @@ var product = sync.OnceValue(func() *Vocabulary {
 	}
 	return v
 })
+
+// ListWords reads a word list: one word to a line, in lower case. A line
+// that starts with "#" and an empty line are not words.
+func ListWords(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); word(line) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// Without returns the words that are not in the list of exclusions, in the
+// order given.
+func Without(words, excluded []string) []string {
+	drop := make(map[string]bool, len(excluded))
+	for _, w := range excluded {
+		drop[w] = true
+	}
+	var out []string
+	for _, w := range words {
+		if !drop[w] {
+			out = append(out, w)
+		}
+	}
+	return out
+}
 
 // word reports two or more lower-case ASCII letters and nothing else.
 func word(w string) bool {
@@ -51,9 +83,10 @@ func word(w string) bool {
 // and a host whose pack has patterns of its own makes the same shapes as
 // any other.
 //
-// The words are the reviewed keywords and those of the patterns of the rule
-// part published with this version (packs/rules/core.json). A word a later
-// rules update brings is not in it until the next version.
+// The words are the reviewed keywords and, of the patterns of the rule part
+// published with this version (packs/rules/core.json), the names of
+// functions. A word a later rules update brings is not in it until the next
+// version.
 func Product() *Vocabulary { return product() }
 
 // Words returns the words of the vocabulary, in lower case, sorted: the

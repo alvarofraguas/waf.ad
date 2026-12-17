@@ -427,6 +427,62 @@ func (r *reduction) eligible(i int) bool {
 	return m != '=' && m != ':'
 }
 
+// placed reports whether the noun at token i stands where a statement has
+// it: "order by", "group by", "limit 9", "offset 9", "case when", "end"
+// after such a case, "set" after "update" and one word, "values" before a
+// bracket after "into", "table", "database" or "schema" after "drop",
+// "alter" or "create", "delay" after "waitfor".
+func (r *reduction) placed(i int) bool {
+	next := -1
+	if r.isSpace(i + 1) {
+		next = r.skip(i+1, 1)
+	}
+	prev := -1
+	if r.isSpace(i - 1) {
+		prev = r.skip(i-1, -1)
+	}
+	number := func(j int) bool { return j >= 0 && j < len(r.t) && r.t[j].kind == kNumber }
+	switch {
+	case r.is(i, "order"), r.is(i, "group"):
+		return r.is(next, "by")
+	case r.is(i, "limit"), r.is(i, "offset"):
+		return number(next)
+	case r.is(i, "case"):
+		return r.is(next, "when")
+	case r.is(i, "end"):
+		for k := 0; k < i; k++ {
+			if r.is(k, "case") && r.placed(k) {
+				return true
+			}
+		}
+	case r.is(i, "set"):
+		if r.wordLike(prev) && r.isSpace(prev-1) {
+			return r.is(r.skip(prev-1, -1), "update")
+		}
+	case r.is(i, "values"):
+		if r.mark(r.skip(i+1, 1)) != '(' {
+			return false
+		}
+		for k := 0; k < i; k++ {
+			if r.is(k, "into") {
+				return true
+			}
+		}
+	case r.is(i, "table"), r.is(i, "database"), r.is(i, "schema"):
+		return r.is(prev, "drop") || r.is(prev, "alter") || r.is(prev, "create")
+	case r.is(i, "delay"):
+		return r.is(prev, "waitfor")
+	}
+	return false
+}
+
+// query reports a word of a query that can be kept as one and can make a
+// form of a query: an eligible one that is no ordinary noun, or such a noun
+// in its place in a statement.
+func (r *reduction) query(i int) bool {
+	return r.eligible(i) && (r.t[i].class&cNoun == 0 || r.placed(i))
+}
+
 // free reports a word that stays Word and stands by itself: two of them
 // with only white space between are how a sentence is written.
 func (r *reduction) free(i int) bool {
@@ -435,7 +491,7 @@ func (r *reduction) free(i int) bool {
 	}
 	switch t := &r.t[i]; t.kind {
 	case kWord:
-		return !t.keep && !r.eligible(i)
+		return !t.keep && !r.query(i)
 	case kMixed:
 		return true
 	case kEscaped:
@@ -455,6 +511,101 @@ func (r *reduction) pairs() (n int) {
 	return n
 }
 
+// written reports a token that the shape shows as a word class.
+func (r *reduction) written(i int) bool {
+	if i < 0 || i >= len(r.t) {
+		return false
+	}
+	switch t := &r.t[i]; t.kind {
+	case kWord:
+		return !t.keep
+	case kMixed:
+		return true
+	case kEscaped:
+		return !t.num
+	}
+	return false
+}
+
+// writtenPairs counts the word classes of the shape that follow another
+// with only white space between. It is read from what the shape shows, so
+// the value and its shape give the same number.
+func (r *reduction) writtenPairs() (n int) {
+	for i := range r.t {
+		if r.written(i) && r.isSpace(i+1) && r.written(r.skip(i+1, 1)) {
+			n++
+		}
+	}
+	return n
+}
+
+// after reports what follows token i directly: 0 at the end of the value,
+// ' ' for white space, the byte of a mark (">" also for the entity "&gt;"),
+// and 'W' for anything else.
+func (r *reduction) after(i int) byte {
+	j := i + 1
+	switch {
+	case j >= len(r.t):
+		return 0
+	case r.isSpace(j):
+		return ' '
+	case r.mark(j) == '&' && r.is(j+1, "gt") && r.mark(j+2) == ';':
+		return '>'
+	case r.mark(j) != 0:
+		return r.mark(j)
+	}
+	return 'W'
+}
+
+// callForm reports whether the bracket after word i is written as a call
+// is and as a name with a note in brackets is not: "()" with nothing
+// inside, or first inside it a quote, "*", "@", "$" or a kept call. A
+// number, a word or any other mark first inside is not such a form:
+// "version()", "count(*)", "lower(user())", not "page(2)" or "name(!)".
+func (r *reduction) callForm(i int) bool {
+	if r.mark(i+1) != '(' {
+		return false
+	}
+	switch r.mark(i + 2) {
+	case ')', '\'', '"', '*', '@', '$':
+		return true
+	}
+	return i+2 < len(r.t) && r.t[i+2].keep && r.t[i+2].why == cCall
+}
+
+// argument reports whether what follows the command at token i is written
+// as the argument of a command is: after white space a flag ("-" or "--"
+// and a word), a path ("/", "\", "~", "./", ".."), a quote, "$", a
+// redirection, an address with "://", a file with its extension or a drive,
+// and for a command that takes one, a number.
+func (r *reduction) argument(i int) bool {
+	if !r.isSpace(i + 1) {
+		return false
+	}
+	t := r.t
+	j := r.skip(i+1, 1)
+	if j >= len(t) {
+		return false
+	}
+	switch m := r.mark(j); m {
+	case '-':
+		return r.wordLike(j+1) || r.mark(j+1) == '-' && r.wordLike(j+2)
+	case '/', '\\', '~', '\'', '"', '$', '<', '>':
+		return true
+	case '.':
+		return r.mark(j+1) == '/' || r.mark(j+1) == '\\' || r.mark(j+1) == '.'
+	}
+	if t[j].kind == kNumber {
+		return t[i].class&cShellNum != 0
+	}
+	if !r.wordLike(j) {
+		return false
+	}
+	file := r.mark(j+1) == '.' && r.wordLike(j+2)
+	drive := r.mark(j+1) == ':' && (r.mark(j+2) == '\\' || r.mark(j+2) == '/')
+	return file || drive
+}
+
 // decide marks the words that are kept (see Of).
 func (r *reduction) decide() {
 	t := r.t
@@ -467,36 +618,65 @@ func (r *reduction) decide() {
 			r.keep(i, cEntity)
 		}
 	}
+	// Calls, from the last to the first: a call may be first inside another.
+	for i := len(t) - 1; i >= 0; i-- {
+		if t[i].kind != kWord || t[i].keep || r.mark(i+1) != '(' {
+			continue
+		}
+		switch c := t[i].class; {
+		case c&cCall != 0 && !(r.wordLike(i+2) && r.mark(i+3) == ')'):
+			// A function that is called. "name(s)" is not a call.
+			r.keep(i, cCall)
+		case (c&cCallStrict != 0 || t[i].other) && r.callForm(i):
+			// A function that is also an ordinary word, and a word of the
+			// patterns: only in the forms a call has.
+			r.keep(i, cCall)
+		}
+	}
 	// The places that need nothing but the bytes beside the word.
 	for i := range t {
-		if t[i].kind != kWord || t[i].keep || t[i].class == 0 && !t[i].other {
+		if t[i].kind != kWord || t[i].keep || t[i].class == 0 {
 			continue
 		}
 		c := t[i].class
 		left, at := r.before(i)
 		right := r.mark(i + 1)
+		next := r.after(i)
+		closed := next == 0 || next == ' ' || next == '/' || next == '>'
 		switch {
-		case c&cCall != 0 && right == '(' && !(r.wordLike(i+2) && r.mark(i+3) == ')'):
-			// A function that is called. "name(s)" is not a call.
-			r.keep(i, cCall)
-		case t[i].other && right == '(' && !r.wordLike(r.skip(i+2, 1)):
-			// A word of the patterns: only as a call with no word first.
-			r.keep(i, cCall)
-		case c&cTag != 0 && left == '<':
+		case c&cTag != 0 && closed && left == '<':
 			r.keep(i, cTag)
-		case c&cTag != 0 && (left == '/' || left == '!' || left == '?'):
+		case c&cTag != 0 && closed && (left == '/' || left == '!'):
 			if b, _ := r.before(at); b == '<' {
+				r.keep(i, cTag)
+			}
+		case c&cPI != 0 && closed && left == '?':
+			if b, _ := r.before(at); b == '<' {
+				r.keep(i, cTag)
+			}
+		case c&cTagAttr != 0 && left == '<' && next == ' ':
+			// With an attribute after it: a word, then "=" or "-".
+			if j := r.skip(i+1, 1); r.wordLike(j) && (r.mark(j+1) == '=' || r.mark(j+1) == '-') {
 				r.keep(i, cTag)
 			}
 		case c&cEvent != 0 && right == '=':
 			r.keep(i, cEvent)
 		case c&cScheme != 0 && right == ':' && r.mark(i+2) == '/' && r.mark(i+3) == '/':
 			r.keep(i, cScheme)
-		case c&cScheme2 != 0 && right == ':' && i+2 < len(t) && !r.isSpace(i+2):
+		case c&cScheme2 != 0 && right == ':' && i+2 < len(t) && !r.isSpace(i+2) &&
+			(t[i+2].keep || t[i+2].kind == kMark || t[i+2].kind == kEscape ||
+				r.wordLike(i+2) && r.mark(i+3) == ':' && r.mark(i+4) == '/' && r.mark(i+5) == '/'):
+			// Before code or punctuation, or another address: not before a
+			// word, as in a title.
+			r.keep(i, cScheme2)
+		case c&cSchemeData != 0 && right == ':' &&
+			(r.mark(i+2) == ',' || r.mark(i+2) == ';' || r.wordLike(i+2) && r.mark(i+3) == '/' && r.wordLike(i+4)):
 			r.keep(i, cScheme2)
 		case c&cDunder != 0 && left == '_' && r.mark(at-1) == '_' && right == '_' && r.mark(i+2) == '_':
 			r.keep(i, cDunder)
-		case c&cLdap != 0 && left == '(' && right == '=':
+		case c&cLdap != 0 && left == '(' && right == '=' && (r.mark(i+2) == '*' || strings.IndexByte(")(&|!", r.mark(at-1)) >= 0 && r.mark(at-1) != 0):
+			// Inside a filter: after another bracket or an operator of
+			// one, or before "*".
 			r.keep(i, cLdap)
 		case c&cObj != 0 && right == '.' && r.wordLike(i+2) && r.t[i+2].class&cProp != 0:
 			r.keep(i, cObj)
@@ -537,6 +717,18 @@ func (r *reduction) decide() {
 				continue
 			}
 		}
+		if c&cPathDrive != 0 {
+			// After the root of a drive, after "..", or after a kept
+			// directory: "c:\windows", "..\windows", not "/windows".
+			if left, at := r.before(i); (left == '/' || left == '\\') && at > 0 {
+				drive := r.mark(at-1) == ':' && at >= 2 && t[at-2].kind == kWord && t[at-2].b-t[at-2].a == 1
+				up := r.mark(at-1) == '.' && r.mark(at-2) == '.'
+				if drive || up || t[at-1].why == cPath {
+					r.keep(i, cPath)
+					continue
+				}
+			}
+		}
 		if inTag && c&cAttr != 0 && r.mark(i+1) == '=' {
 			r.keep(i, cAttr)
 		} else if inTag && c&cBare != 0 && r.isSpace(i-1) {
@@ -546,7 +738,7 @@ func (r *reduction) decide() {
 	// A command: after what ends one, not where a name is, and not before a
 	// word of a sentence.
 	for i := range t {
-		if t[i].kind != kWord || t[i].keep || t[i].class&cShell == 0 {
+		if t[i].kind != kWord || t[i].keep || t[i].class&(cShell|cShellArg) == 0 {
 			continue
 		}
 		j := r.skip(i-1, -1)
@@ -560,6 +752,15 @@ func (r *reduction) decide() {
 			continue
 		}
 		next := r.skip(i+1, 1)
+		if t[i].class&cShell == 0 {
+			// A command that is also an ordinary word: with an argument, or
+			// as the whole of a substitution ("`id`", "$(id)").
+			whole := j == i-1 && (b == '`' && r.mark(i+1) == '`' || b == '(' && r.mark(i+1) == ')')
+			if whole || r.argument(i) {
+				r.keep(i, cShell)
+			}
+			continue
+		}
 		if r.is(i, "net") {
 			// A command of two words.
 			if !r.isSpace(i+1) || !r.wordLike(next) || !strings.Contains(netCommands, " "+strings.ToLower(string(r.v[t[next].a:t[next].b]))+" ") {
@@ -577,60 +778,84 @@ func (r *reduction) decide() {
 		}
 		r.keep(i, cShell)
 	}
-	// The words of a query: all of them or none.
-	if r.pairs() == 0 && r.anchored() {
-		for i := range t {
-			if r.eligible(i) {
-				r.keep(i, cSQL)
+	// The words of a query: all of them or none, and an ordinary noun among
+	// them only in its place in a statement or when the value has two forms
+	// of a query.
+	if r.pairs() == 0 {
+		if n := r.forms(); n > 0 {
+			for i := range t {
+				if r.eligible(i) && (t[i].class&cNoun == 0 || n > 1 || r.placed(i)) {
+					r.keep(i, cSQL)
+				}
 			}
 		}
 	}
 }
 
-// anchored reports whether the value is written as a query: one of the
-// forms a query has and a sentence does not.
-func (r *reduction) anchored() bool {
+// forms counts the forms of a query the value has: the ones a query has
+// and a sentence does not. A value with one is written as a query.
+func (r *reduction) forms() (n int) {
+	const (
+		fComment = 1 << iota
+		fQuote
+		fStatement
+		fBracket
+		fCall
+		fCompare
+		fPhrase
+	)
 	t := r.t
 	last := r.skip(len(t)-1, -1)
+	any := false
+	for i := range t {
+		if r.query(i) {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return 0
+	}
+	var f uint
 	for i := range t {
 		m := r.mark(i)
 		// A comment: "/*" anywhere, "--" or "#" at the end.
 		if m == '/' && r.mark(i+1) == '*' {
-			return r.anyEligible()
+			f |= fComment
 		}
 		if m == '-' && r.mark(i+1) == '-' && r.comment(i+2, last) || m == '#' && i == last {
-			return r.anyEligible()
+			f |= fComment
 		}
 		// A quote closed, then a joining word, then what a condition or
 		// a query starts with: a quote, a bracket, a number or a query
 		// word. An apostrophe in a sentence is followed by a word.
 		if m == '\'' || m == '"' {
-			if k := r.skip(i+1, 1); r.eligible(k) && t[k].class&cConn != 0 {
+			if k := r.skip(i+1, 1); r.query(k) && t[k].class&cConn != 0 {
 				after := r.skip(k+1, 1)
-				if b := r.mark(after); b == '\'' || b == '"' || b == '(' || after < len(t) && t[after].kind == kNumber || r.eligible(after) {
-					return true
+				if b := r.mark(after); b == '\'' || b == '"' || b == '(' || after < len(t) && t[after].kind == kNumber || r.query(after) {
+					f |= fQuote
 				}
 			}
 		}
 		// A second statement.
 		if m == ';' {
-			if k := r.skip(i+1, 1); r.eligible(k) && t[k].class&cStmt != 0 && r.isSpace(k+1) && r.eligible(r.skip(k+1, 1)) {
-				return true
+			if k := r.skip(i+1, 1); r.query(k) && t[k].class&cStmt != 0 && r.isSpace(k+1) && r.query(r.skip(k+1, 1)) {
+				f |= fStatement
 			}
 		}
 		// A query in brackets.
 		if m == '(' {
-			if k := r.skip(i+1, 1); r.eligible(k) && r.is(k, "select") {
-				return true
+			if k := r.skip(i+1, 1); r.query(k) && r.is(k, "select") {
+				f |= fBracket
 			}
 		}
-		if !r.eligible(i) {
+		if !r.query(i) {
 			continue
 		}
 		// A joining word directly before a bracket that holds more than
-		// one word: "or(1=1)", not "and(or)".
-		if t[i].class&cConn != 0 && r.mark(i+1) == '(' && !(r.wordLike(i+2) && r.mark(i+3) == ')') {
-			return true
+		// one piece: "or(1=1)", not "and(or)", "in(3)" or "not(!)".
+		if t[i].class&cConn != 0 && r.mark(i+1) == '(' && i+3 < len(t) && r.mark(i+2) != ')' && r.mark(i+3) != ')' {
+			f |= fCall
 		}
 		// A query word, a value, and a comparison with "=".
 		j, operand := r.skip(i+1, 1), false
@@ -645,14 +870,14 @@ func (r *reduction) anchored() bool {
 		if operand {
 			j = r.skip(j, 1)
 			if b := r.mark(j); b == '=' || (b == '!' || b == '<' || b == '>') && r.mark(j+1) == '=' {
-				return true
+				f |= fCompare
 			}
 		}
 		// A run of words no sentence has.
 		for _, p := range phrases {
 			k := i
 			for n, w := range p {
-				if !r.eligible(k) || !r.is(k, w) {
+				if !r.query(k) || !r.is(k, w) {
 					k = -1
 					break
 				}
@@ -665,20 +890,14 @@ func (r *reduction) anchored() bool {
 				}
 			}
 			if k >= 0 {
-				return true
+				f |= fPhrase
 			}
 		}
 	}
-	return false
-}
-
-func (r *reduction) anyEligible() bool {
-	for i := range r.t {
-		if r.eligible(i) {
-			return true
-		}
+	for ; f != 0; f &= f - 1 {
+		n++
 	}
-	return false
+	return n
 }
 
 // comment reports whether the "--" before token i ends the value: nothing
@@ -737,7 +956,7 @@ func (r *reduction) dense() bool {
 			marks++
 		}
 	}
-	return kept > 0 || marks >= 3 && marks > 3*r.pairs()
+	return kept > 0 || marks >= 3 && marks > 3*r.writtenPairs()
 }
 
 // size is how many bytes of a shape token i is.
@@ -874,32 +1093,48 @@ func stringsToWords(toks []token) int {
 // is a keyword and stands where its language has it:
 //
 //   - a function directly before "(", unless the brackets hold one word and
-//     nothing else; a word of the patterns that is no keyword only directly
-//     before "(" with no word first inside;
-//   - a tag directly after "<", "</", "<!" or "<?"; inside such a tag, up
-//     to ">", an attribute directly before "=" and a word of a declaration
-//     after white space; an event handler directly before "=" anywhere;
-//   - a scheme directly before "://", or before ":" and more for the ones
-//     that take no "//"; an entity between "&" and ";";
+//     nothing else; a function that is also an ordinary word ("system",
+//     "print", "version") and a word of the patterns that is no keyword
+//     only in the forms a call has: "()" with nothing inside, or first
+//     inside it a quote, "*", "@", "$" or a kept call, and so never before
+//     a number, a word or any other mark;
+//   - a tag directly after "<", "</" or "<!" and before white space, "/",
+//     ">" or the end ("meta" only before an attribute, "php" and "xml"
+//     after "<?"); inside such a tag, up to ">", an attribute directly
+//     before "=" and a word of a declaration after white space; an event
+//     handler directly before "=" anywhere;
+//   - a scheme directly before "://"; "javascript", "vbscript" and "jndi"
+//     before ":" and a kept word, punctuation or another address; "data"
+//     before ":" and a media type, "," or ";"; an entity between "&" and
+//     ";";
 //   - a directory or file of the system directly after "/" or "\" when what
 //     is before that separator is nothing, white space, punctuation or a
-//     kept directory;
+//     kept directory; a directory of a drive ("windows") only after the
+//     root of a drive, after ".." or after a kept directory;
 //   - a command after ";", "|", "`", "$(" or "&&" unless a word that is not
-//     kept follows it;
+//     kept follows it; a command that is also an ordinary word ("cat",
+//     "id", "type", "python") only with an argument written as one (a flag,
+//     a path, a quote, "$", an address, a file with its extension) or as
+//     the whole of a substitution ("`id`", "$(id)");
 //   - a word of a template after "{{", "{%", "${" or "#{"; a word between
-//     two "__"; an attribute of a directory filter between "(" and "="; an
-//     object of a page directly before "." and one of its properties; a
-//     directive directly after "<!--#";
+//     two "__"; an attribute of a directory filter between "(" and "=" when
+//     the bracket follows another bracket or an operator of a filter, or
+//     "*" follows the "="; an object of a page directly before "." and one
+//     of its properties; a directive directly after "<!--#";
 //   - a word of a query, all of them or none: all when the value has one of
 //     the forms of a query (a comparison with "=" after a query word and a
 //     value; a quote, then a joining word, then a quote, a bracket, a
-//     number or a query word; a joining word directly before "(" unless
-//     the brackets hold one word and nothing else; "(" and then "select";
+//     number or a query word; a joining word directly before "(" with
+//     more than one piece inside; "(" and then "select";
 //     ";" and then two query words; a comment mark "/*", or "--" or "#" at
 //     the end; one of a few runs of words no sentence has, such as "union
 //     select") and no two words that stay Word stand side by side with only
 //     white space between them, as in a sentence. A query word directly
-//     before "=" or ":" is a name and is never kept.
+//     before "=" or ":" is a name and is never kept. A query word that is
+//     an ordinary noun ("order", "table", "group", "limit", "set" and the
+//     like) makes no form and is kept only where a statement has it
+//     ("order by", "limit 9", "drop table") or in a value with two
+//     different forms.
 //
 // A value that starts as a JSON document ("{" and a quote, "[" and a quote
 // or a bracket) keeps no word, and what each of its quoted strings holds is
@@ -909,8 +1144,9 @@ func stringsToWords(toks []token) int {
 // dense is true when the shape holds syntax a value does not have in normal
 // use: a kept word other than an entity or the scheme of a web address, or
 // three marks that are not the ordinary ones of a form, a name, an address
-// or a sentence, and more than three of them for each pair of words side by
-// side. Only a dense shape is worth keeping.
+// or a sentence, and more than three of them for each pair of word classes
+// side by side. It is read from what the shape shows, so a value is dense
+// exactly when its shape is. Only a dense shape is worth keeping.
 //
 // cut is true when the value had more to give than Max bytes of shape: the
 // shape is then the shape of the first tokens that fit. What is appended is
