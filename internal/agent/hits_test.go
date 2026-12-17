@@ -41,7 +41,10 @@ func hitsOf(recs []batch.Record) []string {
 	var out []string
 	for _, r := range recs {
 		if r.Kind == batch.KindHits {
-			out = append(out, fmt.Sprintf("%s %s %d", r.Rule, r.State, r.N))
+			if r.N != 0 {
+				panic("a hits record with a number")
+			}
+			out = append(out, fmt.Sprintf("%s %s %s", r.Rule, r.State, r.Seen))
 		}
 	}
 	return out
@@ -91,29 +94,29 @@ func TestHitsRecordsOfADay(t *testing.T) {
 	}
 	for _, want := range []string{
 		first + ": 5 records\n",
-		`{"k":"hits","rule":"auto.fixture-2-query","state":"refuse","n":31},{"k":"hits","rule":"auto.fixture-0-query","state":"observe","n":4},` +
-			`{"k":"hits","rule":"auto.fixture-1-query","state":"waiting","n":2},{"k":"hits","rule":"auto.fixture-3-query","state":"held","n":1},` +
-			`{"k":"hits","rule":"auto.fixture-4-query","state":"observe","n":0}]}`,
+		`{"k":"hits","rule":"auto.fixture-2-query","state":"refuse","seen":"10-99"},{"k":"hits","rule":"auto.fixture-0-query","state":"observe","seen":"1-9"},` +
+			`{"k":"hits","rule":"auto.fixture-1-query","state":"waiting","seen":"1-9"},{"k":"hits","rule":"auto.fixture-3-query","state":"held","seen":"1-9"},` +
+			`{"k":"hits","rule":"auto.fixture-4-query","state":"observe","seen":"0"}]}`,
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("agent misses lacks %q:\n%s", want, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "fixture-70") || strings.Contains(out.String(), `"n":50`) {
-		t.Fatalf("agent misses prints a count of another id or of the day the store began on:\n%s", out.String())
+	if strings.Contains(out.String(), "fixture-70") || strings.Contains(out.String(), `"n":`) || strings.Contains(out.String(), "31") {
+		t.Fatalf("agent misses prints a count of another id, or a number:\n%s", out.String())
 	}
 	if got := takeAll(a, now, TakeWrong); got != nil {
 		t.Fatalf("a take of marked refusals holds %v", got)
 	}
 	// The most counted first.
 	got := takeAll(a, now, TakeMiss)
-	want := []string{"auto.fixture-2-query refuse 31", "auto.fixture-0-query observe 4", "auto.fixture-1-query waiting 2", "auto.fixture-3-query held 1", "auto.fixture-4-query observe 0"}
+	want := []string{"auto.fixture-2-query refuse 10-99", "auto.fixture-0-query observe 1-9", "auto.fixture-1-query waiting 1-9", "auto.fixture-3-query held 1-9", "auto.fixture-4-query observe 0"}
 	if fmt.Sprint(hitsOf(got)) != fmt.Sprint(want) || len(got) != len(want) {
 		t.Fatalf("taken %v", got)
 	}
 	for _, r := range got {
 		if r.Tier != "" || r.Family != "" || r.Where != "" || r.Shape != "" {
-			t.Fatalf("a hits record with more than an id, a state and a number: %+v", r)
+			t.Fatalf("a hits record with more than an id, a state and a range: %+v", r)
 		}
 	}
 	// Once: not on a later pass of the day, not after the front door
@@ -135,7 +138,7 @@ func TestHitsRecordsOfADay(t *testing.T) {
 	door(map[int]string{0: batch.StateRefuse, 2: batch.StateRefuse, 3: batch.StateHeld}, map[int]map[string]uint64{0: {first: 400, second: 7}, 2: {second: 3}})
 	now = dayAt(3, 6*time.Minute)
 	got = takeAll(a, now, TakeMiss)
-	want = []string{"auto.fixture-0-query refuse 7", "auto.fixture-2-query refuse 3", "auto.fixture-1-query observe 0", "auto.fixture-3-query held 0", "auto.fixture-4-query observe 0"}
+	want = []string{"auto.fixture-0-query refuse 1-9", "auto.fixture-2-query refuse 1-9", "auto.fixture-1-query observe 0", "auto.fixture-3-query held 0", "auto.fixture-4-query observe 0"}
 	if fmt.Sprint(hitsOf(got)) != fmt.Sprint(want) {
 		t.Fatalf("the next day: %v", got)
 	}
@@ -158,17 +161,17 @@ func TestHitsRecordsUnderTheBudget(t *testing.T) {
 	day := dayOf(dayAt(1, 0))
 	patterns := map[string]*frontdoor.ProbationPattern{}
 	for i := 0; i < 6; i++ {
-		patterns[autoID(i)] = &frontdoor.ProbationPattern{State: frontdoor.ProbationObserve, Since: t0, Days: map[string]uint64{day: uint64(10 * (i + 1))}}
+		patterns[autoID(i)] = &frontdoor.ProbationPattern{State: frontdoor.ProbationObserve, Since: t0, Days: map[string]uint64{day: []uint64{0, 1, 5, 10, 50, 100}[i]}}
 	}
 	probationFile(t, f.stateDir(), 7, patterns)
 	a.pollMisses(ctxb, t0, false)
 	now := dayAt(2, 10*time.Minute)
-	f.doorWrites(&frontdoor.MissFile{Day: dayOf(now), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 35)}})
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(now), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 5)}})
 	a.pollMisses(ctxb, now, false)
 
 	one := batch.Hits(autoID(0), batch.StateObserve, 10).Size() + 1
 	take := a.TakeMisses(now, TakeMiss, 2*one)
-	if take == nil || fmt.Sprint(hitsOf(take.Records)) != fmt.Sprint([]string{"auto.fixture-5-query observe 60", "auto.fixture-4-query observe 50"}) {
+	if take == nil || fmt.Sprint(hitsOf(take.Records)) != fmt.Sprint([]string{"auto.fixture-5-query observe 100+", "auto.fixture-3-query observe 10-99"}) {
 		t.Fatalf("the first take: %+v", take)
 	}
 	// Not confirmed: the same take, whatever room the caller has now, also
@@ -184,14 +187,14 @@ func TestHitsRecordsUnderTheBudget(t *testing.T) {
 		t.Fatalf("offered again after a restart as %+v", again)
 	}
 	a.ConfirmTake(take.ID)
-	// The rest, in the one order of the message: the miss counted 35
-	// stands between the patterns counted 40 and 30.
+	// The rest, in the one order of the message: the miss counted 5
+	// stands between the patterns counted in the tens and under ten.
 	rest := takeAll(a, now, TakeMiss)
 	var order []string
 	for _, r := range rest {
-		order = append(order, fmt.Sprintf("%s %d", r.Kind, r.N))
+		order = append(order, fmt.Sprintf("%s %d%s", r.Kind, r.N, r.Seen))
 	}
-	if fmt.Sprint(order) != fmt.Sprint([]string{"hits 40", "miss 35", "hits 30", "hits 20", "hits 10"}) {
+	if fmt.Sprint(order) != fmt.Sprint([]string{"hits 010-99", "miss 5", "hits 01-9", "hits 01-9", "hits 00"}) {
 		t.Fatalf("the rest: %v", order)
 	}
 	if got := takeAll(a, now, TakeMiss); got != nil {
@@ -216,7 +219,7 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 	now := dayAt(2, time.Hour)
 	a.pollMisses(ctxb, now, false)
 	var out bytes.Buffer
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"hits","rule":"auto.fixture-0-query","state":"refuse","n":2}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"hits","rule":"auto.fixture-0-query","state":"refuse","seen":"1-9"}`) {
 		t.Fatalf("level 1: agent misses prints %q, %v", out.String(), err)
 	}
 	for _, class := range []string{TakeMiss, TakeWrong} {
@@ -264,7 +267,7 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 	}
 	now = dayAt(8, time.Hour)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 8", "auto.fixture-1-query observe 0"}) {
+	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 1-9", "auto.fixture-1-query observe 0"}) {
 		t.Fatalf("the first whole day at level 2: %v", got)
 	}
 }
@@ -277,7 +280,7 @@ func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
 	f, a := newHitsAgent(t, 2, 1)
 	days := map[string]uint64{}
 	for d := 0; d < 12; d++ {
-		days[dayOf(dayAt(d, 0))] = uint64(d + 1)
+		days[dayOf(dayAt(d, 0))] = []uint64{0, 1, 10, 100, 5, 50, 500, 2, 20, 200, 3, 7}[d]
 	}
 	write := func() {
 		probationFile(t, f.stateDir(), 7, map[string]*frontdoor.ProbationPattern{autoID(0): {State: frontdoor.ProbationRefuse, Since: t0, Days: days}})
@@ -287,13 +290,13 @@ func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
 	// Days 1 to 3 ended while the agent did not run.
 	now := dayAt(4, time.Hour)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 4", "auto.fixture-0-query refuse 3", "auto.fixture-0-query refuse 2"}) {
+	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 100+", "auto.fixture-0-query refuse 10-99", "auto.fixture-0-query refuse 1-9"}) {
 		t.Fatalf("three days at once: %v", got)
 	}
 	// Longer than the front doors keep counts for: the last days only.
 	now = dayAt(10, time.Hour)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 10", "auto.fixture-0-query refuse 9", "auto.fixture-0-query refuse 8"}) {
+	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 100+", "auto.fixture-0-query refuse 10-99", "auto.fixture-0-query refuse 1-9"}) {
 		t.Fatalf("after six days: %v", got)
 	}
 
@@ -311,7 +314,7 @@ func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
 	write()
 	now = dayAt(11, 30*time.Minute)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 11"}) {
+	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 1-9"}) {
 		t.Fatalf("read on a later pass: %v", got)
 	}
 	// Never there: the day is closed after the hour, with no record.
@@ -345,7 +348,7 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 	s := newSender(t, 2)
 	now := s.settle()
 	product, rules := s.a.names()
-	perBatch := batch.Room(product, rules) / (batch.Hits("auto.fixture-9999-query", batch.StateWaiting, 9999).Size() + 1)
+	perBatch := batch.Room(product, rules) / (batch.Hits("auto.fixture-9999-query", batch.StateWaiting, 99).Size() + 1)
 	n := 14 * perBatch
 	if n > pack.MaxAutoPatterns {
 		t.Fatalf("%d records are more than an update may carry", n)
@@ -357,9 +360,9 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 	want := map[string]int{}
 	states := []string{batch.StateObserve, batch.StateWaiting, batch.StateRefuse, batch.StateHeld}
 	for i := 0; i < n; i++ {
-		h := &hitEntry{Rule: fmt.Sprintf("auto.fixture-%d-query", i), State: states[i%len(states)], N: 1 + i}
+		h := &hitEntry{Rule: fmt.Sprintf("auto.fixture-%d-query", i), State: states[i%len(states)], Seen: batch.Seen(uint64(i % 150))}
 		st.Hits = map[string][]*hitEntry{day: append(st.Hits[day], h)}
-		want[h.Rule+" "+h.State] = h.N
+		want[h.Rule+" "+h.State] = batch.SeenFloor(h.Seen)
 	}
 	s.a.saveMisses()
 	s.door(now, nearRecord(1, 40, n/2))
@@ -393,19 +396,20 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 					t.Fatalf("a record of kind %s in a batch of misses", r.Kind)
 				}
 				key := r.Rule + " " + r.State
-				if _, twice := got[key]; twice || want[key] != r.N {
-					t.Fatalf("%s left with the count %d (twice: %v), want %d", key, r.N, twice, want[key])
+				floor := batch.SeenFloor(r.Seen)
+				if _, twice := got[key]; twice || want[key] != floor || r.N != 0 {
+					t.Fatalf("%s left as %+v (twice: %v), want the range from %d", key, r, twice, want[key])
 				}
-				got[key] = r.N
-				highest = max(highest, r.N)
+				got[key] = floor
+				highest = max(highest, floor)
 				if d == 0 {
-					lowest = min(lowest, r.N)
+					lowest = min(lowest, floor)
 				}
 			}
 		}
-		// What waited for the next day was counted less than all that left
-		// on the first.
-		if d > 0 && highest >= lowest {
+		// What waited for the next day was counted no more than all that
+		// left on the first.
+		if d > 0 && highest > lowest {
 			t.Fatalf("day %d sent a record counted %d; the first day sent one counted %d", d, highest, lowest)
 		}
 	}

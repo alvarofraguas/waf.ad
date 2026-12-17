@@ -2,6 +2,7 @@ package frontdoor
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -132,7 +133,7 @@ func TestMissFamilyOfAnAutomatedPattern(t *testing.T) {
 		"auto.sqli-fixture-q": "sqli", "auto.cmdi.fixture-q": "cmdi", "auto.cmdi": "cmdi", "auto": "other",
 		"auto.": "other", "auto.-fixture": "other", "auto..fixture": "other", "": "", ".fixture": "other", "Sqli.fixture": "other", "auto.Sqli-fixture": "other",
 		"auto." + strings.Repeat("a", 33) + "-fixture": "other",
-		"acme.billing-export": "other", "auto.acme-billing": "other", "billing_2026.x": "other",
+		"acme.billing-export":                          "other", "auto.acme-billing": "other", "billing_2026.x": "other",
 	} {
 		got, ok := MissFamily(rule)
 		if ok != (want != "") || ok && got != want {
@@ -145,6 +146,89 @@ func TestMissFamilyOfAnAutomatedPattern(t *testing.T) {
 	for rule, want := range map[string]bool{"cmdi.fixture-q": true, "cmdi": true, "auto.cmdi-fixture-q": false, "auto.cmdi.fixture-q": false, "sqli.fixture-q": false, "auto.sqli-fixture-q": false} {
 		if got := CommandRule(rule); got != want {
 			t.Errorf("CommandRule(%q) = %v", rule, got)
+		}
+	}
+}
+
+// The count of the day, the number a hits record is made from, leaves out a
+// match in a place that is never read for telemetry: a path that takes
+// credentials, a header that is never read, a field whose name says it
+// holds a secret. The pattern is judged there as anywhere: the match is
+// counted for its probation, and only the count of the day does not grow.
+func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
+	const (
+		queryID  = "auto.sqli-fixture-q"
+		headerID = "auto.sqli-fixture-h"
+		bodyID   = "auto.sqli-fixture-b"
+		mark     = "<fixture|counted>"
+	)
+	dir := t.TempDir()
+	s := newSite(t, nil, func(o *Options) { o.StateDir = dir })
+	p := fixturePack(t)
+	added := []pack.Pattern{
+		{ID: queryID, Where: "query", Match: []byte(mark)},
+		{ID: headerID, Where: "header", Header: "*", Match: []byte(mark)},
+		{ID: bodyID, Where: "body", Match: []byte(mark)},
+	}
+	p.Rule.Patterns = append(p.Rule.Patterns, added...)
+	cfg, err := FromPack(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetAuto(1, added)
+	cfg.Telemetry = TelemetryKeep
+	s.cfg = cfg
+	s.srv.SetConfig(cfg)
+	day := s.now.UTC().Format(time.DateOnly)
+	esc := url.QueryEscape(mark)
+	form := "application/x-www-form-urlencoded"
+	state := func() (matched, counted map[string]uint64) {
+		t.Helper()
+		if err := s.srv.SaveState(); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := ReadProbation(dir)
+		if err != nil || rec == nil {
+			t.Fatalf("the probation record: %v", err)
+		}
+		matched, counted = map[string]uint64{}, map[string]uint64{}
+		for id, pt := range rec.Patterns {
+			matched[id], counted[id] = pt.Matched, pt.Days[day]
+		}
+		return matched, counted
+	}
+	steps := []struct {
+		what    string
+		req     []byte
+		id      string
+		counted bool
+	}{
+		{"a value of the query", get("/search?q=" + esc), queryID, true},
+		{"a field named as a secret", get("/search?page=2&password=" + esc), queryID, false},
+		{"a field named as a secret in another language", get("/search?clave=" + esc), queryID, false},
+		{"a path that takes credentials", get("/login?q=" + esc), queryID, false},
+		{"a header that is read", get("/search?q=1", "X-Note: a "+mark), headerID, true},
+		{"the cookie", get("/search?q=1", "Cookie: note="+mark), headerID, false},
+		{"the authorization header", get("/search?q=1", "Authorization: Bearer "+mark), headerID, false},
+		{"a header named as a secret", get("/search?q=1", "X-Api-Key: "+mark), headerID, false},
+		{"a value of the body", post("/search", form, []byte("note="+esc)), bodyID, true},
+		{"a body field named as a secret", post("/search", form, []byte("note=1&token="+esc)), bodyID, false},
+		{"a body on a path that takes credentials", post("/login", form, []byte("note="+esc)), bodyID, false},
+		{"a key of a document named as a secret", post("/search", "application/json", []byte(`{"note":"a","secret":{"hint":"`+mark+`"}}`)), bodyID, false},
+		{"a value of a document", post("/search", "application/json", []byte(`{"note":"`+mark+`"}`)), bodyID, true},
+	}
+	for i, step := range steps {
+		// Each from a source of its own, so none is held meanwhile.
+		src := "203.0.113." + strconv.Itoa(100+i)
+		matchedBefore, countedBefore := state()
+		want(t, s.do(src, step.req), 200)
+		matched, counted := state()
+		if matched[step.id] != matchedBefore[step.id]+1 {
+			t.Fatalf("%s: the pattern was not judged: matched %d, before %d", step.what, matched[step.id], matchedBefore[step.id])
+		}
+		grew := counted[step.id] - countedBefore[step.id]
+		if step.counted && grew != 1 || !step.counted && grew != 0 {
+			t.Fatalf("%s: the count of the day grew by %d", step.what, grew)
 		}
 	}
 }

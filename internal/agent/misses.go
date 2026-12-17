@@ -115,16 +115,19 @@ func (e *missEntry) record(n int) batch.Record {
 
 // hitEntry is the count of one day for one pattern an automated rules
 // update brought, with what the host did on its hits when the day was
-// counted (batch.Hits). It holds a pattern id, a state and a number. Taken
-// says a take has had it.
+// counted (batch.Hits). It holds a pattern id, a state and the range the
+// count lies in (batch.Seen): the number itself is not kept. Taken says a
+// take has had it.
 type hitEntry struct {
 	Rule  string `json:"rule"`
 	State string `json:"state"`
-	N     int    `json:"n"`
+	Seen  string `json:"seen"`
 	Taken bool   `json:"taken,omitempty"`
 }
 
-func (h *hitEntry) record() batch.Record { return batch.Hits(h.Rule, h.State, h.N) }
+func (h *hitEntry) record() batch.Record {
+	return batch.Record{Kind: batch.KindHits, Rule: h.Rule, State: h.State, Seen: h.Seen}
+}
 
 // refusedKept is the shape of a value a pattern rule refused, kept for
 // "agent report".
@@ -154,6 +157,7 @@ type takenRecord struct {
 	State  string `json:"state,omitempty"`
 	Shape  string `json:"shape,omitempty"`
 	N      int    `json:"n,omitempty"`
+	Seen   string `json:"seen,omitempty"`
 }
 
 // pendingTake is records taken for a message that is not yet known to be
@@ -169,7 +173,7 @@ type pendingTake struct {
 func (t *pendingTake) records() []batch.Record {
 	out := make([]batch.Record, len(t.Records))
 	for i, r := range t.Records {
-		out[i] = batch.Record{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N}
+		out[i] = batch.Record{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N, Seen: r.Seen}
 	}
 	return out
 }
@@ -476,10 +480,19 @@ func sortRecords(recs []batch.Record) {
 	sort.SliceStable(recs, func(i, j int) bool { return recordBefore(recs[i], recs[j]) })
 }
 
+// counted is what a record is ordered by: the count of a miss, and for the
+// day's count of a pattern the least number of its range.
+func counted(r batch.Record) int {
+	if r.Kind == batch.KindHits {
+		return batch.SeenFloor(r.Seen)
+	}
+	return r.N
+}
+
 // recordBefore orders records for a batch: the most counted first.
 func recordBefore(a, b batch.Record) bool {
-	if a.N != b.N {
-		return a.N > b.N
+	if x, y := counted(a), counted(b); x != y {
+		return x > y
 	}
 	return a.Kind+a.Tier+a.Family+a.Rule+a.Where+a.Shape < b.Kind+b.Tier+b.Family+b.Rule+b.Where+b.Shape
 }
@@ -585,7 +598,7 @@ func (st *missStore) take(class string, budget int, id uint64, now time.Time) (t
 	add := func(r batch.Record) bool {
 		if size := r.Size() + 1; size <= budget {
 			budget -= size
-			t.Records = append(t.Records, takenRecord{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N})
+			t.Records = append(t.Records, takenRecord{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N, Seen: r.Seen})
 			return true
 		}
 		return false
@@ -1007,7 +1020,7 @@ func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
 		}
 		var entries []*hitEntry
 		for _, h := range hits {
-			e := &hitEntry{Rule: h.Rule, State: h.State, N: int(min(h.N, batch.MaxCount))}
+			e := &hitEntry{Rule: h.Rule, State: h.State, Seen: batch.Seen(h.N)}
 			if st.check(e.record()) != nil {
 				// Not a record this version makes: dropped and counted.
 				st.drop("")

@@ -1126,6 +1126,69 @@ func matchWindow(value string, match func(string) bool) (window []byte, ok bool)
 	return window, true
 }
 
+// hitCounted reports whether a match of an automated pattern at place adds
+// to the pattern's count of the day, the number that leaves the host in a
+// "hits" record. It does not when the match is somewhere this section never
+// reads: on a path that takes credentials, in a header that is never read
+// (neverShaped), or in a field that is not to be read (fieldUnread). A match
+// in a header counts when a header that is read holds it by itself; one in
+// the query or the body counts when a value that is read holds it by
+// itself, or when the place has no field that is not to be read. A body
+// that was not held whole and split into fields gives no count. What the
+// pattern does as a rule is the same either way.
+func (tx *txn) hitCounted(rule, place string) bool {
+	if tx.flags&FlagAuthPath != 0 {
+		return false
+	}
+	switch place {
+	case "path", "method", "host":
+		return true
+	case "header":
+		for _, h := range tx.req.Headers {
+			if neverShaped(h.Name) || len(h.Value) > maxHeaderWindow {
+				continue
+			}
+			head := tx.rt.matcher.Head()
+			head.Header(h.Name, h.Value)
+			if hasRule(head.Hits(), rule) {
+				return true
+			}
+		}
+		return false
+	}
+	in := func(where string, fields []Field, up []int32) (held, unread bool) {
+		looked := 0
+		for i, f := range fields {
+			if fieldUnread(fields, up, i) {
+				unread = true
+				continue
+			}
+			if len(f.Value) == 0 || len(f.Value) > maxMissValue || looked >= maxMissFields {
+				continue
+			}
+			looked++
+			if !held && tx.rt.valueRefused(rule, where, f.Value) {
+				held = true
+			}
+		}
+		return held, unread
+	}
+	held, unread := false, false
+	if place != "body" {
+		held, unread = in("query", tx.query, nil)
+	}
+	if place != "query" {
+		if tx.body == nil {
+			// Not split into fields: what holds the match is not known.
+			return held
+		}
+		fields, up := tx.body()
+		h, u := in("body", fields, up)
+		held, unread = held || h, unread || u
+	}
+	return held || !unread
+}
+
 // maxHeaderWindow is the longest path or header value a match is looked for
 // in.
 const maxHeaderWindow = 16 << 10

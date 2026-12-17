@@ -151,7 +151,8 @@ type ProbationPattern struct {
 	Changed time.Time `json:"changed,omitzero"`
 	Until   time.Time `json:"until,omitzero"`
 	// Matched counts the requests it matched in all, Seen those of its
-	// time in observe, and Days those of the last days, by UTC date.
+	// time in observe, and Days those of the last days, by UTC date,
+	// without the matches in a place that is never read for telemetry.
 	Matched uint64            `json:"matched,omitempty"`
 	Seen    uint64            `json:"seen,omitempty"`
 	Days    map[string]uint64 `json:"days,omitempty"`
@@ -840,6 +841,15 @@ func (p *probation) forget(id string, now time.Time) {
 // configuration that is on its way in or out) is in observe: it never
 // refuses.
 func (p *probation) Match(id, sum string, src netip.Addr, now time.Time) (refuses bool) {
+	return p.match(id, sum, src, now, true)
+}
+
+// match is Match. counted says whether the match adds to the count of the
+// day, the number the agent reads for telemetry: a match in a place that is
+// never read for telemetry (a path that takes credentials, a header or a
+// field that holds a secret) does not. Everything else the match does, it
+// does either way: the pattern is judged, noted and moved as before.
+func (p *probation) match(id, sum string, src netip.Addr, now time.Time, counted bool) (refuses bool) {
 	if !p.active.Load() {
 		return false
 	}
@@ -850,10 +860,12 @@ func (p *probation) Match(id, sum string, src netip.Addr, now time.Time) (refuse
 		return false
 	}
 	e.Matched++
-	if e.Days == nil {
-		e.Days = map[string]uint64{}
+	if counted {
+		if e.Days == nil {
+			e.Days = map[string]uint64{}
+		}
+		e.Days[now.UTC().Format(time.DateOnly)]++
 	}
-	e.Days[now.UTC().Format(time.DateOnly)]++
 	p.dirty = true
 	if e.State != ProbationObserve {
 		return e.State == ProbationRefuse

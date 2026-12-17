@@ -83,9 +83,9 @@ type advice struct {
 	// rulesOwn and rules are where the published rules update is read:
 	// the project's own name first, then the repository (rules.go).
 	rulesOwn, rules string
-	// rulesAutoOwn and rulesAuto are where the published automated rules
-	// update is read, in the same order.
-	rulesAutoOwn, rulesAuto string
+	// rulesAuto is where the published automated rules update is read:
+	// the repository, and no other address.
+	rulesAuto string
 	// telemetry is where a sealed telemetry message is posted
 	// (telemetry.go).
 	telemetry string
@@ -103,7 +103,7 @@ type advice struct {
 }
 
 func newAdvice() advice {
-	return advice{kev: kevAddress, dsa: dsaAddress, dla: dlaAddress, ubuntu: ubuntuAddress, rulesOwn: rulesOwnAddress, rules: rulesAddress, rulesAutoOwn: rulesAutoOwnAddress, rulesAuto: rulesAutoAddress, telemetry: telemetryAddress, notices: map[string]keptFixes{}}
+	return advice{kev: kevAddress, dsa: dsaAddress, dla: dlaAddress, ubuntu: ubuntuAddress, rulesOwn: rulesOwnAddress, rules: rulesAddress, rulesAuto: rulesAutoAddress, telemetry: telemetryAddress, notices: map[string]keptFixes{}}
 }
 
 func fresh(at, now time.Time) bool {

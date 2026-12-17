@@ -9,7 +9,7 @@
 //	{"v":1,"product":"1.0.0","pack":"u12","records":[
 //	 {"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3},
 //	 {"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"9 UNION SELECT W"},
-//	 {"k":"hits","rule":"auto.sqli-fixture-query","state":"observe","n":12}]}
+//	 {"k":"hits","rule":"auto.sqli-fixture-query","state":"observe","seen":"10-99"}]}
 //
 // and a usage record is another:
 //
@@ -73,6 +73,44 @@ const (
 	StateHeld    = "held"
 )
 
+// The ranges a hits record names: in which of them the number of requests
+// the pattern matched in the day lies. A record says a range and never the
+// number.
+const (
+	SeenNone     = "0"
+	SeenFew      = "1-9"
+	SeenTens     = "10-99"
+	SeenHundreds = "100+"
+)
+
+// Seen is the range a count of the day lies in.
+func Seen(n uint64) string {
+	switch {
+	case n == 0:
+		return SeenNone
+	case n < 10:
+		return SeenFew
+	case n < 100:
+		return SeenTens
+	}
+	return SeenHundreds
+}
+
+// SeenFloor is the least count of a range, and -1 for what is not one.
+func SeenFloor(seen string) int {
+	switch seen {
+	case SeenNone:
+		return 0
+	case SeenFew:
+		return 1
+	case SeenTens:
+		return 10
+	case SeenHundreds:
+		return 100
+	}
+	return -1
+}
+
 // ErrTooLarge is the error for a plain text of more than Large bytes.
 var ErrTooLarge = errors.New("telemetry batch: larger than 16 KiB")
 
@@ -81,7 +119,7 @@ var ErrTooLarge = errors.New("telemetry batch: larger than 16 KiB")
 //
 //	miss   Tier, Family, Where, Shape, N
 //	wrong  Rule, Where, Shape
-//	hits   Rule, State, N
+//	hits   Rule, State, Seen
 type Record struct {
 	Kind string
 	// Tier is how sure a miss is: "near" or "proven".
@@ -100,9 +138,11 @@ type Record struct {
 	State string
 	// Shape is the shape of a value (telemetry/shape). Never the value.
 	Shape string
-	// N is a count: of times the shape was seen, or of hits of the pattern
-	// in the day.
+	// N is a count: of times the shape of a miss was seen.
 	N int
+	// Seen is the range the day's count of a pattern lies in: SeenNone,
+	// SeenFew, SeenTens or SeenHundreds.
+	Seen string
 }
 
 // Miss is the record of a shape that passed the front door N times.
@@ -116,10 +156,11 @@ func Wrong(rule, where, shape string) Record {
 }
 
 // Hits is the day's count of one pattern an automated rules update brought,
-// with what the host does on its hits. A pattern that matched nothing in
-// the day has a record too, with the count 0.
-func Hits(rule, state string, n int) Record {
-	return Record{Kind: KindHits, Rule: rule, State: state, N: n}
+// as the range it lies in (Seen), with what the host does on its hits. A
+// pattern that matched nothing in the day has a record too, with the range
+// SeenNone.
+func Hits(rule, state string, n uint64) Record {
+	return Record{Kind: KindHits, Rule: rule, State: state, Seen: Seen(n)}
 }
 
 // Batch is one message of records. Product is the version of the product
@@ -228,7 +269,7 @@ func (r Record) CheckNames(vocab *shape.Vocabulary, names *Published) error {
 	var unused bool
 	switch r.Kind {
 	case KindMiss:
-		unused = r.Rule != "" || r.State != ""
+		unused = r.Rule != "" || r.State != "" || r.Seen != ""
 		switch {
 		case !oneOf(r.Tier, "near", "proven"):
 			return invalid("miss: tier %q", r.Tier)
@@ -242,7 +283,7 @@ func (r Record) CheckNames(vocab *shape.Vocabulary, names *Published) error {
 			return invalid("miss: count %d", r.N)
 		}
 	case KindWrong:
-		unused = r.Tier != "" || r.Family != "" || r.State != "" || r.N != 0
+		unused = r.Tier != "" || r.Family != "" || r.State != "" || r.N != 0 || r.Seen != ""
 		switch {
 		case r.Rule != Own && !names.Has(r.Rule):
 			return invalid("wrong: rule %q is not a published pattern", r.Rule)
@@ -252,14 +293,14 @@ func (r Record) CheckNames(vocab *shape.Vocabulary, names *Published) error {
 			return invalid("wrong: the shape is not valid")
 		}
 	case KindHits:
-		unused = r.Tier != "" || r.Family != "" || r.Where != "" || r.Shape != ""
+		unused = r.Tier != "" || r.Family != "" || r.Where != "" || r.Shape != "" || r.N != 0
 		switch {
 		case !AutoID(r.Rule):
 			return invalid("hits: rule %q is not an automated pattern", r.Rule)
 		case !oneOf(r.State, StateObserve, StateWaiting, StateRefuse, StateHeld):
 			return invalid("hits: state %q", r.State)
-		case r.N < 0 || r.N > MaxCount:
-			return invalid("hits: count %d", r.N)
+		case SeenFloor(r.Seen) < 0:
+			return invalid("hits: range %q", r.Seen)
 		}
 	default:
 		return invalid("record kind %q", r.Kind)
@@ -364,8 +405,8 @@ func (r Record) marshal() json.RawMessage {
 			K     string `json:"k"`
 			Rule  string `json:"rule"`
 			State string `json:"state"`
-			N     int    `json:"n"`
-		}{r.Kind, r.Rule, r.State, r.N})
+			Seen  string `json:"seen"`
+		}{r.Kind, r.Rule, r.State, r.Seen})
 	}
 }
 

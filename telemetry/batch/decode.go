@@ -117,9 +117,8 @@ func readRecord(dec *json.Decoder) (Record, error) {
 			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "where": &r.Where, "shape": &r.Shape})
 		}
 	case KindHits:
-		count = true
-		if err = obj.only(r.Kind, "k", "rule", "state", "n"); err == nil {
-			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "state": &r.State})
+		if err = obj.only(r.Kind, "k", "rule", "state", "seen"); err == nil {
+			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "state": &r.State, "seen": &r.Seen})
 		}
 	default:
 		return Record{}, invalid("record kind %q", r.Kind)

@@ -96,7 +96,7 @@ func telemetryNotifier(t *testing.T, in *intake) (*Notifier, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	n.advice.telemetry, n.advice.rulesOwn, n.advice.rules = in.srv.URL+"/v1/batch", "", ""
-	n.advice.rulesAutoOwn, n.advice.rulesAuto = "", ""
+	n.advice.rulesAuto = ""
 	return n, log
 }
 

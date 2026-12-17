@@ -1116,7 +1116,7 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
 	auto := autoSum != ""
-	if auto && !tx.s.probation.Match(rule, autoSum, tx.src, tx.now) {
+	if auto && !tx.s.probation.match(rule, autoSum, tx.src, tx.now, tx.hitCounted(rule, detail)) {
 		// A pattern on probation that does not refuse yet is counted in
 		// the probation record, per day, and nowhere else: its match is
 		// no record of the hit queue, no line of the event log and not

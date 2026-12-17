@@ -41,12 +41,11 @@ func TestRulesGot(t *testing.T) {
 	}
 	// The automated update is another file at another address, handed on
 	// the same way.
-	if !strings.HasPrefix(rulesAutoOwnAddress, "https://") || !strings.HasPrefix(rulesAutoAddress, "https://") ||
-		rulesAutoOwnAddress == rulesOwnAddress || rulesAutoAddress == rulesAddress {
-		t.Fatalf("the published addresses of the automated update are %q and %q", rulesAutoOwnAddress, rulesAutoAddress)
+	if !strings.HasPrefix(rulesAutoAddress, "https://raw.githubusercontent.com/") || rulesAutoAddress == rulesAddress {
+		t.Fatalf("the published address of the automated update is %q", rulesAutoAddress)
 	}
-	if fresh, err := New(Config{}); err != nil || fresh.advice.rulesAutoOwn != rulesAutoOwnAddress || fresh.advice.rulesAuto != rulesAutoAddress {
-		t.Fatalf("a notifier reads the automated update at %q, then %q", fresh.advice.rulesAutoOwn, fresh.advice.rulesAuto)
+	if fresh, err := New(Config{}); err != nil || fresh.advice.rulesAuto != rulesAutoAddress {
+		t.Fatalf("a notifier reads the automated update at %q", fresh.advice.rulesAuto)
 	}
 	auto := []byte(`{"format":"wea-rules-auto/1","body":"Zml4dHVyZQ==","sig":"Zml4dHVyZQ=="}`)
 	s.mu.Lock()
@@ -87,8 +86,7 @@ func TestRulesGot(t *testing.T) {
 func TestRulesFromTheProjectsOwnNameFirst(t *testing.T) {
 	s, now := newSources(t), t0
 	n, log := adviser(t, s, &now)
-	// The release-key update and the automated one are two files, each at
-	// its own two addresses, asked in the same order.
+	// The release-key update has two addresses, asked in this order.
 	for _, f := range []struct {
 		name      string
 		auto      bool
@@ -96,7 +94,6 @@ func TestRulesFromTheProjectsOwnNameFirst(t *testing.T) {
 		address   *string
 	}{
 		{"the rules update", false, "/v1/rules", "/core.rules", &n.advice.rulesOwn},
-		{"the automated rules update", true, "/v1/rules-auto", "/auto.rules", &n.advice.rulesAutoOwn},
 	} {
 		t.Run(f.name, func(t *testing.T) {
 			own, repo := []byte(`{"format":"wea-rules/1","body":"b3du","sig":"b3du"}`), []byte(`{"format":"wea-rules/1","body":"cmVwbw==","sig":"cmVwbw=="}`)
@@ -176,5 +173,81 @@ func TestRulesFromTheProjectsOwnNameFirst(t *testing.T) {
 				t.Fatalf("the log quotes a file or an address:\n%s", text)
 			}
 		})
+	}
+}
+
+// The automated update is read from the public repository and from nowhere
+// else: the project's own name is not asked for it, whatever it would
+// answer, so a pattern a host counts is one anybody can read. One plain GET
+// with nothing of the host in it.
+func TestAutomatedRulesFromTheRepositoryOnly(t *testing.T) {
+	s, now := newSources(t), t0
+	n, log := adviser(t, s, &now)
+	own, repo := `{"format":"wea-rules-auto/1","body":"b3du","sig":"b3du"}`, `{"format":"wea-rules-auto/1","body":"cmVwbw==","sig":"cmVwbw=="}`
+	set := func(path, body string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if body == "" {
+			delete(s.body, path)
+		} else {
+			s.body[path] = body
+		}
+	}
+	asked := func() []string {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := s.asked
+		s.asked = nil
+		return out
+	}
+	read := func() []byte {
+		t.Helper()
+		line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 9, Have: 41, Auto: true})
+		m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
+		got, ok := m.(wire.RulesGot)
+		if err != nil || !ok || got.ID != 9 {
+			t.Fatalf("answer: %+v, %v", m, err)
+		}
+		if !got.Read {
+			return nil
+		}
+		data, err := got.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	// Another file stands at the project's own name: it is not read.
+	set("/v1/rules-auto", own)
+	set("/auto.rules", repo)
+	asked()
+	if got := read(); string(got) != repo {
+		t.Fatalf("read %q", got)
+	}
+	if got := asked(); len(got) != 1 || got[0] != "/auto.rules" {
+		t.Fatalf("asked %q", got)
+	}
+	// The repository does not give it: nothing is read, and nothing else
+	// is asked.
+	set("/auto.rules", "")
+	if got := read(); got != nil {
+		t.Fatalf("read %q with no file in the repository", got)
+	}
+	if got := asked(); len(got) != 1 || got[0] != "/auto.rules" {
+		t.Fatalf("asked %q", got)
+	}
+	// The release-key update keeps its order: the own name first.
+	set("/v1/rules", `{"format":"wea-rules/1","body":"b3du","sig":"b3du"}`)
+	n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 10})
+	if got := asked(); len(got) != 1 || got[0] != "/v1/rules" {
+		t.Fatalf("the rules update asked %q", got)
+	}
+	if text := log.String(); strings.Contains(text, "b3du") || strings.Contains(text, s.srv.URL) || !strings.Contains(text, "from the repository") {
+		t.Fatalf("the log:\n%s", text)
+	}
+	for _, address := range []string{rulesAutoAddress} {
+		if strings.Contains(address, "in.waf.ad") {
+			t.Fatalf("the automated update is read at %q", address)
+		}
 	}
 }
