@@ -57,24 +57,39 @@ say() { echo "upgrade-agent.sh: $*"; }
 usage() { sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
 # show_status PROGRAM: print "status", and after it a short notice when the
-# telemetry level in force is 2: what is sent, and how to turn it off.
+# telemetry level in force is 2: what is sent, and how to turn it off. On a
+# host whose pack pins the host settings the settings command changes
+# nothing, so the notice names the setting of the pack instead.
 show_status() {
-  local out
+  local out how
   out="$("$1" status -dir "$dir")" || return 1
   printf '%s\n' "$out"
   case $'\n'"$out" in
     *$'\n'"telemetry: 2 "*)
+      case $'\n'"$out" in
+        *$'\n'"telemetry off: the pack in force pins "*)
+          how="    keep it on this host, or turn it off: the pack in force pins the host
+      settings, so \"$1 settings\" changes nothing here. Set \"telemetry\"
+      to 1 or to 0 in the thresholds of the pack."
+          ;;
+        *)
+          how="    keep it on this host:   $1 settings -dir $dir telemetry 1
+    turn it off:            $1 settings -dir $dir telemetry 0"
+          ;;
+      esac
       cat <<EOF
-upgrade-agent.sh: telemetry is on (level 2). Once a day, and never in the first 24
-  hours, this host sends the project three things, sealed: the shapes of
-  request values (punctuation and keywords only: no request, no path,
-  no address, no name), the day's count for each pattern of an automated
-  rules update (its id, what the host does on its hits, and a number), and
-  a usage record of five words (operating system, version, rules update,
-  kind of web server, age range of the install).
+upgrade-agent.sh: telemetry is on (level 2). The agent says so in a case, and
+  the first messages leave on the first day (UTC) that begins 24 hours after
+  that. Once a day this host then sends the project three things, sealed:
+  the shapes of request values (punctuation and the words of the product's
+  list; of a path, the system directories it names and how deep it goes;
+  no request, no address, no name), the range each pattern of an automated
+  rules update was seen in that day (its id, what the host does on its
+  hits, and one of four ranges), and a usage record of five words
+  (operating system, version, whether a rules update is in force, kind of
+  web server, age range of the install).
     what would be sent:     $1 misses -dir $dir
-    keep it on this host:   $1 settings -dir $dir telemetry 1
-    turn it off:            $1 settings -dir $dir telemetry 0
+$how
 EOF
       ;;
   esac

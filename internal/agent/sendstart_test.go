@@ -1,0 +1,254 @@
+package agent
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/pack"
+)
+
+func notices(a *Agent) []cases.Case { return casesByRule(a)[RuleTelemetryOn] }
+
+// A host is told once that telemetry is on: one alert case that says what
+// is sent, when the first messages leave and how to turn it off. An agent
+// that starts again does not say it again; a level that left 2 and came
+// back is said again.
+func TestTelemetryNoticeOnce(t *testing.T) {
+	s := newSender(t, 2)
+	s.run(t0, t0.Add(3*time.Hour))
+	got := notices(s.a)
+	if len(got) != 1 || got[0].Action != cases.AlertOnly || got[0].State != cases.Open {
+		t.Fatalf("%d notices: %+v", len(got), got)
+	}
+	for _, want := range []string{"Telemetry is on (level 2)", "sealed", "shapes of request values", "usage record",
+		"The first messages leave on 2026-12-08 (UTC)", "nothing recorded before 2026-12-07 is sent",
+		"agent misses -dir " + s.f.dir, "agent settings -dir " + s.f.dir + " telemetry 0"} {
+		if !strings.Contains(got[0].Reason, want) {
+			t.Fatalf("the notice lacks %q:\n%s", want, got[0].Reason)
+		}
+	}
+	if s.state().Noticed != noticedSending {
+		t.Fatalf("noticed %d", s.state().Noticed)
+	}
+	s.restart(t0.Add(3 * time.Hour))
+	s.run(t0.Add(3*time.Hour), t0.Add(80*time.Hour))
+	if n := len(notices(s.a)); n != 1 {
+		t.Fatalf("%d notices after a restart and three days", n)
+	}
+	// Below 2 and back: the operator is told again.
+	at := t0.Add(80 * time.Hour)
+	for i, level := range []uint64{0, 2} {
+		if err := SetHostSetting(s.f.dir, ThresholdTelemetry, level); err != nil {
+			t.Fatal(err)
+		}
+		now := at.Add(time.Duration(i) * time.Hour)
+		s.a.pollSettings(now)
+		s.pass(now)
+	}
+	got = notices(s.a)
+	if len(got) != 2 || !strings.Contains(got[1].Reason, "The first messages leave on "+firstSendDay(at.Add(time.Hour))) {
+		t.Fatalf("after the level came back to 2: %d notices", len(got))
+	}
+}
+
+// Where the pack pins the host settings, the "agent settings" command
+// changes nothing, and the notice names the setting of the pack instead: in
+// the case and in "agent status".
+func TestTelemetryNoticeNamesThePackWherePinned(t *testing.T) {
+	f := newFixture(t)
+	// The pack names no "telemetry": the default, 2, is in force.
+	f.addPack(5, func(_ *pack.RulePart, s *pack.SitePart) {
+		s.Thresholds = map[string]uint64{ThresholdHostSettings: 0}
+	})
+	s := &sender{t: t, f: f, a: f.open()}
+	s.newKey(3)
+	s.connect(t0)
+	s.pass(t0)
+	got := notices(s.a)
+	if len(got) != 1 {
+		t.Fatalf("%d notices", len(got))
+	}
+	for _, text := range []string{got[0].Reason, func() string {
+		if err := s.a.Save(); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := Status(f.dir, &out, t0.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}()} {
+		if !strings.Contains(text, `set "telemetry" to 0 in the thresholds of the pack`) || !strings.Contains(text, "pins the host settings") {
+			t.Fatalf("the pack's setting is not named:\n%s", text)
+		}
+		if strings.Contains(text, "settings -dir") {
+			t.Fatalf("a command that changes nothing on this host is named:\n%s", text)
+		}
+	}
+}
+
+// The 24 hours begin when the level reads 2 and the host has a key it can
+// use. A host that had none is told so, sends nothing, and takes nothing;
+// the day a key arrives it is told again and the 24 hours begin then, and
+// no miss recorded before that leaves the host.
+func TestSendingBeginsWhenTheKeyIsThere(t *testing.T) {
+	s := newSender(t, 2)
+	keyFile := filepath.Join(s.f.dir, FileTelemetryKey)
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	s.door(t0, nearRecord(1, 40, 3))
+	if got := s.run(t0, t0.Add(60*time.Hour)); len(got) != 0 {
+		t.Fatalf("%d messages with no key", len(got))
+	}
+	got := notices(s.a)
+	if len(got) != 1 || !strings.Contains(got[0].Reason, "no key to seal a message to") || !strings.Contains(got[0].Reason, "nothing is sent") {
+		t.Fatalf("with no key: %+v", got)
+	}
+	if st := s.state(); !st.Since.IsZero() || st.Noticed != noticedNoKey {
+		t.Fatalf("with no key: the 24 hours began at %v, noticed %d", st.Since, st.Noticed)
+	}
+	// The key arrives 60 hours on: long after 24 hours at level 2.
+	arrived := t0.Add(60 * time.Hour)
+	s.door(arrived, nearRecord(2, 40, 4))
+	s.newKey(3)
+	first := midnight(arrived).Add(48 * time.Hour)
+	if got := s.run(arrived, first); len(got) != 0 {
+		t.Fatalf("%d messages before the first day after the key came", len(got))
+	}
+	if st := s.state(); !st.Since.Equal(arrived) {
+		t.Fatalf("the 24 hours began at %v, want %v", st.Since, arrived)
+	}
+	got = notices(s.a)
+	if len(got) != 2 || !strings.Contains(got[1].Reason, "The first messages leave on "+dayOf(first)) {
+		t.Fatalf("when the key came: %d notices", len(got))
+	}
+	s.door(first.Add(-time.Hour), nearRecord(3, 40, 5))
+	left := counts(s.run(first, first.Add(24*time.Hour)))
+	if left[markShape(3, 40)] != 5 || len(left) != 1 {
+		t.Fatalf("what left on the first day: %v", left)
+	}
+	// The key goes away: what waits is dropped and nothing is taken; back
+	// again, the 24 hours begin again.
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	gone := first.Add(24 * time.Hour)
+	s.pass(gone)
+	if st := s.state(); !st.Since.IsZero() || len(st.Spool) != 0 {
+		t.Fatalf("with the key gone: since %v, %d wait", st.Since, len(st.Spool))
+	}
+	s.newKey(3)
+	s.pass(gone.Add(time.Hour))
+	if st := s.state(); !st.Since.Equal(gone.Add(time.Hour)) {
+		t.Fatalf("with the key back: since %v", st.Since)
+	}
+}
+
+// onSendDay is a sender on a day it may send, with the day's plan drawn.
+func onSendDay(t *testing.T) (*sender, time.Time) {
+	t.Helper()
+	s := newSender(t, 2)
+	s.pass(t0)
+	day := midnight(t0).Add(72 * time.Hour)
+	s.door(day, nearRecord(1, 40, 3))
+	// The plan is drawn a minute into the day, so no time is due in the
+	// pass that draws it.
+	s.pass(day.Add(time.Minute))
+	return s, day
+}
+
+// A kind whose minute passed while the agent did not run is not sealed
+// when it runs again: each gets a new minute of its own in what is left of
+// the day, and the three never land in one pass.
+func TestMissedMinuteIsDrawnAgain(t *testing.T) {
+	type plan struct{ batch, usage, wrong int }
+	var plans []plan
+	for round := 0; round < 4; round++ {
+		s, day := onSendDay(t)
+		st := s.state()
+		st.BatchAt, st.UsageAt, st.WrongAt = 60, 62, 64
+		// The agent does not run from before the first minute to 05:00.
+		now := day.Add(5 * time.Hour)
+		if got := s.pass(now); len(got) != 0 || len(s.state().Spool) != 0 {
+			t.Fatalf("%d messages left and %d were sealed in the pass after the minutes were missed", len(got), len(s.state().Spool))
+		}
+		st = s.state()
+		p := plan{st.BatchAt, st.UsageAt, st.WrongAt}
+		for _, m := range []int{p.batch, p.usage, p.wrong} {
+			if m <= minuteOfDay(now) || m >= 24*60 {
+				t.Fatalf("a new minute %d, drawn at minute %d", m, minuteOfDay(now))
+			}
+		}
+		if st.BatchDone || st.UsageDone || st.WrongDone {
+			t.Fatalf("a kind was given up for the day: %+v", st)
+		}
+		plans = append(plans, p)
+		// The rest of the day: a batch and a usage record, never sealed in
+		// one pass.
+		sealed := map[time.Time]int{}
+		var got []sent
+		for at := now.Add(time.Minute); at.Before(day.Add(24 * time.Hour)); at = at.Add(time.Minute) {
+			before := s.state().Next
+			got = append(got, s.pass(at)...)
+			if n := int(s.state().Next - before); n > 0 {
+				sealed[at] = n
+			}
+		}
+		if len(kinds(got, kindBatch)) != 1 || len(kinds(got, kindUsage)) != 1 {
+			t.Fatalf("%d messages in the rest of the day", len(got))
+		}
+		for at, n := range sealed {
+			if n != 1 {
+				t.Fatalf("%d messages sealed in the pass at %v", n, at)
+			}
+		}
+	}
+	same := true
+	for _, p := range plans[1:] {
+		same = same && p == plans[0]
+	}
+	if same {
+		t.Fatalf("the same new minutes every time: %+v", plans)
+	}
+}
+
+// Two kinds whose minutes came in one pass are not sealed together: the
+// earlier one is sealed and the other is drawn again.
+func TestTwoKindsAreNotSealedInOnePass(t *testing.T) {
+	s, day := onSendDay(t)
+	st := s.state()
+	st.BatchAt, st.UsageAt, st.WrongAt = 298, 299, 900
+	now := day.Add(5 * time.Hour)
+	s.reply = func(sent) string { return "" }
+	got := s.pass(now)
+	st = s.state()
+	if len(got) != 1 || got[0].kind() != kindBatch || len(st.Spool) != 1 {
+		t.Fatalf("%d messages left, %d were sealed", len(got), len(st.Spool))
+	}
+	if st.UsageDone || st.UsageAt <= 300 || !st.BatchDone {
+		t.Fatalf("the usage record: done %v, at minute %d", st.UsageDone, st.UsageAt)
+	}
+}
+
+// With too little of the day left, a missed kind waits for the next day.
+func TestMissedMinuteLateInTheDay(t *testing.T) {
+	s, day := onSendDay(t)
+	st := s.state()
+	st.BatchAt, st.UsageAt, st.WrongAt = 60, 62, 64
+	if got := s.run(day.Add(24*time.Hour-10*time.Minute), day.Add(24*time.Hour)); len(got) != 0 || len(s.state().Spool) != 0 {
+		t.Fatalf("%d messages in the day's last minutes", len(got))
+	}
+	if st := s.state(); !st.BatchDone || !st.UsageDone || !st.WrongDone {
+		t.Fatalf("not left for the next day: %+v", st)
+	}
+	got := s.run(day.Add(24*time.Hour), day.Add(48*time.Hour))
+	if len(kinds(got, kindBatch)) != 1 || len(kinds(got, kindUsage)) != 1 {
+		t.Fatalf("%d messages on the next day", len(got))
+	}
+}

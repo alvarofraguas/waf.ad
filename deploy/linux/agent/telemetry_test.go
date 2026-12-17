@@ -205,11 +205,36 @@ func TestUpgradeSaysWhenTelemetryIsOn(t *testing.T) {
 			t.Fatalf("%s: exit %d: %s", status, code, out)
 		}
 		dir := filepath.Join(h.dir, "data")
-		for _, want := range []string{"telemetry is on (level 2)", "first 24\n", "sealed",
+		for _, want := range []string{"telemetry is on (level 2)", "begins 24 hours after", "sealed", "one of four ranges", "whether a rules update is in force",
 			h.target + " misses -dir " + dir, h.target + " settings -dir " + dir + " telemetry 1", h.target + " settings -dir " + dir + " telemetry 0"} {
 			if strings.Contains(out, want) != notice {
 				t.Errorf("%s: %q in the output is %v:\n%s", status, want, !notice, out)
 			}
+		}
+	}
+}
+
+// On a host whose pack pins the host settings, the notice names the setting
+// of the pack: the settings command changes nothing there.
+func TestUpgradeNamesThePackWhereSettingsArePinned(t *testing.T) {
+	h := newUpgradeHost(t)
+	h.env = append(h.env, "WEA_T_STATUS=agent: fixture\ntelemetry: 2 (shapes and a daily usage record are sent, sealed)\ntelemetry off: the pack in force pins the host settings (host-settings 0)")
+	v2, sum2 := h.build("GOOD", "v2", 0)
+	out, code := h.upgrade("--sha256", sum2, "--bin", v2)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	dir := filepath.Join(h.dir, "data")
+	for want, there := range map[string]bool{
+		"telemetry is on (level 2)":              true,
+		`"telemetry"`:                            true,
+		"in the thresholds of the pack":          true,
+		h.target + " misses -dir " + dir:         true,
+		" settings -dir " + dir + " telemetry 0": false,
+		" settings -dir " + dir + " telemetry 1": false,
+	} {
+		if strings.Contains(out, want) != there {
+			t.Errorf("%q in the output is %v:\n%s", want, !there, out)
 		}
 	}
 }

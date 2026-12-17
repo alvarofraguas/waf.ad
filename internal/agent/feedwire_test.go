@@ -453,7 +453,7 @@ func TestExecFeedRulesLinux(t *testing.T) {
 	a.Tick(ctx, at(0), true)
 	a.Tick(ctx, at(time.Hour), true)
 	list := feedCases(a)
-	if len(list) != 1 || list[0].State != cases.NeedsHelp || !strings.Contains(list[0].Reason, "the key wea_net.") || len(a.Book().List()) != 1 {
+	if len(list) != 1 || list[0].State != cases.NeedsHelp || !strings.Contains(list[0].Reason, "the key wea_net.") || len(a.Book().List()) != 1+len(casesByRule(a)[RuleTelemetryOn]) {
 		t.Fatalf("a missing connect rule: %+v", a.Book().List())
 	}
 	for _, c := range f.host.argvs() {

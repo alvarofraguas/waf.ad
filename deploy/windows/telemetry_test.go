@@ -86,12 +86,23 @@ func TestWindowsSaysWhenTelemetryIsOn(t *testing.T) {
 		if !ok || !strings.Contains(out, status) {
 			t.Fatalf("%s:\n%s", status, out)
 		}
-		for _, want := range []string{"telemetry is on (level 2)", "first 24 hours", "sealed",
+		for _, want := range []string{"telemetry is on (level 2)", "begins 24 hours after", "sealed", "one of four ranges", "whether a rules update is in force",
 			"& '" + agent + "' misses -dir '" + dir + "'", "' settings -dir '" + dir + "' telemetry 1", "' settings -dir '" + dir + "' telemetry 0"} {
 			if strings.Contains(out, want) != notice {
 				t.Errorf("%s: %q in the output is %v:\n%s", status, want, !notice, out)
 			}
 		}
+	}
+	// Where the pack pins the host settings, the setting of the pack is
+	// named and the command that changes nothing there is not.
+	dir := t.TempDir()
+	agent := filepath.Join(dir, "agent.exe")
+	if err := os.WriteFile(agent, []byte("#!/bin/sh\necho 'telemetry: 2 (shapes and a daily usage record are sent, sealed)'\necho 'telemetry off: the pack in force pins the host settings (host-settings 0)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, ok := harness(t, fmt.Sprintf("Show-WeaAgentStatus '%s' '%s'", agent, dir), "WEA_T_LOG="+filepath.Join(dir, "icacls.log"))
+	if !ok || !strings.Contains(out, "in the thresholds of the pack") || !strings.Contains(out, "' misses -dir '") || strings.Contains(out, "' settings -dir '") {
+		t.Errorf("with the host settings pinned:\n%s", out)
 	}
 	for _, name := range []string{filepath.Join("agent", "install-agent.ps1"), filepath.Join("agent", "upgrade-agent.ps1")} {
 		if text := code(read(t, name)); !strings.Contains(text, "Show-WeaAgentStatus $agentExe $DataDir\n") || strings.Contains(text, "& $agentExe status -dir $DataDir\n") {

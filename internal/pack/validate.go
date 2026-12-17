@@ -109,7 +109,7 @@ var osRules = map[string]bool{
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
 	"db_audit_missing": true, "db_forbidden_statement": true, "db_audit_entry_unusable": true,
 	"egress.deny": true, "egress.new-destination": true,
-	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "rules.update": true, "version.security-updates": true, "version.attacked-cve": true,
+	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "host.telemetry-on": true, "rules.update": true, "version.security-updates": true, "version.attacked-cve": true,
 	"pack.expired": true, "pack.new-signing-key": true, "pack.problems": true, "pack.signatures": true,
 	// The agent's own state and the ring measurement.
 	"agent_integrity": true, "ring_too_small": true, "case_limit_reached": true,

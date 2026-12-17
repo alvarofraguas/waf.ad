@@ -1077,7 +1077,7 @@ func TestScheduledChecks(t *testing.T) {
 	a := f.open()
 	ctx := context.Background()
 	a.Tick(ctx, t0, true)
-	if got := casesByRule(a); len(got["exec_feed_missing"]) != 1 || len(a.Book().List()) != 1 {
+	if got := casesByRule(a); len(got["exec_feed_missing"]) != 1 || len(a.Book().List()) != 1+len(got[RuleTelemetryOn]) {
 		t.Fatalf("first pass: %+v", a.Book().List())
 	}
 	os.WriteFile(filepath.Join(site, "index.php"), []byte("<?php echo 2;"), 0o644)

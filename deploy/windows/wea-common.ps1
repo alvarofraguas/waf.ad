@@ -154,19 +154,30 @@ function Get-WeaTelemetryKey([string] $Manifest, [string] $BinDir) {
 }
 
 # Print "agent.exe status", and after it a short notice when the telemetry
-# level in force is 2: what is sent, and how to turn it off.
+# level in force is 2: what is sent, and how to turn it off. On a host whose
+# pack pins the host settings the settings command changes nothing, so the
+# notice names the setting of the pack instead.
 function Show-WeaAgentStatus([string] $AgentExe, [string] $DataDir) {
     $lines = @(& $AgentExe status -dir $DataDir)
     $lines
     if (@($lines | Where-Object { $_ -clike 'telemetry: 2 *' }).Count -eq 0) { return }
-    'telemetry is on (level 2). Once a day, and never in the first 24 hours,'
-    '  this host sends the project three things, sealed: the shapes of request'
-    '  values (punctuation and keywords only: no request, no path, no'
-    '  address, no name), the day''s count for each pattern of an automated'
-    '  rules update (its id, what the host does on its hits, and a number),'
-    '  and a usage record of five words (operating system, version, rules'
-    '  update, kind of web server, age range of the install).'
+    'telemetry is on (level 2). The agent says so in a case, and the first'
+    '  messages leave on the first day (UTC) that begins 24 hours after that.'
+    '  Once a day this host then sends the project three things, sealed: the'
+    '  shapes of request values (punctuation and the words of the product''s'
+    '  list; of a path, the system directories it names and how deep it goes;'
+    '  no request, no address, no name), the range each pattern of an'
+    '  automated rules update was seen in that day (its id, what the host does'
+    '  on its hits, and one of four ranges), and a usage record of five words'
+    '  (operating system, version, whether a rules update is in force, kind of'
+    '  web server, age range of the install).'
     "    what would be sent:     & '$AgentExe' misses -dir '$DataDir'"
+    if (@($lines | Where-Object { $_ -clike 'telemetry off: the pack in force pins *' }).Count -gt 0) {
+        '    keep it on this host, or turn it off: the pack in force pins the host'
+        '      settings, so "agent.exe settings" changes nothing here. Set "telemetry"'
+        '      to 1 or to 0 in the thresholds of the pack.'
+        return
+    }
     "    keep it on this host:   & '$AgentExe' settings -dir '$DataDir' telemetry 1"
     "    turn it off:            & '$AgentExe' settings -dir '$DataDir' telemetry 0"
 }

@@ -386,6 +386,15 @@ type Agent struct {
 	sendFlight   uint64
 	sendFlightAt time.Time
 	sendKeyBad   bool
+	// sendLinked says the notifier was connected at the last pass over
+	// sending, and noticeBad that the case of the notice was not opened.
+	sendLinked bool
+	noticeBad  bool
+	// said holds what logOnce wrote and has not been taken back, and
+	// autoLeft the front doors whose automated update or key could not be
+	// taken away, after they were told to read again.
+	said     map[string]bool
+	autoLeft map[string]bool
 }
 
 // Open loads the agent's directory: the cases, the host record and the pack
@@ -516,6 +525,22 @@ func (a *Agent) retell() {
 		}
 	}
 }
+
+// logOnce writes a line about a condition that lasts, once: not again on
+// every pass that finds it the same. unsay takes it back when the condition
+// ended, so the next time is written again.
+func (a *Agent) logOnce(what, format string, args ...any) {
+	if a.said[what] {
+		return
+	}
+	if a.said == nil {
+		a.said = map[string]bool{}
+	}
+	a.said[what] = true
+	a.logf(format, args...)
+}
+
+func (a *Agent) unsay(what string) { delete(a.said, what) }
 
 func (a *Agent) logf(format string, args ...any) {
 	if a.env.Log != nil {

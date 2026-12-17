@@ -13,12 +13,16 @@
 //
 // and a usage record is another:
 //
-//	{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"u12","server":"nginx","age":"30"}
+//	{"v":1,"k":"usage","os":"linux","product":"1.0.0","rules":"update","server":"nginx","age":"30"}
 //
 // "product" is the version of the program, and so names the vocabulary the
-// shapes were made with (shape.Product). "pack" is the letter "u" and the
-// sequence number of the project's published rules update in force on the
-// host, "u0" with none. Nothing in a message comes from the operator's own
+// shapes were made with (shape.Product). "pack", in a batch, is the letter
+// "u" and the sequence number of the project's published rules update in
+// force on the host, "u0" with none: it says which patterns the records
+// were made under. A usage record has no "pack": its "rules" says only
+// whether an update is in force ("update") or the rules of the release are
+// ("release"), so with one product version there are at most 96 usage
+// records a host can send, and many hosts send each. Nothing in a message comes from the operator's own
 // pack: a family is one of the published rule part or "other", and a rule
 // is the id of a published pattern or "own" (published.go).
 //
@@ -179,15 +183,33 @@ type Batch struct {
 type Usage struct {
 	// OS is "linux" or "windows".
 	OS string
-	// Product and Pack are as in a Batch.
+	// Product is as in a Batch.
 	Product string
-	Pack    string
+	// Rules says whether a published rules update is in force, and not
+	// which: RulesRelease for the rules of the release, RulesUpdate for an
+	// update. A host is not told apart by the update it happens to be on.
+	Rules string
 	// Server is the kind of web server behind the front door: "nginx",
 	// "apache", "caddy", "iis", "tomcat" or "other".
 	Server string
 	// Age is how long ago the product was installed, as the upper bound of
 	// a bucket in days: "7", "30", "90" or "more".
 	Age string
+}
+
+// The values of Usage.Rules.
+const (
+	RulesRelease = "release"
+	RulesUpdate  = "update"
+)
+
+// UsageRules is the "rules" of a usage record for the sequence number of
+// the published rules update in force, 0 when none is.
+func UsageRules(rulesUpdate uint64) string {
+	if rulesUpdate == 0 {
+		return RulesRelease
+	}
+	return RulesUpdate
 }
 
 func oneOf(v string, values ...string) bool {
@@ -334,8 +356,8 @@ func (u *Usage) Check() error {
 		return invalid("usage: os %q", u.OS)
 	case !productOK(u.Product):
 		return invalid("usage: product %q", u.Product)
-	case !packOK(u.Pack):
-		return invalid("usage: pack %q", u.Pack)
+	case !oneOf(u.Rules, RulesRelease, RulesUpdate):
+		return invalid("usage: rules %q", u.Rules)
 	case !oneOf(u.Server, "nginx", "apache", "caddy", "iis", "tomcat", "other"):
 		return invalid("usage: server %q", u.Server)
 	case !oneOf(u.Age, "7", "30", "90", "more"):
@@ -456,8 +478,8 @@ func (u *Usage) Encode() ([]byte, error) {
 		K       string `json:"k"`
 		OS      string `json:"os"`
 		Product string `json:"product"`
-		Pack    string `json:"pack"`
+		Rules   string `json:"rules"`
 		Server  string `json:"server"`
 		Age     string `json:"age"`
-	}{Version, KindUsage, u.OS, u.Product, u.Pack, u.Server, u.Age}))
+	}{Version, KindUsage, u.OS, u.Product, u.Rules, u.Server, u.Age}))
 }

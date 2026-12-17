@@ -47,7 +47,17 @@ func newMissAgent(t *testing.T, level uint64, more ...func(*pack.SitePart)) (*fi
 	t.Helper()
 	f := newFixture(t)
 	f.addPack(5, telemetryAt(level, more...))
-	return f, f.open()
+	a := f.open()
+	told(a, t0.AddDate(0, 0, -3))
+	return f, a
+}
+
+// told is a host whose operator was told telemetry is on, with a key, at
+// since: the records of the days after that one may be taken.
+func told(a *Agent, since time.Time) {
+	st := a.sendingState()
+	st.Since, st.Noticed = since, noticedSending
+	a.saveSending()
 }
 
 func (f *fixture) stateDir() string { return filepath.Dir(f.cfg.Sites[0].HitQueue) }

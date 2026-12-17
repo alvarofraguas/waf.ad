@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"web-edge-agent/internal/agent/wire"
+	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/telemetry/batch"
 	tseal "web-edge-agent/telemetry/seal"
@@ -75,6 +76,9 @@ type sender struct {
 func newSender(t *testing.T, level uint64) *sender {
 	t.Helper()
 	f, a := newMissAgent(t, level)
+	// Nobody was told yet: the agent says it itself, on its first pass.
+	*a.sendingState() = sendingState{Schema: 1}
+	a.saveSending()
 	s := &sender{t: t, f: f, a: a}
 	s.newKey(3)
 	s.connect(t0)
@@ -217,45 +221,76 @@ func kinds(msgs []sent, kind string) []sent {
 
 func midnight(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
 
-// Nothing leaves in the 24 hours after the setting first read 2: no batch,
-// no usage record, not even for a proven miss. The time is kept across a
-// restart, and setting it away from 2 and back starts the 24 hours again.
+// Nothing leaves in the 24 hours after the operator was told, nor in what
+// is left of the day they end on: no batch, no usage record, not even for a
+// proven miss. The first messages leave on the first day that begins after
+// the 24 hours, and no miss of the day the operator was told on is among
+// them. The time is kept across a restart, and setting the level away from
+// 2 and back starts it all again.
 func TestSendingWaits24Hours(t *testing.T) {
 	s := newSender(t, 2)
-	s.door(t0, nearRecord(1, 40, 3), frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(2, 40), N: 1})
+	proven := frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(2, 40), N: 1}
+	s.door(t0, nearRecord(1, 40, 3), proven)
 	if got := s.run(t0, t0.Add(12*time.Hour)); len(got) != 0 {
 		t.Fatalf("%d messages in the first 12 hours", len(got))
 	}
 	if since := s.state().Since; !since.Equal(t0) {
-		t.Fatalf("the setting first read 2 at %v", since)
+		t.Fatalf("the 24 hours began at %v", since)
+	}
+	if want := dayOf(midnight(t0).Add(48 * time.Hour)); firstSendDay(t0) != want {
+		t.Fatalf("the first messages leave on %s, want %s", firstSendDay(t0), want)
 	}
 	s.restart(t0.Add(12 * time.Hour))
-	if got := s.run(t0.Add(12*time.Hour), t0.Add(24*time.Hour)); len(got) != 0 {
+	// The day after: its records are ones the operator was told about.
+	next := midnight(t0).Add(24 * time.Hour)
+	first := midnight(t0).Add(48 * time.Hour)
+	if got := s.run(t0.Add(12*time.Hour), next.Add(time.Hour)); len(got) != 0 {
 		t.Fatalf("%d messages before the 24 hours were over", len(got))
 	}
-	st := s.state()
-	if !st.Since.Equal(t0) || len(st.Spool) != 0 || len(s.a.missStore().Takes) != 0 {
-		t.Fatalf("before the 24 hours: since %v, %d sealed, %d takes", st.Since, len(st.Spool), len(s.a.missStore().Takes))
+	proven.Shape = markShape(3, 40)
+	s.door(next.Add(time.Hour), nearRecord(4, 40, 2), proven)
+	// The 24 hours end at 10:00 of that day; the rest of it is still quiet.
+	if got := s.run(next.Add(time.Hour), first); len(got) != 0 {
+		t.Fatalf("%d messages before the first day after the 24 hours", len(got))
 	}
-	// From the 24 hours on, the messages that were due leave.
-	got := s.run(t0.Add(24*time.Hour), t0.Add(26*time.Hour))
-	if len(kinds(got, kindBatch)) == 0 || got[0].at.Before(t0.Add(24*time.Hour)) {
-		t.Fatalf("after the 24 hours: %d messages", len(got))
+	st := s.state()
+	if !st.Since.Equal(t0) || len(st.Spool) != 0 || len(s.a.missStore().Takes) != 0 || !st.EarlyAt.IsZero() {
+		t.Fatalf("before the first day: since %v, %d sealed, %d takes, early %v", st.Since, len(st.Spool), len(s.a.missStore().Takes), st.EarlyAt)
+	}
+	got := s.run(first, first.Add(24*time.Hour))
+	if len(kinds(got, kindBatch)) == 0 || len(kinds(got, kindUsage)) != 1 {
+		t.Fatalf("on the first day: %d messages", len(got))
+	}
+	left := counts(got)
+	if left[markShape(4, 40)] != 2 || left[markShape(3, 40)] != 1 {
+		t.Fatalf("the records of the day after the notice did not leave: %v", left)
+	}
+	if left[markShape(1, 40)] != 0 || left[markShape(2, 40)] != 0 {
+		t.Fatalf("a record of the day the operator was told on left the host: %v", left)
+	}
+	// They are still on the host, for the operator to read.
+	if n := len(s.a.missStore().Days[dayOf(t0)]); n != 2 {
+		t.Fatalf("%d records of the first day are kept", n)
 	}
 
-	// Away from 2: what waited is dropped. Back to 2: 24 hours again.
-	later := t0.Add(30 * time.Hour)
+	// Away from 2: what waited is dropped. Back to 2: it all starts again.
+	later := first.Add(30 * time.Hour)
 	s.door(later, nearRecord(5, 40, 2))
 	s.reply = func(sent) string { return wire.TelemetryLater }
-	s.state().BatchDone, s.state().EarlyAt = false, time.Time{}
+	s.pass(later)
+	st = s.state()
+	st.BatchDone, st.BatchAt, st.EarlyAt = false, minuteOfDay(later.Add(time.Hour)), time.Time{}
 	s.pass(later.Add(time.Hour))
+	if len(s.state().Spool) == 0 {
+		t.Fatal("nothing sealed to drop")
+	}
 	if err := SetHostSetting(s.f.dir, ThresholdTelemetry, 1); err != nil {
 		t.Fatal(err)
 	}
 	s.a.pollSettings(later.Add(2 * time.Hour))
 	s.pass(later.Add(2 * time.Hour))
-	if st := s.state(); !st.Since.IsZero() || len(st.Spool) != 0 {
-		t.Fatalf("at level 1: since %v, %d sealed messages wait", st.Since, len(st.Spool))
+	if st := s.state(); !st.Since.IsZero() || len(st.Spool) != 0 || st.Noticed != 0 {
+		t.Fatalf("at level 1: since %v, %d sealed messages wait, noticed %d", st.Since, len(st.Spool), st.Noticed)
 	}
 	if err := SetHostSetting(s.f.dir, ThresholdTelemetry, 2); err != nil {
 		t.Fatal(err)
@@ -264,14 +299,15 @@ func TestSendingWaits24Hours(t *testing.T) {
 	s.a.pollSettings(again)
 	s.reply = nil
 	s.door(again, nearRecord(6, 40, 2))
-	if got := s.run(again, again.Add(24*time.Hour)); len(got) != 0 {
-		t.Fatalf("%d messages in the 24 hours after the setting went back to 2", len(got))
+	second := midnight(again).Add(48 * time.Hour)
+	if got := s.run(again, second); len(got) != 0 {
+		t.Fatalf("%d messages before the first day after the setting went back to 2", len(got))
 	}
 	if !s.state().Since.Equal(again) {
 		t.Fatalf("since %v, want %v", s.state().Since, again)
 	}
-	if got := s.run(again.Add(24*time.Hour), again.Add(48*time.Hour)); len(got) == 0 {
-		t.Fatal("nothing left after the second 24 hours")
+	if got := s.run(second, second.Add(24*time.Hour)); len(kinds(got, kindUsage)) != 1 {
+		t.Fatal("nothing left on the first day after the second 24 hours")
 	}
 }
 
@@ -326,7 +362,7 @@ func TestSendingDailySchedule(t *testing.T) {
 		if len(b.Records) != 1 || b.Records[0] != batch.Miss("near", "sqli", "query", markShape(d, 40), d+1) || b.Pack != "u0" || b.Product == "" {
 			t.Fatalf("day %d: the batch holds %+v", d, b)
 		}
-		if u := usages[0].usage; *u != (batch.Usage{OS: "linux", Product: b.Product, Pack: "u0", Server: "other", Age: ageBucket(dayOf(t0), start)}) {
+		if u := usages[0].usage; *u != (batch.Usage{OS: "linux", Product: b.Product, Rules: batch.RulesRelease, Server: "other", Age: ageBucket(dayOf(t0), start)}) {
 			t.Fatalf("day %d: the usage record is %+v", d, u)
 		}
 		if usages[0].size != wire.TelemetrySizes[0] {
@@ -359,7 +395,8 @@ func abs(x int) int {
 func (s *sender) settle() time.Time {
 	s.t.Helper()
 	s.pass(t0)
-	day := midnight(t0).Add(72 * time.Hour)
+	// Far enough on that every day the store keeps began after the notice.
+	day := midnight(t0).Add((MissDays + 2) * 24 * time.Hour)
 	s.pass(day)
 	st := s.state()
 	st.BatchAt, st.UsageAt, st.WrongAt = 0, 2, 4
@@ -581,39 +618,49 @@ func TestWrongRecordsLeaveByThemselves(t *testing.T) {
 // Messages of two kinds that are due together are still not handed over in
 // the same minute, nor in the next.
 func TestKindsAreNotHandedTogether(t *testing.T) {
-	s := newSender(t, 2)
-	s.pass(t0)
-	day := midnight(t0).Add(72 * time.Hour)
-	s.door(day, nearRecord(1, 40, 3))
-	if got := s.a.missStore().addWrong(batch.Wrong("sqli.union-select-query", "query", markShape(9, 30)), day); got != wrongAdded {
-		t.Fatal("the wrong record was not kept")
-	}
-	s.a.saveMisses()
-	// The notifier is away while all three fall due.
-	s.a.SetLink(nil)
-	for now := day; now.Before(day.Add(24*time.Hour - time.Minute)); now = now.Add(time.Minute) {
-		s.a.pollSending(ctxb, now)
-	}
-	if n := len(s.state().Spool); n != 3 {
-		t.Fatalf("%d messages wait, want 3", n)
-	}
-	back := day.Add(24*time.Hour - time.Minute)
-	s.connect(back)
-	var got []sent
-	for now := back; now.Before(back.Add(10*time.Second*40)) && len(got) < 3; now = now.Add(10 * time.Second) {
-		got = append(got, s.pass(now)...)
-	}
-	// The usage record of the day before is not sent on another day: it
-	// went, or it was dropped at midnight.
-	for i, a := range got {
-		for _, b := range got[i+1:] {
-			if a.kind() != b.kind() && b.at.Unix()/60-a.at.Unix()/60 < 2 {
-				t.Fatalf("a %s message at %v and a %s message at %v", a.kind(), a.at, b.kind(), b.at)
+	widest := time.Duration(0)
+	for round := 0; round < 4; round++ {
+		s := newSender(t, 2)
+		s.pass(t0)
+		day := midnight(t0).Add(72 * time.Hour)
+		s.door(day, nearRecord(1, 40, 3))
+		if got := s.a.missStore().addWrong(batch.Wrong("sqli.union-select-query", "query", markShape(9, 30)), day); got != wrongAdded {
+			t.Fatal("the wrong record was not kept")
+		}
+		s.a.saveMisses()
+		// The notifier is away while all three fall due.
+		s.a.SetLink(nil)
+		s.a.pollSending(ctxb, day)
+		st := s.state()
+		st.BatchAt, st.UsageAt, st.WrongAt = 60, 200, 400
+		back := day.Add(12 * time.Hour)
+		for now := day; now.Before(back); now = now.Add(time.Minute) {
+			s.a.pollSending(ctxb, now)
+		}
+		if n := len(s.state().Spool); n != 3 {
+			t.Fatalf("%d messages wait, want 3", n)
+		}
+		s.connect(back)
+		got := s.run(back, back.Add(heldMax+10*time.Minute))
+		if len(got) != 3 {
+			t.Fatalf("%d messages left", len(got))
+		}
+		for i, a := range got {
+			if d := a.at.Sub(back); d < heldMin {
+				t.Fatalf("a %s message left %v after the notifier was back", a.kind(), d)
+			}
+			for _, b := range got[i+1:] {
+				if a.kind() == b.kind() || b.at.Unix()/60-a.at.Unix()/60 < 2 {
+					t.Fatalf("a %s message at %v and a %s message at %v", a.kind(), a.at, b.kind(), b.at)
+				}
 			}
 		}
+		widest = max(widest, got[2].at.Sub(got[0].at))
 	}
-	if len(got) < 2 {
-		t.Fatalf("%d messages left", len(got))
+	// Each kind has a delay of its own: they do not leave one after the
+	// other, a couple of minutes apart, every time the notifier is back.
+	if widest < 10*time.Minute {
+		t.Fatalf("in every round the three kinds left within %v of each other", widest)
 	}
 }
 
@@ -653,7 +700,9 @@ func TestSendingNeedsKeyLevelAndNotifier(t *testing.T) {
 	s.a.SetLink(nil)
 	day := midnight(t0).Add(72 * time.Hour)
 	s.door(day, nearRecord(1, 40, 3))
-	for now := day; now.Before(day.Add(23 * time.Hour)); now = now.Add(time.Minute) {
+	s.a.pollSending(ctxb, day)
+	s.state().BatchAt, s.state().UsageAt, s.state().WrongAt = 100, 300, 500
+	for now := day; now.Before(day.Add(20 * time.Hour)); now = now.Add(time.Minute) {
 		s.a.pollSending(ctxb, now)
 	}
 	if n := len(s.state().Spool); n != 2 {
@@ -662,12 +711,12 @@ func TestSendingNeedsKeyLevelAndNotifier(t *testing.T) {
 	// A notifier that has not said hello is not written to.
 	s.link, s.read = &captured{}, 0
 	s.a.SetLink(s.link)
-	s.a.pollSending(ctxb, day.Add(23*time.Hour))
+	s.a.pollSending(ctxb, day.Add(20*time.Hour))
 	if len(s.link.lines) != 0 {
 		t.Fatal("a message was written before the notifier's hello")
 	}
-	s.connect(day.Add(23 * time.Hour))
-	if got := s.run(day.Add(23*time.Hour), day.Add(23*time.Hour+30*time.Minute)); len(got) != 2 || len(s.state().Spool) != 0 {
+	s.connect(day.Add(20 * time.Hour))
+	if got := s.run(day.Add(20*time.Hour), day.Add(20*time.Hour+heldMax+10*time.Minute)); len(got) != 2 || len(s.state().Spool) != 0 {
 		t.Fatalf("%d messages left once the notifier was back", len(got))
 	}
 }
@@ -700,7 +749,12 @@ func TestSendingSurvivesRestartsAndFailures(t *testing.T) {
 	if n := len(s.state().Spool); n != 1 {
 		t.Fatalf("%d messages in the spool after the restart", n)
 	}
-	second := s.run(at.Add(time.Minute), at.Add(5*time.Minute))
+	// It waits a delay of its own first, like any message that waited
+	// while the notifier was away.
+	var second []sent
+	for now := at.Add(time.Minute); len(second) == 0 && now.Before(at.Add(heldMax+5*time.Minute)); now = now.Add(time.Minute) {
+		second = s.pass(now)
+	}
 	if len(second) != 1 || fmt.Sprint(second[0].batch) != fmt.Sprint(first[0].batch) {
 		t.Fatalf("after the restart: %d messages", len(second))
 	}
@@ -931,8 +985,37 @@ func TestUsageRecord(t *testing.T) {
 	key := rulesKey(t, s.f.dir)
 	s.a.takeRules(ctxb, rulesFile(t, key, 9), "a test", t0)
 	u := s.a.usage(s.state(), t0.AddDate(0, 0, 45))
-	if err := u.Check(); err != nil || u.Pack != "u9" || u.Age != "90" || u.OS != "linux" {
+	if err := u.Check(); err != nil || u.Rules != batch.RulesUpdate || u.Age != "90" || u.OS != "linux" {
 		t.Fatalf("usage = %+v, %v", u, err)
+	}
+	// The record does not say which update: a host on another one sends
+	// the same bytes.
+	plain, err := u.Encode()
+	if err != nil || bytes.Contains(plain, []byte("u9")) || bytes.Contains(plain, []byte(`"pack"`)) {
+		t.Fatalf("the usage record names the update in force: %s, %v", bytes.TrimSpace(plain), err)
+	}
+	s.a.takeRules(ctxb, rulesFile(t, key, 12), "a test", t0)
+	if other, err := s.a.usage(s.state(), t0.AddDate(0, 0, 45)).Encode(); err != nil || !bytes.Equal(other, plain) {
+		t.Fatalf("on another update the usage record differs: %v", err)
+	}
+	// The age is counted from the earliest day the state shows: a case
+	// the book holds from before sending.json was first written.
+	st := &sendingState{FirstRun: dayOf(t0)}
+	if got := s.a.firstSeen(st); got > dayOf(t0) {
+		t.Fatalf("first seen %s", got)
+	}
+	if _, _, err := s.a.book.OpenOnce(cases.Spec{Key: "fixture:old", Rule: RuleHostSetting, Action: cases.AlertOnly, State: cases.Open, Reason: "a fixture"}, t0.AddDate(0, 0, -100)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.a.firstSeen(st); got != dayOf(t0.AddDate(0, 0, -100)) {
+		t.Fatalf("first seen %s with a case 100 days old", got)
+	}
+	if u := s.a.usage(st, t0); u.Age != "more" {
+		t.Fatalf("age %q with a case 100 days old", u.Age)
+	}
+	// With nothing that old, the widest range is not claimed.
+	if got := ageBucket("", t0); got == "more" {
+		t.Fatalf("age %q with no day to count from", got)
 	}
 	// The first run is kept: a restart does not make the install younger.
 	s.restart(t0.AddDate(0, 0, 45))
@@ -970,10 +1053,10 @@ func TestStatusSaysWhatIsSent(t *testing.T) {
 	has(status(s, t0.Add(time.Hour)),
 		"telemetry: 2 (shapes and a daily usage record are sent, sealed)",
 		"telemetry key: present",
-		"telemetry first send: not before 2026-12-07 10:00 UTC",
+		"telemetry first send: on 2026-12-08 (UTC), at a time drawn for the day; nothing recorded before 2026-12-07 is sent",
 		"telemetry last sent: never",
 		"telemetry messages waiting: 0",
-		"telemetry off: agent settings -dir DIR telemetry 0 (1 keeps the shapes on this host)")
+		"telemetry off: agent settings -dir "+s.f.dir+" telemetry 0 (1 keeps the shapes on this host)")
 	// Sealed and waiting, then sent.
 	day := midnight(t0).Add(72 * time.Hour)
 	s.door(day, nearRecord(1, 40, 3))

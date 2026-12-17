@@ -32,8 +32,9 @@ import (
 // key, so it is the agent that seals; the notifier is given bytes it cannot
 // read and holds no key.
 //
-// There are three kinds of message, and no two of them leave in the same
-// minute:
+// There are three kinds of message. Each has a time of its own, drawn apart
+// from the others, and no two kinds are sealed in one pass or leave in the
+// same minute:
 //
 //   - a batch of misses (and the counts of patterns on probation), once a
 //     day at a time drawn for the day, and sooner, after a drawn delay of 5
@@ -43,9 +44,23 @@ import (
 //     time of its own, never with a record of another kind;
 //   - the usage record, once a day at a time of its own.
 //
+// A kind whose minute passed while the agent did not run is not sealed
+// late: a new minute is drawn for it alone in what is left of the day, and
+// with too little of the day left it waits for the next day. Two kinds that
+// are due in one pass are not sealed together: the earlier one is, the other
+// is drawn again. Messages that waited while the notifier was not connected
+// each get a delay of their own, by kind, when it is back.
+//
 // At most 12 batches are sealed and at most 12 are posted in a day; what
-// does not fit waits, the most counted first. Nothing is taken and nothing
-// is handed over in the first 24 hours after the setting first read 2. A
+// does not fit waits, the most counted first.
+//
+// The start. The agent opens one case that says telemetry is on, what is
+// sent and how to turn it off (notice). The 24 hours begin when the setting
+// reads 2, a usable key is there and that case is open; a key that arrives
+// later begins them then, and a setting that left 2 and came back begins
+// them again. The first messages leave on the first day (UTC) that begins
+// after the 24 hours ended, at that day's drawn times. A miss or a count of
+// a day that had begun when the 24 hours began never leaves the host. A
 // message the intake did not take is handed over again later, with a longer
 // wait each time, and is dropped when it is 3 days old. Every time and every
 // delay is drawn with crypto/rand.
@@ -56,8 +71,23 @@ const (
 	// FileSending holds the schedule and the spool of sealed messages.
 	FileSending = "sending.json"
 
-	// sendGrace is how long after the setting first read 2 nothing is sent.
+	// sendGrace is how long after the operator was told (notice) nothing
+	// is sent; the first messages leave on the first day that begins after
+	// it (firstSendDay).
 	sendGrace = 24 * time.Hour
+	// missedBy is how many minutes after its drawn minute a kind is still
+	// sealed; later than that its minute was missed and is drawn again.
+	missedBy = 5
+	// heldMin and heldMax bound the delay a kind's waiting messages get
+	// when the notifier is connected again.
+	heldMin = time.Minute
+	heldMax = 60 * time.Minute
+
+	// RuleTelemetryOn is the rule of the case that says telemetry is on.
+	RuleTelemetryOn = "host.telemetry-on"
+	// The notices a host was given, in sendingState.Noticed.
+	noticedNoKey   = 1
+	noticedSending = 2
 	// spoolKept is how long a sealed message is kept, maxSpool how many are
 	// kept and maxSpoolBytes how many bytes of them.
 	spoolKept     = 3 * 24 * time.Hour
@@ -109,8 +139,14 @@ type sendingState struct {
 	// FirstRun is the day this agent first ran here, for the age of the
 	// usage record.
 	FirstRun string `json:"first_run,omitempty"`
-	// Since is when the setting in force first read 2, and stayed 2 since.
+	// Since is when the 24 hours began: the setting read 2, a usable key
+	// was there and the operator had been told. It is zero while one of the
+	// three is missing.
 	Since time.Time `json:"since,omitzero"`
+	// Noticed is the notice the operator was given since the setting last
+	// came to read 2: 0 none, 1 that telemetry is on and nothing can be
+	// sent without a key, 2 that messages will be sent.
+	Noticed int `json:"noticed,omitempty"`
 	// Day is the day the times below were drawn for: the minute of the day
 	// each kind of message is due, and whether it was dealt with.
 	Day       string `json:"day,omitempty"`
@@ -200,9 +236,11 @@ func (a *Agent) sendingState() *sendingState {
 func (a *Agent) saveSending() error {
 	err := writeJSON(filepath.Join(a.dir, FileSending), a.send)
 	if err != nil {
-		a.logf("telemetry: %s not written: %v", FileSending, err)
+		a.logOnce("sending:save", "telemetry: %s not written: %v", FileSending, err)
+		return err
 	}
-	return err
+	a.unsay("sending:save")
+	return nil
 }
 
 func (a *Agent) random() io.Reader {
@@ -292,6 +330,91 @@ func (a *Agent) telemetryKey() (key tseal.Key, ok bool) {
 	return key, true
 }
 
+// firstSendDay is the first day (UTC) that begins after the 24 hours that
+// began at since ended: the day the first messages leave.
+func firstSendDay(since time.Time) string {
+	end := since.Add(sendGrace).UTC()
+	day := time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
+	if day.Before(end) {
+		day = day.AddDate(0, 0, 1)
+	}
+	return missDate(day)
+}
+
+// telemetryOffWords says how telemetry is turned off on a host: with the
+// "agent settings" command, or, when the pack in force pins the host
+// settings, in the pack, because the command changes nothing there.
+func telemetryOffWords(dir string, pinned bool) string {
+	if pinned {
+		return `the pack in force pins the host settings (` + ThresholdHostSettings + ` 0), so "agent settings" changes nothing here: set "` + ThresholdTelemetry + `" to 0 in the thresholds of the pack (1 keeps the shapes on this host)`
+	}
+	return "agent settings -dir " + dir + " " + ThresholdTelemetry + " 0 (1 keeps the shapes on this host)"
+}
+
+// notice opens the case that tells the operator telemetry is on: what is
+// sent, when the first messages leave and how to turn it off. A host is
+// told once, and the word is kept with the state, so an agent that starts
+// again does not say it again; it is said again only after the setting left
+// 2 and came back. A host with no key is told that nothing can be sent, and
+// is told again when a key arrived, because that is when sending begins. It
+// reports whether the state changed.
+func (a *Agent) notice(st *sendingState, key bool, now time.Time) bool {
+	want := noticedNoKey
+	if key {
+		want = noticedSending
+	}
+	if st.Noticed >= want {
+		return false
+	}
+	off := telemetryOffWords(a.dir, !hostSettingsAllowed(a.store.Current()))
+	var reason string
+	if key {
+		since := st.Since
+		if since.IsZero() || now.Before(since) {
+			since = now
+		}
+		reason = "Telemetry is on (level 2) on this host. Once a day the host sends the project, sealed, the shapes of request values that passed the front door after a refusal (punctuation and keywords of the product's list, no value of a request), the range each pattern of an automated rules update was seen in, and a usage record of five words; nothing in a message names the host. " +
+			"The first messages leave on " + firstSendDay(since) + " (UTC), and nothing recorded before " + missDate(since.AddDate(0, 0, 1)) + " is sent. To see what would be sent: agent misses -dir " + a.dir + ". To turn it off: " + off + "."
+	} else {
+		reason = "Telemetry is on (level 2) on this host, and the host has no key to seal a message to (" + FileTelemetryKey + "): the shapes of request values that passed the front door after a refusal are kept on this host and nothing is sent. " +
+			"When a release brings the key, a case like this one says so, and nothing is sent in the 24 hours after it. To turn it off: " + off + "."
+	}
+	key2 := hashKey("telemetry-on", fmt.Sprintf("%d\x00%d", want, now.Unix()))
+	if _, _, err := a.book.OpenOnce(cases.Spec{Key: key2, Rule: RuleTelemetryOn, Action: cases.AlertOnly,
+		State: cases.Open, Reason: reason}, now); err != nil {
+		// Not told: nothing begins, and the next pass tries again.
+		if !a.noticeBad {
+			a.noticeBad = true
+			a.logf("telemetry: the case that says telemetry is on was not opened, so the 24 hours have not begun: %v", err)
+		}
+		return false
+	}
+	a.noticeBad = false
+	st.Noticed = want
+	a.logf("telemetry: %s", reason)
+	return true
+}
+
+// stopSending drops what waits to be sent and ends the 24 hours, so they
+// begin again. It reports whether the state changed.
+func (a *Agent) stopSending(st *sendingState, why string) (changed bool) {
+	if !st.Since.IsZero() || len(st.Spool) > 0 || !st.EarlyAt.IsZero() || len(st.Takes) > 0 {
+		if n := len(st.Spool); n > 0 {
+			a.logf("telemetry: %s: %d sealed messages that waited were dropped", why, n)
+		}
+		st.Since, st.Spool, st.EarlyAt, st.Takes, st.Day = time.Time{}, nil, time.Time{}, nil, ""
+		a.sendFlight = 0
+		changed = true
+	}
+	if a.misses != nil || changed {
+		if ms := a.missStore(); len(ms.Takes) > 0 {
+			ms.Takes = nil
+			a.saveMisses()
+		}
+	}
+	return changed
+}
+
 // pollSending is the agent's pass over the sending of section 6.11.
 func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 	st := a.sendingState()
@@ -300,18 +423,27 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 		st.FirstRun, changed = missDate(now), true
 	}
 	if a.telemetry() != frontdoor.TelemetrySend {
-		// Not 2: nothing waits to be sent, and the 24 hours start again
-		// the next time it reads 2.
-		if !st.Since.IsZero() || len(st.Spool) > 0 || !st.EarlyAt.IsZero() {
-			if n := len(st.Spool); n > 0 {
-				a.logf("telemetry: the setting is no longer 2: %d sealed messages that waited were dropped", n)
-			}
-			st.Since, st.Spool, st.EarlyAt, st.Takes = time.Time{}, nil, time.Time{}, nil
-			a.sendFlight = 0
-			if ms := a.missStore(); len(ms.Takes) > 0 {
-				ms.Takes = nil
-				a.saveMisses()
-			}
+		// Not 2: nothing waits to be sent, and the next time it reads 2
+		// the operator is told again and the 24 hours start again.
+		if st.Noticed != 0 {
+			st.Noticed, changed = 0, true
+		}
+		if a.stopSending(st, "the setting is no longer 2") {
+			changed = true
+		}
+		if changed {
+			a.saveSending()
+		}
+		return
+	}
+	key, ok := a.telemetryKey()
+	if a.notice(st, ok, now) {
+		changed = true
+	}
+	if !ok || st.Noticed != noticedSending {
+		// No key, or the operator was not told: the 24 hours have not
+		// begun, and nothing waits.
+		if a.stopSending(st, FileTelemetryKey+" is not there or cannot be used") {
 			changed = true
 		}
 		if changed {
@@ -320,18 +452,15 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 		return
 	}
 	if st.Since.IsZero() || now.Before(st.Since) {
-		st.Since, changed = now, true
-		a.logf("telemetry: the setting reads 2; nothing is sent before %s", now.Add(sendGrace).UTC().Format("2006-01-02 15:04 UTC"))
-	}
-	if st.Day != missDate(now) {
-		a.plan(st, now)
-		changed = true
+		st.Since, st.Day, changed = now, "", true
+		a.logf("telemetry: the setting reads 2 and the host has a key; the first messages leave on %s (UTC)", firstSendDay(now))
 	}
 	// Messages that waited 3 days leave, and so does a usage record of
 	// another day: it says the host was there on its day and no other.
+	today := missDate(now)
 	kept, old := st.Spool[:0], 0
 	for _, e := range st.Spool {
-		if now.Sub(e.At) >= spoolKept || e.Kind == kindUsage && e.Day != st.Day {
+		if now.Sub(e.At) >= spoolKept || e.Kind == kindUsage && e.Day != today {
 			if e.Kind != kindUsage {
 				old++
 			}
@@ -347,16 +476,22 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 	if old > 0 {
 		a.logf("telemetry: %d sealed messages were not posted in 3 days and were dropped", old)
 	}
-	key, ok := a.telemetryKey()
-	if !ok || now.Sub(st.Since) < sendGrace {
+	if today < firstSendDay(st.Since) {
 		if changed {
 			a.saveSending()
 		}
 		return
 	}
+	if st.Day != today {
+		a.plan(st, now)
+		changed = true
+	}
 	if a.sendFlight != 0 && (now.Sub(a.sendFlightAt) >= sendWait || now.Before(a.sendFlightAt)) {
 		// The notifier did not answer: as if it had said "later".
 		a.sendResult(a.sendFlight, wire.TelemetryLater, now)
+	}
+	if a.held(st, now) {
+		changed = true
 	}
 	if a.sealDue(st, key, now) {
 		changed = true
@@ -369,13 +504,90 @@ func (a *Agent) pollSending(ctx context.Context, now time.Time) {
 	}
 }
 
+// slot returns the drawn minute of a kind and whether it was dealt with.
+func (st *sendingState) slot(kind string) (at *int, done *bool) {
+	switch kind {
+	case kindUsage:
+		return &st.UsageAt, &st.UsageDone
+	case kindWrong:
+		return &st.WrongAt, &st.WrongDone
+	}
+	return &st.BatchAt, &st.BatchDone
+}
+
+var sendKinds = []string{kindUsage, kindWrong, kindBatch}
+
+// again draws a new minute for one kind, in what is left of the day after
+// now and at least two minutes from the minutes the other kinds still wait
+// for. With too little of the day left the kind is done for the day.
+func (a *Agent) again(st *sendingState, kind string, now time.Time) {
+	at, done := st.slot(kind)
+	from := minuteOfDay(now) + 1
+	span := int64(24*60 - from)
+	if span < 16 {
+		*done = true
+		return
+	}
+	free := func(m int) bool {
+		for _, other := range sendKinds {
+			o, d := st.slot(other)
+			if other != kind && !*d && m-*o < 2 && *o-m < 2 {
+				return false
+			}
+		}
+		return true
+	}
+	for range 64 {
+		if m := from + int(a.randN(span)); free(m) {
+			*at = m
+			return
+		}
+	}
+	// A source of randomness that gives one number: the first free minute.
+	for m := from; m < 24*60; m++ {
+		if free(m) {
+			*at = m
+			return
+		}
+	}
+	*done = true
+}
+
+// held gives the messages that waited while the notifier was not connected
+// a delay of their own, by kind, when it is connected again: they were
+// sealed at times that say nothing of each other, and they do not leave
+// one after the other. It reports whether the state changed.
+func (a *Agent) held(st *sendingState, now time.Time) (changed bool) {
+	if a.link == nil || !a.greeted {
+		a.sendLinked = false
+		return false
+	}
+	if a.sendLinked {
+		return false
+	}
+	a.sendLinked = true
+	delay := map[string]time.Duration{}
+	for _, e := range st.Spool {
+		if now.Before(e.Next) || e.ID == a.sendFlight {
+			continue
+		}
+		d, ok := delay[e.Kind]
+		if !ok {
+			d = heldMin + time.Duration(a.randN(int64(heldMax-heldMin)+1))
+			delay[e.Kind] = d
+		}
+		e.Next, changed = now.Add(d), true
+	}
+	return changed
+}
+
 // sealDue builds and seals the messages that are due and puts them in the
-// spool. It reports whether the state changed.
+// spool: one kind in a pass. It reports whether the state changed.
 func (a *Agent) sealDue(st *sendingState, key tseal.Key, now time.Time) (changed bool) {
 	// A take that was not confirmed (the agent stopped after it) is dealt
 	// with first: its time had come. One whose batch is already in the
-	// spool is confirmed; one that is not is sealed now, and nothing new
-	// is taken with it.
+	// spool is confirmed; one that is not is sealed now, and nothing else
+	// is sealed in this pass.
 	if ms := a.missStore(); len(ms.Takes) > 0 {
 		for _, class := range []string{TakeMiss, TakeWrong} {
 			switch t := ms.pendingTake(class); {
@@ -383,28 +595,63 @@ func (a *Agent) sealDue(st *sendingState, key tseal.Key, now time.Time) (changed
 			case st.took(t.ID):
 				a.ConfirmTake(t.ID)
 			case a.sealTakes(st, key, class, 1, now) > 0:
-				changed = true
+				return true
 			}
 		}
 	}
 	minute := minuteOfDay(now)
-	if !st.UsageDone && minute >= st.UsageAt {
+	early := func() time.Time {
+		return now.Add(earlyMin + time.Duration(a.randN(int64(earlyMax-earlyMin)+1)))
+	}
+	// The kind that is sealed in this pass: the one whose minute came. A
+	// minute that passed more than missedBy minutes ago was missed, and of
+	// two that came together the later one waits; both are drawn again.
+	due := ""
+	for _, kind := range sendKinds {
+		at, done := st.slot(kind)
+		if *done || minute < *at {
+			continue
+		}
+		switch {
+		case minute-*at > missedBy:
+			a.again(st, kind, now)
+		case due == "":
+			due = kind
+			continue
+		default:
+			if first, _ := st.slot(due); *at < *first {
+				a.again(st, due, now)
+				due = kind
+			} else {
+				a.again(st, kind, now)
+			}
+		}
+		changed = true
+	}
+	switch due {
+	case kindUsage:
 		st.UsageDone, changed = true, true
 		a.sealUsage(st, key, now)
-	}
-	if !st.WrongDone && minute >= st.WrongAt {
+	case kindWrong:
 		st.WrongDone, changed = true, true
 		a.sealTakes(st, key, TakeWrong, batchesPerDay, now)
-	}
-	switch {
-	case !st.BatchDone && minute >= st.BatchAt:
+	case kindBatch:
 		st.BatchDone, st.EarlyAt, changed = true, time.Time{}, true
 		a.sealTakes(st, key, TakeMiss, batchesPerDay, now)
-	case !st.EarlyAt.IsZero() && !now.Before(st.EarlyAt):
+	}
+	switch {
+	case st.EarlyAt.IsZero():
+		if due == "" && st.Sealed < batchesPerDay && st.room() && a.early() {
+			st.EarlyAt, changed = early(), true
+		}
+	case now.Before(st.EarlyAt):
+	case due != "" || now.Sub(st.EarlyAt) > missedBy*time.Minute:
+		// Another kind is sealed in this pass, or the time passed while
+		// the agent did not run: a delay is drawn again.
+		st.EarlyAt, changed = early(), true
+	default:
 		st.EarlyAt, changed = time.Time{}, true
 		a.sealTakes(st, key, TakeMiss, batchesPerDay, now)
-	case st.EarlyAt.IsZero() && st.Sealed < batchesPerDay && st.room() && a.early():
-		st.EarlyAt, changed = now.Add(earlyMin+time.Duration(a.randN(int64(earlyMax-earlyMin)+1))), true
 	}
 	return changed
 }
@@ -522,6 +769,22 @@ func (a *Agent) serverKind() string {
 	return "other"
 }
 
+// firstSeen is the earliest day the agent's own state shows it ran on this
+// host: the day sending.json was first written, or the day the oldest case
+// the book still holds was opened. The product may have been installed
+// before that day and nothing here says when, so the age of the usage
+// record is counted from it: a range is claimed only as far as the state
+// shows, and "more" only by a host whose state goes back 90 days.
+func (a *Agent) firstSeen(st *sendingState) string {
+	first := st.FirstRun
+	for _, c := range a.book.List() {
+		if day := missDate(c.OpenedAt); !c.OpenedAt.IsZero() && (first == "" || day < first) {
+			first = day
+		}
+	}
+	return first
+}
+
 // ageBucket is how long ago first was, as the usage record says it.
 func ageBucket(first string, now time.Time) string {
 	day, err := time.Parse("2006-01-02", first)
@@ -541,8 +804,7 @@ func ageBucket(first string, now time.Time) string {
 
 // usage is the day's usage record.
 func (a *Agent) usage(st *sendingState, now time.Time) *batch.Usage {
-	product, rules := a.names()
-	return &batch.Usage{OS: a.env.GOOS, Product: product, Pack: rules, Server: a.serverKind(), Age: ageBucket(st.FirstRun, now)}
+	return &batch.Usage{OS: a.env.GOOS, Product: build.Stamp(), Rules: batch.UsageRules(a.st.Rules.Sequence), Server: a.serverKind(), Age: ageBucket(a.firstSeen(st), now)}
 }
 
 // sealUsage seals the day's usage record into the spool. It is its own
@@ -704,12 +966,15 @@ func printSending(dir string, w io.Writer, now time.Time) {
 		fmt.Fprintf(w, "telemetry key: %s cannot be used: nothing is sent\n", FileTelemetryKey)
 	}
 	st, _ := loadSending(dir)
+	_, keyErr := tseal.ReadKeyFile(filepath.Join(dir, FileTelemetryKey))
 	if level == frontdoor.TelemetrySend {
-		switch first := st.Since.Add(sendGrace); {
+		switch {
+		case keyErr != nil:
+			fmt.Fprintf(w, "telemetry first send: none without a key; when one is there, not in the 24 hours after it\n")
 		case st.Since.IsZero():
-			fmt.Fprintf(w, "telemetry first send: not before 24 hours after the running agent reads the setting\n")
-		case now.Before(first):
-			fmt.Fprintf(w, "telemetry first send: not before %s\n", first.UTC().Format("2006-01-02 15:04 UTC"))
+			fmt.Fprintf(w, "telemetry first send: on the first day (UTC) that begins 24 hours after the running agent reads the setting\n")
+		case missDate(now) < firstSendDay(st.Since):
+			fmt.Fprintf(w, "telemetry first send: on %s (UTC), at a time drawn for the day; nothing recorded before %s is sent\n", firstSendDay(st.Since), missDate(st.Since.AddDate(0, 0, 1)))
 		default:
 			fmt.Fprintf(w, "telemetry first send: the 24 hours have passed\n")
 		}
@@ -720,8 +985,19 @@ func printSending(dir string, w io.Writer, now time.Time) {
 		fmt.Fprintf(w, "telemetry records dropped: %d\n", ms.Dropped)
 	}
 	if level == frontdoor.TelemetrySend {
-		fmt.Fprintf(w, "telemetry off: agent settings -dir DIR telemetry 0 (1 keeps the shapes on this host)\n")
+		fmt.Fprintf(w, "telemetry off: %s\n", telemetryOffWords(dir, pinnedIn(dir)))
 	}
+}
+
+// pinnedIn reports whether the pack in force in dir pins the host settings.
+func pinnedIn(dir string) bool {
+	var host HostRecord
+	if _, err := readJSON(filepath.Join(dir, FileHost), &host); err == nil && host.Host != "" {
+		if store, err := openStore(dir, host.Host, cases.NewBook()); err == nil {
+			return !hostSettingsAllowed(store.Current())
+		}
+	}
+	return false
 }
 
 func orNever(day string) string {

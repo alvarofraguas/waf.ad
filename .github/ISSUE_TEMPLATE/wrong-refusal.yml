@@ -47,12 +47,13 @@ body:
       placeholder: "u5"
     validations:
       required: true
-  - type: input
+  - type: textarea
     id: shape
     attributes:
       label: Shape of the refused value
-      description: As printed after "shape:", without the quotes around it. "-" when none was kept.
+      description: As printed after "shape:", without the quotes around it. "-" when none was kept. It is shown as plain text, mark for mark.
       placeholder: "W' OR TRUE OR W='W"
+      render: text
     validations:
       required: true
   - type: textarea

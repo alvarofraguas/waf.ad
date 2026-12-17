@@ -76,12 +76,12 @@ func TestBatchRoundTrip(t *testing.T) {
 }
 
 func TestUsageRoundTrip(t *testing.T) {
-	u := &Usage{OS: "linux", Product: "1.0.0-beta.12", Pack: "u12", Server: "nginx", Age: "30"}
+	u := &Usage{OS: "linux", Product: "1.0.0-beta.12", Rules: "update", Server: "nginx", Age: "30"}
 	plain, err := u.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"v":1,"k":"usage","os":"linux","product":"1.0.0-beta.12","pack":"u12","server":"nginx","age":"30"}`
+	want := `{"v":1,"k":"usage","os":"linux","product":"1.0.0-beta.12","rules":"update","server":"nginx","age":"30"}`
 	if len(plain) != Small || strings.TrimRight(string(plain), " ") != want {
 		t.Fatalf("%d bytes: %s", len(plain), strings.TrimRight(string(plain), " "))
 	}
@@ -98,18 +98,20 @@ func TestUsageRoundTrip(t *testing.T) {
 	for _, os := range []string{"linux", "windows"} {
 		for _, server := range []string{"nginx", "apache", "caddy", "iis", "tomcat", "other"} {
 			for _, age := range []string{"7", "30", "90", "more"} {
-				if _, err := (&Usage{OS: os, Product: "1.0.0", Pack: "u1", Server: server, Age: age}).Encode(); err != nil {
+				if _, err := (&Usage{OS: os, Product: "1.0.0", Rules: "update", Server: server, Age: age}).Encode(); err != nil {
 					t.Error(err)
 				}
 			}
 		}
 	}
 	for name, bad := range map[string]Usage{
-		"os":      {OS: "darwin", Product: "1.0.0", Pack: "u1", Server: "nginx", Age: "7"},
-		"server":  {OS: "linux", Product: "1.0.0", Pack: "u1", Server: "nginx/1.24", Age: "7"},
-		"age":     {OS: "linux", Product: "1.0.0", Pack: "u1", Server: "nginx", Age: "12"},
-		"product": {OS: "linux", Product: "1.0.0 (www.fixture.example)", Pack: "u1", Server: "nginx", Age: "7"},
-		"pack":    {OS: "linux", Product: "1.0.0", Pack: "", Server: "nginx", Age: "7"},
+		"os":      {OS: "darwin", Product: "1.0.0", Rules: "update", Server: "nginx", Age: "7"},
+		"server":  {OS: "linux", Product: "1.0.0", Rules: "update", Server: "nginx/1.24", Age: "7"},
+		"age":     {OS: "linux", Product: "1.0.0", Rules: "update", Server: "nginx", Age: "12"},
+		"product": {OS: "linux", Product: "1.0.0 (www.fixture.example)", Rules: "update", Server: "nginx", Age: "7"},
+		"rules":   {OS: "linux", Product: "1.0.0", Rules: "", Server: "nginx", Age: "7"},
+		// Which update a host is on would tell it from the others.
+		"update": {OS: "linux", Product: "1.0.0", Rules: "u12", Server: "nginx", Age: "7"},
 	} {
 		if _, err := bad.Encode(); err == nil {
 			t.Errorf("a usage record with a wrong %s was written", name)
@@ -224,7 +226,7 @@ func TestDecodeRefuses(t *testing.T) {
 	if _, err := Decode([]byte(good), v); err != nil {
 		t.Fatal(err)
 	}
-	usage := `{"v":1,"k":"usage","os":"linux","product":"1.0.0","pack":"u12","server":"nginx","age":"30"}`
+	usage := `{"v":1,"k":"usage","os":"linux","product":"1.0.0","rules":"update","server":"nginx","age":"30"}`
 	if _, err := DecodeUsage([]byte(usage)); err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +336,7 @@ func FuzzDecode(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	usage, err := (&Usage{OS: "windows", Product: "1.0.0", Pack: "u12", Server: "iis", Age: "more"}).Encode()
+	usage, err := (&Usage{OS: "windows", Product: "1.0.0", Rules: "update", Server: "iis", Age: "more"}).Encode()
 	if err != nil {
 		f.Fatal(err)
 	}

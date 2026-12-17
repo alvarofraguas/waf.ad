@@ -304,19 +304,50 @@ func (a *Agent) tendAutoRules(ctx context.Context, now time.Time) {
 		_, uerr := os.Lstat(update)
 		_, kerr := os.Lstat(key)
 		if uerr != nil && kerr != nil {
+			delete(a.autoLeft, dir)
+			a.unsay("auto:reload:" + dir)
 			continue
 		}
+		if a.autoLeft[dir] {
+			// What still stands there could not be taken away, the front
+			// door has read again since, and it was said.
+			continue
+		}
+		// A front door loads an automated update only with the key beside
+		// it, and reads neither from a thing that is not a file. So where
+		// the update cannot be taken away (a directory that holds
+		// something stands in its place) the key still goes: no key of a
+		// host that has none stays where a front door reads one.
+		left := ""
 		if uerr == nil {
 			if err := os.Remove(update); err != nil {
-				a.logf("automated rules update: site %s: %v", site.Name, err)
-				continue
+				left = err.Error()
+				if os.Remove(key) != nil {
+					if _, err := os.Lstat(key); err == nil {
+						left += "; the key beside it was not removed either"
+					}
+				}
 			}
 		}
 		if err := a.run(ctx, ReloadCommands(a.env.GOOS, site.Port)); err != nil {
-			a.logf("automated rules update: site %s: the front door was not told to read again: %v", site.Name, err)
+			a.logOnce("auto:reload:"+dir, "automated rules update: site %s: the front door was not told to read again: %v", site.Name, err)
 			continue
 		}
-		os.Remove(key)
+		a.unsay("auto:reload:" + dir)
+		if err := os.Remove(key); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if left != "" {
+				left += "; "
+			}
+			left += err.Error()
+		}
+		if left != "" {
+			if a.autoLeft == nil {
+				a.autoLeft = map[string]bool{}
+			}
+			a.autoLeft[dir] = true
+			a.logf("automated rules update: site %s: this host has no automated update in force and the front door read again, but not all of it could be taken away from the front door's directory: %s", site.Name, left)
+			continue
+		}
 		a.logf("automated rules update: site %s: this host has no automated update in force; its patterns left the front door", site.Name)
 	}
 }

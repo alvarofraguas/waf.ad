@@ -182,10 +182,10 @@ func ParseNames(plain []byte, vocab *shape.Vocabulary, names *Published) (*Batch
 		if k, _ := obj.str("k"); k != KindUsage {
 			return nil, nil, invalid("message kind %q", k)
 		}
-		if err := obj.only(KindUsage, "v", "k", "os", "product", "pack", "server", "age"); err != nil {
+		if err := obj.only(KindUsage, "v", "k", "os", "product", "rules", "server", "age"); err != nil {
 			return nil, nil, err
 		}
-		if err := obj.strs(KindUsage, map[string]*string{"os": &u.OS, "product": &u.Product, "pack": &u.Pack, "server": &u.Server, "age": &u.Age}); err != nil {
+		if err := obj.strs(KindUsage, map[string]*string{"os": &u.OS, "product": &u.Product, "rules": &u.Rules, "server": &u.Server, "age": &u.Age}); err != nil {
 			return nil, nil, err
 		}
 		if err := u.Check(); err != nil {

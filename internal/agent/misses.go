@@ -206,6 +206,11 @@ type missStore struct {
 	// names is the pattern ids a record may name: those the project
 	// published (publishedIn). Nil is the ids of the release alone.
 	names *batch.Published
+	// from is the last day whose misses and counts never leave the host:
+	// the day the 24 hours before the first send began on (sending.go). No
+	// take holds a miss or a count of that day or of one before it. Empty
+	// is no such day.
+	from string
 }
 
 // check reports what keeps rec from being a record this version makes: a
@@ -523,6 +528,10 @@ type candidate struct {
 func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 	at := map[string]int{}
 	for day, entries := range st.Days {
+		// A refusal marked as wrong is the operator's own word to send
+		// it, on any day; a miss of a day the operator had not been told
+		// on stays here.
+		stays := day <= st.from
 		kept := entries[:0]
 		for _, e := range entries {
 			if !e.ok(st.names) {
@@ -535,7 +544,7 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 			switch {
 			case class == TakeWrong && e.Kind == batch.KindWrong && !e.Sent:
 				rec = e.record(0)
-			case class == TakeMiss && e.Kind == batch.KindMiss && e.N > e.Taken:
+			case class == TakeMiss && e.Kind == batch.KindMiss && e.N > e.Taken && !stays:
 				rec = e.record(e.N - e.Taken)
 			default:
 				continue
@@ -570,7 +579,7 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 					continue
 				}
 				kept = append(kept, h)
-				if !h.Taken {
+				if !h.Taken && day > st.from {
 					out = append(out, candidate{rec: rec, hit: h})
 				}
 			}
@@ -696,7 +705,9 @@ func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
 		}
 		f, ok, err := frontdoor.ReadMisses(dir)
 		if err != nil {
-			a.logf("telemetry: %v", err)
+			a.logOnce("misses:read:"+dir, "telemetry: %v", err)
+		} else {
+			a.unsay("misses:read:" + dir)
 		}
 		if a.missSeen == nil {
 			a.missSeen = map[string]string{}
@@ -736,9 +747,13 @@ func (a *Agent) forgetMisses() {
 		names = append(names, filepath.Join(dir, frontdoor.FileMisses))
 	}
 	for _, name := range names {
-		// Remove takes the name away and follows no link.
+		// Remove takes the name away and follows no link. What cannot be
+		// taken away (a directory that holds something stands there) is
+		// said once, not at every pass.
 		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-			a.logf("telemetry: %s was not removed: %v", filepath.Base(name), err)
+			a.logOnce("forget:"+name, "telemetry: %s was not removed: %v", filepath.Base(name), err)
+		} else {
+			a.unsay("forget:" + name)
 		}
 	}
 }
@@ -752,6 +767,12 @@ func (a *Agent) missStore() *missStore {
 		a.misses = st
 	}
 	a.misses.names = a.published()
+	// Nothing of a day that had begun when the 24 hours began is taken,
+	// and nothing at all while they have not begun.
+	a.misses.from = "9999-12-31"
+	if since := a.sendingState().Since; !since.IsZero() {
+		a.misses.from = missDate(since)
+	}
 	return a.misses
 }
 
@@ -775,8 +796,12 @@ func (a *Agent) published() *batch.Published {
 
 func (a *Agent) saveMisses() {
 	if err := a.misses.save(a.dir); err != nil {
-		a.logf("telemetry: %s not written: %v", FileMisses, err)
+		// Said once while it lasts: a pass that changes the store comes
+		// every few seconds.
+		a.logOnce("misses:save", "telemetry: %s not written, its records are kept in memory only: %v", FileMisses, err)
+		return
 	}
+	a.unsay("misses:save")
 }
 
 // placeTelemetry writes the level where each front door reads it and tells
