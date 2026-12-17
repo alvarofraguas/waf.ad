@@ -3,6 +3,8 @@ package shape_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -148,5 +150,77 @@ func TestProductVocabularyIsFixed(t *testing.T) {
 	out, dense, _ := shape.Of(nil, []byte("x' OR TRUE OR username='y"), v)
 	if string(out) != "W' OR TRUE OR W='W" || !dense || !shape.Valid(out, v) {
 		t.Fatalf("shape %q, dense %v", out, dense)
+	}
+}
+
+// The specification prints the list of words a shape can hold, and it is
+// the list of this version: the keywords and the names of functions of the
+// published patterns, word for word.
+func TestSpecificationPrintsTheWords(t *testing.T) {
+	spec, err := os.ReadFile(filepath.Join("..", "..", "SPEC.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile("(?m)^- \\*\\*The list of words\\.\\*\\* .*The keywords, (\\d+) words: `([a-z ]+)`\\. The names of functions of the published patterns, (\\d+) words, [^`]*`\\(` [^`]*`([a-z ]+)`\\.").FindSubmatch(spec)
+	if m == nil {
+		t.Fatal("SPEC.md section 6.11 does not print the list of words")
+	}
+	for _, list := range []struct {
+		what, printed string
+		want          []string
+	}{
+		{"keywords", string(m[2]), shape.Keywords()},
+		{"names of functions", string(m[4]), shape.Product().Others()},
+	} {
+		if list.printed != strings.Join(list.want, " ") {
+			t.Errorf("the %s SPEC.md prints are not the ones of this version:\n%s\nwant\n%s", list.what, list.printed, strings.Join(list.want, " "))
+		}
+	}
+	if string(m[1]) != strconv.Itoa(len(shape.Keywords())) || string(m[3]) != strconv.Itoa(len(shape.Product().Others())) {
+		t.Errorf("SPEC.md counts %s keywords and %s names of functions", m[1], m[3])
+	}
+}
+
+// What is said of the letters a shape holds is the same sentence wherever
+// it is printed, and no place says that a shape holds no name: a name that
+// is a word of the list is kept where the list has it.
+func TestStatementOfWhatAShapeHolds(t *testing.T) {
+	const short = "no request, no address; of a value only its punctuation and words of a fixed public list of language keywords"
+	space := regexp.MustCompile(`'?\s+'?\s*`)
+	root := filepath.Join("..", "..")
+	for _, name := range []string{
+		"README.md", "docs/runbook.md", "internal/agent/sending.go",
+		"deploy/linux/agent/install-agent.sh", "deploy/linux/agent/upgrade-agent.sh", "deploy/windows/wea-common.ps1",
+	} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := space.ReplaceAllString(string(data), " ")
+		if !strings.Contains(text, short) {
+			t.Errorf("%s does not say what a shape holds of a value: %q", name, short)
+		}
+		for _, more := range []string{"no address, no name", "no address and no name", "number and name replaced", "no value of a request)", "typed about themselves"} {
+			if strings.Contains(text, more) {
+				t.Errorf("%s says %q, which is more than the reducer does", name, more)
+			}
+		}
+	}
+	spec, err := os.ReadFile(filepath.Join(root, "SPEC.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"A shape holds no letter of a value except words of a fixed list of words of query, markup and command languages",
+		"a word a person typed that is on that list stays when it stands where such a language has it",
+	} {
+		if !strings.Contains(string(spec), want) {
+			t.Errorf("SPEC.md does not say: %s", want)
+		}
+	}
+	for _, more := range []string{"typed about themselves", "so no name of a person", "later only while the notifier is not connected"} {
+		if strings.Contains(string(spec), more) {
+			t.Errorf("SPEC.md says %q", more)
+		}
 	}
 }

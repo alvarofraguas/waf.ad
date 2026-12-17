@@ -205,7 +205,7 @@ func TestUpgradeSaysWhenTelemetryIsOn(t *testing.T) {
 			t.Fatalf("%s: exit %d: %s", status, code, out)
 		}
 		dir := filepath.Join(h.dir, "data")
-		for _, want := range []string{"telemetry is on (level 2)", "begins 24 hours after", "sealed", "one of four ranges", "whether a rules update is in force",
+		for _, want := range []string{"telemetry is on (level 2)", "begins 24 hours after", "sealed", "one of four ranges", "whether a rules update is in force", "only its punctuation and words of a fixed public",
 			h.target + " misses -dir " + dir, h.target + " settings -dir " + dir + " telemetry 1", h.target + " settings -dir " + dir + " telemetry 0"} {
 			if strings.Contains(out, want) != notice {
 				t.Errorf("%s: %q in the output is %v:\n%s", status, want, !notice, out)

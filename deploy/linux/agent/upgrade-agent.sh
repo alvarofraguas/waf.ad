@@ -83,9 +83,10 @@ upgrade-agent.sh: telemetry is on (level 2). The agent says so in a case, and
   that. No miss and no count recorded before that case's day ended is sent;
   a refusal you mark as wrong is sent as marked. At least once a day, more
   often when there is much to send, this host then sends the project three
-  things, sealed: the shapes of request values (punctuation and the words
-  of the product's list; of a path, the system directories it names and how
-  deep it goes; no request, no address, no name), the range each pattern of
+  things, sealed: the shapes of request values (no request, no address; of
+  a value only its punctuation and words of a fixed public list of language
+  keywords; of a path, how deep it goes and the system directories of that
+  list it names), the range each pattern of
   an automated rules update was seen in that day (its id, the state its
   counted matches give it, and one of four ranges), and once a day a usage
   record of five words (operating system, version,

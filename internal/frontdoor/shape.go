@@ -2,8 +2,8 @@ package frontdoor
 
 import "web-edge-agent/telemetry/shape"
 
-// The shape of a value is what is left of it when everything a visitor
-// could have typed about themselves is taken out (SPEC.md section 6.11).
+// The shape of a value is what is left of it when each of its words and
+// numbers is replaced by a class (SPEC.md section 6.11).
 // The reducer is the public package telemetry/shape, so that a shape is made
 // here and checked elsewhere by the same code.
 

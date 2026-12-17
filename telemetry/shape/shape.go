@@ -1,6 +1,8 @@
 // Package shape reduces a request value to its shape: what is left of it
-// when everything a visitor could have typed about themselves is taken out
-// (SPEC.md section 6.11).
+// when each of its words and numbers is replaced by a class (SPEC.md
+// section 6.11). Of the letters of a value a shape holds only words of a
+// fixed list (Keywords and the product's word list), where they stand as
+// syntax; a word somebody typed that is on that list stays there.
 //
 // A shape keeps the punctuation of a value, and a keyword of a language the
 // rules are about where that language has it. Everything else is a class:

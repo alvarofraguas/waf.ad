@@ -93,8 +93,8 @@
     `https://in.waf.ad/v1/batch` with two fixed headers and nothing else.
     The 24 hours before the first send begin when the level reads 2, the
     key is there and the operator was told; the first messages leave on
-    the first day (UTC) that begins after them, 24 to 72 hours after
-    they began, and no miss or count of a day that had begun before they
+    the first day (UTC) that begins after them, at least 24 hours and
+    under 72 hours after they began, and no miss or count of a day that had begun before they
     did leaves the host. A level that left 2 and came back, a key that
     went and came back and a clock set back behind their start begin
     them again, with a new case and with nothing sealed or taken before

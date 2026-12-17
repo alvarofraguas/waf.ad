@@ -86,7 +86,7 @@ func TestWindowsSaysWhenTelemetryIsOn(t *testing.T) {
 		if !ok || !strings.Contains(out, status) {
 			t.Fatalf("%s:\n%s", status, out)
 		}
-		for _, want := range []string{"telemetry is on (level 2)", "begins 24 hours after", "sealed", "one of four ranges", "whether a rules update is in force",
+		for _, want := range []string{"telemetry is on (level 2)", "begins 24 hours after", "sealed", "one of four ranges", "whether a rules update is in force", "only its punctuation and words of a fixed public",
 			"& '" + agent + "' misses -dir '" + dir + "'", "' settings -dir '" + dir + "' telemetry 1", "' settings -dir '" + dir + "' telemetry 0"} {
 			if strings.Contains(out, want) != notice {
 				t.Errorf("%s: %q in the output is %v:\n%s", status, want, !notice, out)
