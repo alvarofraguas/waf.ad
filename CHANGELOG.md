@@ -4,6 +4,60 @@
 
 ### Added
 
+- **A redirect is read as a browser reads it.** The redirect check
+  (`response.location`) now finds the host in every form a browser takes
+  one from: two or more slashes or backslashes in any mix at the start
+  (`//host`, `////host`, `/\host`), a scheme of the web followed by any
+  number of slashes or by none (`https:host`), in any case, with a tab or
+  a line break inside the value, with spaces or control bytes around it,
+  with a name before an `@`, and with percent-encoded bytes in the host.
+  An address whose host cannot be read is reported and, when the rule is
+  armed, refused. The address of a `Refresh` header is judged as a
+  `Location` is, and the host of a script (`response.script-host`) is read
+  the same way. A path of the site (`/path//double`, `/a?next=//x`, `?q`)
+  is a path as before.
+- **Tag patterns hold for every spelling of a tag.** The patterns of the
+  `xss` category, and any pattern that holds a tag, are matched on one more
+  normalized copy, the markup view, read as an HTML parser reads a start
+  tag: after the name a `/` is the space before an attribute, as a tab, a
+  line break and a form feed are; white space around the `=` of an
+  attribute is dropped; and the attribute a pattern names is found in any
+  order (`<meta content=… http-equiv=…>`). An inline comment is text in
+  this view. The rule part needs no pattern per spelling
+  (`packs/README.md`, "How a pattern is matched").
+- **Rule `ssrf.local-host`.** A URL whose host is the machine itself or a
+  link-local address is refused however the address is written: `127.1`, a
+  decimal, octal or hexadecimal number, an IPv4 address carried in an IPv6
+  one, `localhost.` and `name.localhost`, full-width digits, a name and a
+  password before the host, any number of slashes after the scheme, and
+  the same URL without its scheme. A URL of another host, a private
+  network among them, is not that shape.
+- **Rule `traversal.unc-local`.** A value that is a UNC path to the machine
+  itself (`\\127.0.0.1\…`, `\\localhost\…`, in any spelling of the
+  address), to a device (`\\?\`, `\\.\`), or to an administrative
+  share of any host (a drive letter and `$`, `admin$`, `ipc$`) is refused,
+  in the query and in every kind of held body. A UNC path to another host
+  and an ordinary share is not that shape. Both rules are refused by
+  default and can be armed, excepted on a path or observed like a pattern.
+- **8 more front-door patterns** (1297 in all): the names a cloud gives its
+  metadata service besides the address (`://instance-data`,
+  `://metadata/`), and the `jar:` and `netdoc:` schemes of a URL, in the
+  query and in the body.
+- **Rule `request.field-name`.** A field name of the query, of a form or of
+  a multipart body that begins or ends with white space, or holds a
+  control byte, is reported, and refused when the pack arms the rule. Web
+  servers do not agree on such a name, so the front door and the page
+  behind it may read the request differently. A space inside a name, a
+  bracket or framework name and the key of a JSON document are not that.
+- **Sign-in checks read the password field under its name as sent.**
+  `login.empty-password` and `login.no-password` no longer take a field
+  for the password field when its name has white space at an end, a
+  control byte, or a percent escape left after decoding: a sign-in that
+  carries the password only under such a name has no password field. A
+  password field sent twice under one name, once empty and once with a
+  value, and a JSON password of `null`, are a sign-in with an empty
+  password.
+
 - **37 more front-door patterns** (1218 in all). Java reflection and type
   references written as a call (`forName('`, `getMethod('`, `loadClass('`,
   `.getClass()`, `getRuntime()`, `T(java.` and others) in the query and the
