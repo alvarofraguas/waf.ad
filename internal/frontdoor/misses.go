@@ -1197,13 +1197,40 @@ func (tx *txn) hitCounted(rule, place string) bool {
 
 // refusalRead reports whether the refusal by another rule at place is one
 // the tracker of what telemetry tells is given as a second opinion: not on
-// a path that takes credentials, and for a pattern only where its match
-// would be counted (hitCounted).
+// a path that takes credentials, for a pattern only where its match would
+// be counted (hitCounted), and for the dots of a path found in the query
+// only where a field that is read holds them.
 func (tx *txn) refusalRead(rule string, from cases.Source, place string) bool {
 	if tx.flags&FlagAuthPath != 0 {
 		return false
 	}
-	return from != cases.SourcePackPattern || tx.hitCounted(rule, place)
+	if from != cases.SourcePackPattern {
+		// The one shape of the path that is looked for in the query is
+		// read there outside the fields that are not to be read.
+		return rule != RulePathDots || place != "query" || queryDots(readQuery(tx.req.RawQuery))
+	}
+	return tx.hitCounted(rule, place)
+}
+
+// readQuery is query without the fields whose name says they hold a secret
+// (secretName), as it was written.
+func readQuery(query string) string {
+	var b strings.Builder
+	for query != "" {
+		pair := query
+		if i := strings.IndexAny(query, "&;"); i >= 0 {
+			pair, query = query[:i], query[i+1:]
+		} else {
+			query = ""
+		}
+		name, _, _ := strings.Cut(pair, "=")
+		if dec, _ := percentDecode(nil, []byte(name), true, true); secretName(dec) {
+			continue
+		}
+		b.WriteString(pair)
+		b.WriteByte('&')
+	}
+	return b.String()
 }
 
 // maxHeaderWindow is the longest path or header value a match is looked for

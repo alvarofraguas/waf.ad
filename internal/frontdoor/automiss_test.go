@@ -2,12 +2,14 @@ package frontdoor
 
 import (
 	"encoding/json"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/pack"
 )
 
@@ -392,5 +394,123 @@ func TestToldPartIsNotKeptAtLevelZero(t *testing.T) {
 	// And nothing of before comes back with the level.
 	if rec := at(TelemetrySend); rec.Told == nil || rec.Told.Patterns[id].Days[day] != 1 || rec.Told.Patterns[id].Matched != 1 {
 		t.Fatalf("level 2 again: %+v", rec.Told.Patterns[id])
+	}
+}
+
+// What a source is forwarded after a refusal is looked at only when the
+// refusing pattern matched where this section reads. A match in the cookie,
+// in the authorization header or in a field named as a secret refuses the
+// request as anywhere and starts nothing; a match in a place that is read
+// does. It is so for a pattern of the pack and for one of an automated
+// rules update.
+func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
+	const (
+		packQ, packH = "fixture.read-q", "fixture.read-h"
+		autoQ, autoH = "auto.sqli-fixture-rq", "auto.sqli-fixture-rh"
+	)
+	mark := func(id string) string { return "<fixture|" + id[strings.LastIndexByte(id, '-')+1:] + id[:4] + ">" }
+	dir := t.TempDir()
+	s := newSite(t, nil, func(o *Options) { o.StateDir = dir })
+	p := fixturePack(t)
+	own := []pack.Pattern{
+		{ID: packQ, Where: "query", Match: []byte(mark(packQ))},
+		{ID: packH, Where: "header", Header: pack.AnyHeader, Match: []byte(mark(packH))},
+	}
+	added := []pack.Pattern{
+		{ID: autoQ, Where: "query", Match: []byte(mark(autoQ))},
+		{ID: autoH, Where: "header", Header: pack.AnyHeader, Match: []byte(mark(autoH))},
+	}
+	p.Rule.Patterns = append(append(p.Rule.Patterns, own...), added...)
+	cfg, err := FromPack(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetAuto(1, added)
+	cfg.Telemetry = TelemetryKeep
+	s.cfg = cfg
+	s.srv.SetConfig(cfg)
+
+	// The automated patterns match, their source is refused by a pack
+	// pattern, a day goes by: they refuse.
+	want(t, s.do(srcA, get("/search?q="+url.QueryEscape(mark(autoQ)))), 200)
+	want(t, s.do(srcA, get("/search?q=1", "X-Note: "+mark(autoH))), 200)
+	want(t, s.do(srcA, get(refusedQuery)), 403)
+	s.advance(24 * time.Hour)
+	s.srv.Tick()
+	for _, id := range []string{autoQ, autoH} {
+		if got := s.srv.probation.state(id); got != ProbationRefuse {
+			t.Fatalf("%s after a day: %s", id, got)
+		}
+	}
+
+	n := 0
+	step := func(what string, req []byte, record bool) {
+		t.Helper()
+		n++
+		src := from(n)
+		before := len(s.records())
+		want(t, s.do(src, req), 403)
+		want(t, s.do(src, search(denseValue(n))), 200)
+		if got := len(s.records()) - before; record != (got == 1) {
+			t.Fatalf("%s: %d records after the request that was forwarded", what, got)
+		}
+	}
+	for _, pt := range [][2]string{{packQ, packH}, {autoQ, autoH}} {
+		q, h := url.QueryEscape(mark(pt[0])), mark(pt[1])
+		step(pt[1]+" in the cookie", get("/search?q=1", "Cookie: note="+h), false)
+		step(pt[1]+" in the authorization header", get("/search?q=1", "Authorization: Bearer "+h), false)
+		step(pt[1]+" in a header named as a secret", get("/search?q=1", "X-Api-Key: "+h), false)
+		step(pt[0]+" in a field named as a secret", get("/search?page=2&password="+q), false)
+		step(pt[0]+" in a field named as a secret, first", get("/search?token="+q+"&page=2"), false)
+		step(pt[1]+" in a header that is read", get("/search?q=1", "X-Note: "+h), true)
+		step(pt[0]+" in a value that is read", get("/search?q="+q), true)
+	}
+}
+
+// The dots of a path that are found in the query are a second opinion for
+// what telemetry tells only where a field that is read holds them.
+func TestToldTakesNoOpinionFromASecretField(t *testing.T) {
+	for query, read := range map[string]bool{
+		"file=a/.../b": true, "password=a/.../b": false, "page=2&token=a%2f...%2fb": false, "page=2;token=a/.../b": false,
+		"pass%77ord=a/.../b": false, "password=x&file=a/.../b": true, "a/.../b": true, "file=a%252f...%252fb": true,
+	} {
+		if !queryDots(query) {
+			t.Fatalf("%q: no dots", query)
+		}
+		if got := queryDots(readQuery(query)); got != read {
+			t.Errorf("%q: read %v, want %v", query, got, read)
+		}
+	}
+
+	const id = "auto.sqli-fixture-dots"
+	s := newSite(t, nil)
+	p := fixturePack(t)
+	added := []pack.Pattern{{ID: id, Where: "query", Match: []byte("<fixture|dots>")}}
+	p.Rule.Patterns = append(p.Rule.Patterns, added...)
+	p.Site.Arming[RulePathDots] = cases.Reject
+	cfg, err := FromPack(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SetAuto(1, added)
+	cfg.Telemetry = TelemetrySend
+	s.cfg = cfg
+	s.srv.SetConfig(cfg)
+	opinion := func(tr *probation, src string) bool {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		_, ok := tr.refused[netip.MustParseAddr(src)]
+		return ok
+	}
+	want(t, s.do(srcA, get("/search?password=a/.../b")), 403)
+	if !opinion(s.srv.probation, srcA) {
+		t.Fatal("the rules take no second opinion from the refusal")
+	}
+	if opinion(s.srv.told, srcA) {
+		t.Fatal("dots in a field named as a secret are a second opinion for what telemetry tells")
+	}
+	want(t, s.do(srcB, get("/search?file=a/.../b")), 403)
+	if !opinion(s.srv.told, srcB) {
+		t.Fatal("dots in a field that is read are no second opinion")
 	}
 }

@@ -1173,12 +1173,17 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	if from == cases.SourcePackPattern && act == cases.Reject && !observed && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 {
 		// The shape of the refused value is kept for a report of a wrong
 		// refusal: the hit names it, and never holds the value.
+		place := detail
 		if where, sh := tx.refusedValue(rule, detail); len(sh) > 0 {
 			if id := tx.s.misses.keepRefused(rule, where, string(sh)); id != "" {
 				detail += refusedTag + id
 			}
 		}
-		if tx.missRule == "" {
+		// What this source is next forwarded here is looked at only after
+		// a refusal whose match stands where this section reads
+		// (hitCounted): one in a header that is never read, or in a field
+		// that is not to be read, starts nothing.
+		if tx.missRule == "" && tx.hitCounted(rule, place) {
 			tx.missRule = rule
 		}
 	}
