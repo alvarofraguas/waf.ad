@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1289 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1297 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -556,6 +556,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssrf.zero-address` | query, body | `://0.0.0.0` |
 | `ssrf.loopback-decimal` | query, body | `://2130706433` |
 | `ssrf.loopback-hex` | query, body | `://0x7f` |
+| `ssrf.metadata-name-aws` | query, body | `://instance-data` |
+| `ssrf.metadata-name-short` | query, body | `://metadata/` |
+| `ssrf.scheme-jar` | query, body | `jar:http` |
+| `ssrf.scheme-netdoc` | query, body | `netdoc:/` |
 
 ### `xss`
 

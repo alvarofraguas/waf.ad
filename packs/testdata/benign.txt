@@ -131,3 +131,6 @@ search	GET /search?q=true+or+false+questions	User-Agent: Mozilla/5.0 (Windows NT
 search	GET /search?q=a+%3C+b+and+b+%3E+c&discount=50%25	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
 json	POST /api/v1/templates	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/json	BODY {"body":"{% if user %}Hello {{ user.name }}{% endif %}<p>Thanks</p><b>Team</b>","note":"answer 'yes' or 'no', true or false"}
 api	POST /api/v1/orders	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36	Content-Type: application/xml	BODY <?xml version="1.0"?><!DOCTYPE order SYSTEM "order.dtd"><order><note>Thanks... / see you soon</note></order>
+api	GET /fetch?url=https%3A%2F%2Fwww.fixture.example%2Fmetadata%2Fa
+download	GET /download?file=app.jar&from=https%3A%2F%2Ffiles.fixture.example%2Fjar%2F
+api	POST /api/v1/webhooks	Content-Type: application/json	BODY {"url":"https://metadata.fixture.example/instance-data","note":"a jar: http and https both work"}
