@@ -268,7 +268,7 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 	f, a := newMissAgent(t, 1, eventLogOn)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{
 		nearMiss(fixtureShape, 3),
-		{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: "W;W -W /W/W", N: 1},
+		{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: "W;uname -W /W/W", N: 1},
 	}})
 	a.pollMisses(ctxb, t0, false)
 	a.events.Close()
@@ -287,7 +287,7 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 	if err != nil || len(b.Records) != 2 || b.Pack != "u0" || b.Product == "" {
 		t.Fatalf("printed batch %q: %+v, %v", text, b, err)
 	}
-	if b.Records[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) || b.Records[1] != batch.Miss("proven", "cmdi", "body", "W;W -W /W/W", 1) {
+	if b.Records[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) || b.Records[1] != batch.Miss("proven", "cmdi", "body", "W;uname -W /W/W", 1) {
 		t.Fatalf("records = %+v", b.Records)
 	}
 	// Nothing printed, kept or logged names the host, the site, a source
@@ -1027,5 +1027,22 @@ func TestOwnPatternIsNotNamed(t *testing.T) {
 	// The store itself refuses an id nobody published.
 	if got := a.missStore().addWrong(batch.Wrong(rule, "query", shape), t0); got != wrongDropped {
 		t.Fatalf("a record with the id of an own pattern: %d", got)
+	}
+}
+
+// A count above what a record of a batch holds is kept at that limit: the
+// record is not dropped, in the store or on its way out.
+func TestCountAboveTheLimitIsKept(t *testing.T) {
+	f, a := newMissAgent(t, 2)
+	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{
+		{Tier: frontdoor.TierNear, Family: "sqli", Where: "query", Shape: fixtureShape, N: 1 << 30},
+	}})
+	a.pollMisses(ctxb, t0, false)
+	st := a.missStore()
+	if day := st.Days[dayOf(t0)]; len(day) != 1 || day[0].N != batch.MaxCount || st.Dropped != 0 {
+		t.Fatalf("kept %+v, %d dropped", st.Days[dayOf(t0)], st.Dropped)
+	}
+	if err := st.check(st.Days[dayOf(t0)][0].record(batch.MaxCount)); err != nil {
+		t.Fatalf("the record of it: %v", err)
 	}
 }

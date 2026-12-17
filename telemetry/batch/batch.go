@@ -55,7 +55,8 @@ const (
 	Large  = 16 << 10
 )
 
-// MaxCount is the largest count a record holds.
+// MaxCount is the largest count a record holds. A front door and the
+// agent's store stop counting there, so no count is above it.
 const MaxCount = 1_000_000_000
 
 // The kinds of record.
@@ -277,9 +278,19 @@ func shapeOK(s string, vocab *shape.Vocabulary) bool {
 	return shape.Valid([]byte(s), vocab)
 }
 
+// denseOK reports whether a shape is dense, as the shape of a miss is: only
+// such a value is recorded. With no vocabulary it cannot be told.
+func denseOK(s string, vocab *shape.Vocabulary) bool {
+	if vocab == nil {
+		return true
+	}
+	_, dense := shape.Check([]byte(s), vocab)
+	return dense
+}
+
 // Check reports what is wrong with the record, or nil. With a vocabulary the
-// shape must be valid with it (shape.Valid); with none it must still be in
-// the alphabet of a shape (shape.InAlphabet). A family is one of the
+// shape must be valid with it (shape.Valid), and that of a miss dense; with
+// none it must still be in the alphabet of a shape (shape.InAlphabet). A family is one of the
 // published rule part or Other, the rule of a refusal marked as wrong is a
 // published id (Release) or Own, and the rule of a count is the id of an
 // automated pattern.
@@ -301,6 +312,8 @@ func (r Record) CheckNames(vocab *shape.Vocabulary, names *Published) error {
 			return invalid("miss: where %q", r.Where)
 		case !shapeOK(r.Shape, vocab):
 			return invalid("miss: the shape is not valid")
+		case !denseOK(r.Shape, vocab):
+			return invalid("miss: the shape is not dense")
 		case r.N < 1 || r.N > MaxCount:
 			return invalid("miss: count %d", r.N)
 		}

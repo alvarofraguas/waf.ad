@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"web-edge-agent/telemetry/batch"
 	"web-edge-agent/telemetry/shape"
 )
 
@@ -216,5 +217,26 @@ func TestPlainValueIsNeverDense(t *testing.T) {
 		if plainValue([]byte(v)) {
 			t.Errorf("%q is plain", v)
 		}
+	}
+}
+
+// A count has one limit, on the front door and in a record of a batch, and
+// a count above it in a file is read as the limit: the record is kept.
+func TestMissCountAboveTheLimitIsTheLimit(t *testing.T) {
+	if MaxMissCount != batch.MaxCount {
+		t.Fatalf("a front door counts to %d and a record holds %d", MaxMissCount, batch.MaxCount)
+	}
+	dir := t.TempDir()
+	file := `{"schema":1,"day":"2026-12-07","records":[{"tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":1073741824}],` +
+		`"before":"2026-12-06","before_records":[{"tier":"proven","family":"cmdi","where":"body","shape":"W;whoami","n":4000000000}]}`
+	if err := os.WriteFile(filepath.Join(dir, FileMisses), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, ok, err := ReadMisses(dir)
+	if err != nil || !ok || len(f.Records) != 1 || len(f.BeforeRecords) != 1 {
+		t.Fatalf("the file: %+v, %v, %v", f, ok, err)
+	}
+	if f.Records[0].N != MaxMissCount || f.BeforeRecords[0].N != MaxMissCount {
+		t.Fatalf("counts %d and %d, want %d", f.Records[0].N, f.BeforeRecords[0].N, MaxMissCount)
 	}
 }

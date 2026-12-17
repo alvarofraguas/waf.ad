@@ -61,8 +61,9 @@ const (
 	TierProven = "proven"
 
 	missSchema = 1
-	// MaxMissCount is the most a record counts.
-	MaxMissCount = 1 << 30
+	// MaxMissCount is the most a record counts: what a record of a batch
+	// holds at most. A count stops there.
+	MaxMissCount = batch.MaxCount
 	// MaxMissFile bounds FileMisses. It is what the file holds when every
 	// table is full of the longest entries: a shape of shape.Max bytes, each
 	// written as two (a quote, a backslash or a line break), and around it
@@ -861,10 +862,15 @@ func (f *MissFile) check() error {
 			return errors.New("the day before is not the day before")
 		}
 	}
-	for _, r := range slices.Concat(f.Records, f.BeforeRecords) {
-		if r.Tier != TierNear && r.Tier != TierProven || !familyOK(r.Family) ||
-			r.Where != "query" && r.Where != "body" || !shape.InAlphabet([]byte(r.Shape)) || r.N < 1 || r.N > MaxMissCount {
-			return errors.New("a record is not one a front door writes")
+	for _, recs := range [][]MissRecord{f.Records, f.BeforeRecords} {
+		for i := range recs {
+			r := &recs[i]
+			if r.Tier != TierNear && r.Tier != TierProven || !familyOK(r.Family) ||
+				r.Where != "query" && r.Where != "body" || !shape.InAlphabet([]byte(r.Shape)) || r.N < 1 {
+				return errors.New("a record is not one a front door writes")
+			}
+			// A count above the limit is the limit: the record is kept.
+			r.N = min(r.N, MaxMissCount)
 		}
 	}
 	for _, r := range f.Refused {

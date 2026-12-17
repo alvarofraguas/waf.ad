@@ -27,7 +27,7 @@ import (
 // at most size bytes when size is 40 or more, and never longer than a shape
 // may be.
 func markShape(i, size int) string {
-	sh := "W'" + strings.Repeat("=", max(size-40, 1)) + "|" + strings.Repeat("^", i%16) + strings.Repeat(";", i/16%16) + strings.Repeat("~", i/256) + "9"
+	sh := "W'|" + strings.Repeat("=", max(size-41, 1)) + "|" + strings.Repeat("^", i%16) + strings.Repeat(";", i/16%16) + strings.Repeat("~", i/256) + "9"
 	if len(sh) > shape.Max {
 		panic("a fixture shape longer than a shape")
 	}

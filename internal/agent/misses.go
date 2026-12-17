@@ -387,6 +387,9 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 			continue
 		}
 		for _, r := range d.recs {
+			// A count above what a record holds is that limit, and the
+			// record is kept.
+			r.N = min(r.N, batch.MaxCount)
 			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
 			if st.check(rec) != nil {
 				// Not a record this version makes: dropped and counted.

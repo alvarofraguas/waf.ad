@@ -10,14 +10,24 @@ import "bytes"
 // space than a shape keeps. So a valid shape is exactly what Of can give,
 // and it holds nothing Of would not have kept.
 //
-// Every shape Of returns is valid. Valid does not say the shape is dense.
+// Every shape Of returns is valid. Valid does not say the shape is dense;
+// Check says both.
 func Valid(shape []byte, vocab *Vocabulary) bool {
+	valid, _ := Check(shape, vocab)
+	return valid
+}
+
+// Check reports whether shape is valid (Valid) and whether it is dense, as
+// Of says of the value it was made from: a value is dense exactly when its
+// shape is.
+func Check(shape []byte, vocab *Vocabulary) (valid, dense bool) {
 	if !InAlphabet(shape) {
-		return false
+		return false, false
 	}
 	var buf [Max]byte
-	out, _, cut := Of(buf[:0], shape, vocab)
-	return !cut && bytes.Equal(out, shape)
+	out, dense, cut := Of(buf[:0], shape, vocab)
+	valid = !cut && bytes.Equal(out, shape)
+	return valid, valid && dense
 }
 
 // InAlphabet is the part of Valid that needs no vocabulary: at most Max

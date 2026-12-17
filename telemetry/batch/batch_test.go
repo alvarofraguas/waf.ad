@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -398,7 +399,7 @@ func TestRoom(t *testing.T) {
 	room := Room(b.Product, b.Pack)
 	used := 0
 	for i := 0; ; i++ {
-		r := Miss("near", "sqli", "query", strings.Repeat("'", 1+i%200)+"W", i+1)
+		r := Miss("near", "sqli", "query", strings.Repeat("'", 3+i%200)+"W", i+1)
 		if used+r.Size()+1 > room {
 			break
 		}
@@ -618,5 +619,33 @@ func TestHitsRanges(t *testing.T) {
 		if SeenFloor(seen) != floor {
 			t.Errorf("SeenFloor(%q) = %d", seen, SeenFloor(seen))
 		}
+	}
+}
+
+// The shape of a miss is dense: only such a value is recorded, so a reader
+// refuses a miss whose shape is valid and is not. The shape of a refusal
+// marked as wrong is that of what was refused, dense or not.
+func TestMissShapeIsDense(t *testing.T) {
+	v := fixtureVocabulary()
+	for sh, dense := range map[string]bool{"W' OR W='W": true, "W W W": false, "W": false, "W.W@W.W": false, "9-9-9": false} {
+		err := Miss("near", "sqli", "query", sh, 1).Check(v)
+		if dense && err != nil || !dense && err == nil {
+			t.Errorf("a miss of the shape %q: %v", sh, err)
+		}
+		if !dense && !strings.Contains(fmt.Sprint(err), "not dense") {
+			t.Errorf("a miss of the shape %q: %v", sh, err)
+		}
+		// With no vocabulary a reader cannot tell, and checks the alphabet.
+		if err := Miss("near", "sqli", "query", sh, 1).Check(nil); err != nil {
+			t.Errorf("a miss of the shape %q with no vocabulary: %v", sh, err)
+		}
+	}
+	b := &Batch{Product: "1.0.0", Pack: "u12", Records: []Record{Miss("near", "sqli", "query", "W W W", 1)}}
+	if _, err := b.Encode(v); err == nil {
+		t.Error("a batch with a miss that is not dense was encoded")
+	}
+	// One limit: the largest count is a count a record holds.
+	if err := Miss("near", "sqli", "query", "W' OR W='W", MaxCount).Check(v); err != nil {
+		t.Errorf("a miss with the largest count: %v", err)
 	}
 }
