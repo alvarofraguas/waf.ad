@@ -30,19 +30,29 @@
   releases a host can now also take patterns signed with a second key, the
   automation key (`rules-auto.pub`, placed by the installer from a release
   that ships one; a host without it takes none). The host gives that key
-  less than the release key: an automated update only adds patterns, at
-  most 50 a day and 5000 in all, changes no pattern of the pack or of the
-  release-key update, and removes only what it brought, by a list of
-  withdrawn ids. A file that does anything else is refused as a whole in
-  one case. A pattern it brings starts in observe in each front door. It
-  moves to refuse after a day when every source it matched was refused by
-  a pack rule within ten minutes as well (after three days when it matched
-  nothing), and is held, and told in one case, when it matched a source no
-  other rule refused. The states survive a restart. `agent rules` and
-  `agent status` show the automated update's sequence and how many
-  patterns are in each state; `rule-updates` 0 turns both kinds of update
-  off; `packsign sign-auto-rules` and `verify-auto-rules` write and check
-  one. The release-key update works as before (SPEC section 11.6,
+  less than the release key. An automated update only adds patterns, under
+  ids of their own (they start with `auto.`, which no pattern of a pack or
+  of a release-key update and no rule of the front door may), at most 50
+  for each whole day since the update in force by its dates and by the
+  host's own clock, none inside the first day, and 5000 in all; its
+  sequence moves up by 1000 at most; and it removes only what it brought,
+  by a list of withdrawn ids. A file that does anything else is refused as
+  a whole in one case, also when it is offered by hand. A pattern it
+  brings starts in observe in each front door. It moves to refuse after a
+  day when every source it matched was refused by a pack rule within ten
+  minutes as well, and after 7 days when it matched nothing. It is held
+  when it matched 3 different sources no other rule refused: for 7 days,
+  after which it is tried again, and by its bytes, so the same pattern
+  under another id stays held. The held patterns of an update are told in
+  one case. Only the matches of automated patterns go through probation:
+  every other rule acts as it did. The front doors hold the update only
+  while the host has the key: with the file removed, or replaced by
+  another key, the patterns leave on the agent's next pass, and another
+  key starts its own sequence. The states survive a restart. `agent
+  rules` and `agent status` show the automated update's sequence and how
+  many patterns are in each state; `rule-updates` 0 turns both kinds of
+  update off; `packsign sign-auto-rules` and `verify-auto-rules` write and
+  check one. The release-key update works as before (SPEC section 11.6,
   `docs/release.md`).
 - **24 more front-door patterns** (1289 in all): a `..` segment with a space
   after it, and a document type whose `SYSTEM` identifier is a local

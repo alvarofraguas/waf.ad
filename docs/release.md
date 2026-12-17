@@ -81,11 +81,13 @@ The automation key is a key of its own, made with `packsign keygen`; it is never
 
 ```sh
 packsign sign-auto-rules -key AUTO.key -rule auto.json -sequence N \
-    -previous packs/rules/auto.rules -release packs/rules/core.json -out auto.rules.new
+    -previous packs/rules/auto.rules -out auto.rules.new
 packsign verify-auto-rules -pub rules-auto.pub -rules auto.rules.new -previous packs/rules/auto.rules
 ```
 
-`auto.json` holds `"patterns"`, the whole automated list, and `"withdrawn"`, the ids taken back. `-previous` and `-release` make the signer check what every host checks: at most 50 new patterns for each day since the update before, at most 5000 in all, no pattern changed or dropped without being withdrawn, and no pattern of `core.json` changed. A file a host would refuse is not written. Keep a withdrawn id in the list for as long as a host may still hold the update that carried it: a host that was away takes the next file only if every pattern it has is either still carried or withdrawn. A pattern that moves into `core.json` keeps its bytes under its id and is left out of the automated list on every host from then on.
+`auto.json` holds `"patterns"`, the whole automated list, and `"withdrawn"`, the ids taken back. Every id starts with `auto.`; no id of `core.json` or of a pack does, and `sign-rules` and `sign` refuse one that does. The update is dated by its day (UTC). `-previous` makes the signer check what every host checks: at most 50 new patterns for each whole day since the update before and none on the same day, at most 5000 in all, a sequence at most 1000 higher, and no pattern changed or dropped without being withdrawn. A file a host would refuse is not written. A host also counts the days by its own clock since it took the update before, so sign one update a day. Keep a withdrawn id in the list for as long as a host may still hold the update that carried it: a host that was away takes the next file only if every pattern it has is either still carried or withdrawn. A pattern that moves into `core.json` gets an id of the release list there and is withdrawn from the automated list.
+
+A release that ships another `rules-auto.pub` replaces the key on every host that upgrades: the patterns of the key before it leave that host at once, and the host takes the new key's updates from its first one. A release that ships none leaves each host's key as it is.
 
 ## Verifying a release
 
