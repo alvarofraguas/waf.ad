@@ -30,3 +30,14 @@ func createStateFile(path string, mode os.FileMode) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(fd), path), nil
 }
+
+// ownLike gives the open file f the owner and group of the file info
+// describes, so that a file the agent writes as root in place of one of a
+// front door stays that front door's.
+func ownLike(f *os.File, info os.FileInfo) error {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(st.Uid) == os.Geteuid() && int(st.Gid) == os.Getegid() {
+		return nil
+	}
+	return f.Chown(int(st.Uid), int(st.Gid))
+}

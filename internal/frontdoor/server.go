@@ -282,6 +282,10 @@ func New(cfg *Config, opt Options) (*Server, error) {
 			s.probation.restore(rec)
 			if rec != nil && cfg.Telemetry != TelemetryOff {
 				s.told.restore(rec.Told)
+			} else if rec != nil && rec.Told != nil {
+				// Level 0: what a run before kept for telemetry is not
+				// taken, and the record is written again without it.
+				s.probation.touch(true)
 			}
 		}
 		if cfg.Telemetry == TelemetryOff {

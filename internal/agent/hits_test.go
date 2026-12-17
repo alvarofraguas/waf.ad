@@ -211,10 +211,13 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 	for d := 0; d < 12; d++ {
 		days[dayOf(dayAt(d, 0))] = uint64(d + 1)
 	}
-	probationFile(t, f.stateDir(), 7, map[string]*frontdoor.ProbationPattern{
-		autoID(0): {State: frontdoor.ProbationRefuse, Since: t0, Days: days},
-		autoID(1): {State: frontdoor.ProbationObserve, Since: t0},
-	})
+	door := func() {
+		probationFile(t, f.stateDir(), 7, map[string]*frontdoor.ProbationPattern{
+			autoID(0): {State: frontdoor.ProbationRefuse, Since: t0, Days: days},
+			autoID(1): {State: frontdoor.ProbationObserve, Since: t0},
+		})
+	}
+	door()
 	a.pollMisses(ctxb, t0, false)
 	now := dayAt(2, time.Hour)
 	a.pollMisses(ctxb, now, false)
@@ -252,6 +255,9 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 	if a.misses != nil {
 		t.Fatal("level 0: a store was made")
 	}
+	if rec, err := frontdoor.ReadProbation(f.stateDir()); err != nil || rec == nil || rec.Told != nil {
+		t.Fatalf("level 0: the front door's record still holds what telemetry is told from: %+v, %v", rec, err)
+	}
 
 	// Back to 2 on day 6: the days before it, and day 6 itself, were not
 	// seen whole by the store and are not counted. Day 7 is.
@@ -259,6 +265,8 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.pollSettings(dayAt(6, 12*time.Hour))
+	// The front door, told the level, keeps its counts again.
+	door()
 	for _, now := range []time.Time{dayAt(6, 12*time.Hour), dayAt(7, time.Hour), dayAt(7, 23*time.Hour)} {
 		a.pollMisses(ctxb, now, false)
 		if got := takeAll(a, now, TakeMiss); got != nil {

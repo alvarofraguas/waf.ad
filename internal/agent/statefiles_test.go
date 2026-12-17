@@ -180,3 +180,43 @@ func TestWhatStaysAtLevelZero(t *testing.T) {
 		}
 	}
 }
+
+// At level 0 the agent takes out of each front door's probation record what
+// was kept for telemetry, so it goes where the front door does not run.
+// What the rules need of the record stays.
+func TestLevelZeroTakesToldOutOfTheProbationRecord(t *testing.T) {
+	f, a := newMissAgent(t, 2, eventLogOn)
+	a.events.Close()
+	a.events = nil
+	path := filepath.Join(f.stateDir(), frontdoor.FileProbation)
+	const record = `{"schema":2,"sequence":3,"patterns":{"auto.sqli-fixture-q":{"sum":"ab","state":"observe","since":"2026-12-06T09:00:00Z","matched":4,"days":{"2026-12-06":4}}},` +
+		`"told":{"schema":2,"sequence":3,"patterns":{"auto.sqli-fixture-q":{"sum":"ab","state":"observe","since":"2026-12-06T09:00:00Z","matched":2,"days":{"2026-12-06":2}}}}}`
+	if err := os.WriteFile(path, []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := frontdoor.ReadProbation(f.stateDir())
+	if err != nil || rec == nil || rec.Told == nil {
+		t.Fatalf("the fixture is not a record: %+v, %v", rec, err)
+	}
+	// Above 0 the record is the front door's and is left as it is.
+	a.pollMisses(ctxb, t0, false)
+	if raw, _ := os.ReadFile(path); string(raw) != record {
+		t.Fatalf("at level 2 the record was written: %s", raw)
+	}
+	if err := SetHostSetting(f.dir, ThresholdTelemetry, 0); err != nil {
+		t.Fatal(err)
+	}
+	a.pollSettings(t0)
+	a.pollMisses(ctxb, t0.Add(time.Minute), false)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "told") || strings.Contains(string(raw), "days") {
+		t.Fatalf("at level 0 the record still holds %s", raw)
+	}
+	rec, err = frontdoor.ReadProbation(f.stateDir())
+	if err != nil || rec == nil || rec.Sequence != 3 || rec.Patterns["auto.sqli-fixture-q"] == nil || rec.Patterns["auto.sqli-fixture-q"].Matched != 4 {
+		t.Fatalf("the part of the rules: %+v, %v", rec, err)
+	}
+}

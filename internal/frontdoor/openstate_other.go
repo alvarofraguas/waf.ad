@@ -14,3 +14,7 @@ func openStateFile(path string) (*os.File, error) { return os.Open(path) }
 func createStateFile(path string, mode os.FileMode) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())
 }
+
+// ownLike is nothing here: a file made in a state directory has the access
+// list the directory gives its files, as the one it replaces had.
+func ownLike(f *os.File, info os.FileInfo) error { return nil }

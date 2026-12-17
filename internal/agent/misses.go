@@ -759,6 +759,16 @@ func (a *Agent) forgetMisses() {
 	for _, dir := range dirs {
 		names = append(names, filepath.Join(dir, frontdoor.FileMisses))
 	}
+	for _, dir := range dirs {
+		// What a front door keeps for telemetry in its probation record
+		// goes too, so it goes where the front door does not run. What
+		// the rules need of the record stays.
+		if _, err := frontdoor.ForgetTold(dir); err != nil {
+			a.logOnce("forget:told:"+dir, "telemetry: what %s of %s kept for telemetry was not removed: %v", frontdoor.FileProbation, dir, err)
+		} else {
+			a.unsay("forget:told:" + dir)
+		}
+	}
 	for _, name := range names {
 		// Remove takes the name away and follows no link. What cannot be
 		// taken away (a directory that holds something stands there) is

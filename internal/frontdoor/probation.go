@@ -2,10 +2,13 @@ package frontdoor
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"maps"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -617,6 +620,12 @@ func (p *probation) restore(r *ProbationRecord) {
 	}
 	for id, e := range r.Patterns {
 		p.live[id] = e
+		if !p.days && e.Days != nil {
+			// The counts of a day are kept in the part telemetry is told
+			// from and nowhere else: a record of an earlier version held
+			// them here, and it is written again without them.
+			e.Days, p.dirty = nil, true
+		}
 		if e.Waiting() && e.Noted.IsZero() {
 			e.Noted = e.Since
 		}
@@ -1166,4 +1175,93 @@ func secondOpinion(rule string, pattern bool) bool {
 		return true
 	}
 	return false
+}
+
+// ForgetTold takes out of the probation record of a state directory what
+// is kept for telemetry: the part a "hits" record is made from, and the
+// counts of a day a record of an earlier version held in the part of the
+// rules. Everything the rules need stays as it was written. It is what a
+// front door does itself when the level reads 0, done by the agent so that
+// it is done where no front door runs. changed is false when the record
+// holds nothing of that, or when there is no record.
+//
+// The file is read and replaced without following or waiting on what
+// stands in its place, the new file has the owner and the mode of the one
+// it replaces, and a record that was written again meanwhile is left to
+// the front door that wrote it.
+func ForgetTold(dir string) (changed bool, err error) {
+	path := filepath.Join(dir, FileProbation)
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() {
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		return false, err
+	}
+	data, ok, err := ReadState(path, maxProbationFile)
+	if err != nil || !ok {
+		return false, err
+	}
+	var rec map[string]json.RawMessage
+	if err := json.Unmarshal(data, &rec); err != nil {
+		// A record nobody can read is no record to a front door either.
+		return false, nil
+	}
+	if _, ok := rec["told"]; ok {
+		delete(rec, "told")
+		changed = true
+	}
+	var patterns map[string]map[string]json.RawMessage
+	if raw, ok := rec["patterns"]; ok && json.Unmarshal(raw, &patterns) == nil {
+		days := false
+		for _, p := range patterns {
+			if _, ok := p["days"]; ok {
+				delete(p, "days")
+				days = true
+			}
+		}
+		if days {
+			if rec["patterns"], err = json.Marshal(patterns); err != nil {
+				return false, err
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		return false, nil
+	}
+	out, err := json.Marshal(rec)
+	if err != nil {
+		return false, err
+	}
+	var name [8]byte
+	if _, err := rand.Read(name[:]); err != nil {
+		return false, err
+	}
+	tmp := path + "." + hex.EncodeToString(name[:]) + ".tmp"
+	f, err := createStateFile(tmp, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp)
+	if err = ownLike(f, before); err == nil {
+		err = f.Chmod(before.Mode().Perm())
+	}
+	if err == nil {
+		_, err = f.Write(out)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return false, err
+	}
+	if now, err := os.Lstat(path); err != nil || !os.SameFile(before, now) || !now.ModTime().Equal(before.ModTime()) || now.Size() != before.Size() {
+		// A front door wrote its record meanwhile: it is the newer one.
+		return false, nil
+	}
+	return true, renameRetry(tmp, path)
 }

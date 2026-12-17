@@ -1,9 +1,12 @@
 package frontdoor
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -512,5 +515,153 @@ func TestToldTakesNoOpinionFromASecretField(t *testing.T) {
 	want(t, s.do(srcB, get("/search?file=a/.../b")), 403)
 	if !opinion(s.srv.told, srcB) {
 		t.Fatal("dots in a field that is read are no second opinion")
+	}
+}
+
+// toldRecord is a state directory whose probation record holds what a run
+// at level 1 kept for telemetry, and counts of a day in the part of the
+// rules as an earlier version wrote them. It returns the directory and the
+// configuration of that run.
+func toldRecord(t *testing.T) (dir string, cfg *Config) {
+	t.Helper()
+	dir = t.TempDir()
+	s := autoMissSite(t, dir)
+	want(t, s.do(srcA, search("alice 42 <fixture|auto> OR TRUE")), 200)
+	if err := s.srv.SaveState(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, FileProbation)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec["patterns"].(map[string]any)[autoQueryID].(map[string]any)["days"] = map[string]uint64{s.now.UTC().Format(time.DateOnly): 1}
+	if raw, err = json.Marshal(rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, s.cfg
+}
+
+// keptForTelemetry reads the record as it is written: whether it has the
+// part telemetry is told from, and whether a pattern of the part of the
+// rules has counts of a day.
+func keptForTelemetry(t *testing.T, dir string) (told, days bool, matched float64) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, FileProbation))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec struct {
+		Told     json.RawMessage           `json:"told"`
+		Patterns map[string]map[string]any `json:"patterns"`
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range rec.Patterns {
+		_, has := p["days"]
+		days = days || has
+	}
+	matched, _ = rec.Patterns[autoQueryID]["matched"].(float64)
+	return rec.Told != nil, days, matched
+}
+
+// A front door that starts at level 0 takes nothing a run before kept for
+// telemetry and writes its record again without it. At any level the part
+// of the rules is written without counts of a day.
+func TestProbationRecordOfARunBefore(t *testing.T) {
+	for _, level := range []int{TelemetryOff, TelemetryKeep} {
+		dir, old := toldRecord(t)
+		if told, days, _ := keptForTelemetry(t, dir); !told || !days {
+			t.Fatalf("the fixture: told %v, days %v", told, days)
+		}
+		cfg := *old
+		cfg.Telemetry = level
+		s := newSite(t, nil, func(o *Options) { o.StateDir = dir })
+		srv, err := New(&cfg, s.srv.opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.SaveState(); err != nil {
+			t.Fatal(err)
+		}
+		told, days, matched := keptForTelemetry(t, dir)
+		if days {
+			t.Errorf("level %d: the part of the rules is written with counts of a day", level)
+		}
+		if told != (level != TelemetryOff) {
+			t.Errorf("level %d: the part telemetry is told from is written: %v", level, told)
+		}
+		if matched != 1 || srv.probation.state(autoQueryID) != ProbationObserve {
+			t.Errorf("level %d: the rule lost its record: matched %v, state %q", level, matched, srv.probation.state(autoQueryID))
+		}
+	}
+}
+
+// ForgetTold is what the agent does at level 0 for a front door that does
+// not run: the record loses what was kept for telemetry and nothing else,
+// stays the front door's file, and nothing is followed.
+func TestForgetTold(t *testing.T) {
+	dir, _ := toldRecord(t)
+	path := filepath.Join(dir, FileProbation)
+	before, err := ReadProbation(dir)
+	if err != nil || before == nil || before.Told == nil {
+		t.Fatalf("the fixture: %+v, %v", before, err)
+	}
+	changed, err := ForgetTold(dir)
+	if err != nil || !changed {
+		t.Fatalf("ForgetTold = %v, %v", changed, err)
+	}
+	if told, days, matched := keptForTelemetry(t, dir); told || days || matched != 1 {
+		t.Fatalf("after: told %v, days %v, matched %v", told, days, matched)
+	}
+	after, err := ReadProbation(dir)
+	if err != nil || after == nil {
+		t.Fatalf("the record is not read after: %v", err)
+	}
+	before.Told = nil
+	for _, p := range before.Patterns {
+		p.Days = nil
+	}
+	want, _ := json.Marshal(before)
+	got, _ := json.Marshal(after)
+	if !bytes.Equal(want, got) {
+		t.Fatalf("the part of the rules changed:\n%s\nwas\n%s", got, want)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the mode of the record: %v, %v", info, err)
+	}
+	if left, _ := filepath.Glob(path + ".*"); len(left) != 0 {
+		t.Fatalf("left beside the record: %v", left)
+	}
+	// Nothing to take out: nothing is written.
+	info, _ := os.Lstat(path)
+	if changed, err := ForgetTold(dir); err != nil || changed {
+		t.Fatalf("a second time: %v, %v", changed, err)
+	}
+	if again, _ := os.Lstat(path); !os.SameFile(info, again) {
+		t.Fatal("the record was written again with nothing to take out")
+	}
+	// No record, and a link in its place: nothing is read or written.
+	if changed, err := ForgetTold(t.TempDir()); err != nil || changed {
+		t.Fatalf("no record: %v, %v", changed, err)
+	}
+	other, _ := toldRecord(t)
+	linked := t.TempDir()
+	if err := os.Symlink(filepath.Join(other, FileProbation), filepath.Join(linked, FileProbation)); err != nil {
+		t.Skip(err)
+	}
+	if changed, _ := ForgetTold(linked); changed {
+		t.Fatal("a link in the record's place was followed")
+	}
+	if told, _, _ := keptForTelemetry(t, other); !told {
+		t.Fatal("the file a link names was written")
 	}
 }
