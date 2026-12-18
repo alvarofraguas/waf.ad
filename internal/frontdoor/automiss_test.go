@@ -229,8 +229,10 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 		matchedBefore, countedBefore := state()
 		want(t, s.do(src, step.req), 200)
 		matched, counted := state()
-		if matched[step.id] != matchedBefore[step.id]+1 {
-			t.Fatalf("%s: the pattern was not judged: matched %d, before %d", step.what, matched[step.id], matchedBefore[step.id])
+		// The pattern is matched where it is counted and nowhere else: what
+		// it would find in a place that is never read is no match of it.
+		if judged := matched[step.id] - matchedBefore[step.id]; step.counted && judged != 1 || !step.counted && judged != 0 {
+			t.Fatalf("%s: the pattern was judged %d times: matched %d, before %d", step.what, judged, matched[step.id], matchedBefore[step.id])
 		}
 		grew := counted[step.id] - countedBefore[step.id]
 		if step.counted && grew != 1 || !step.counted && grew != 0 {
@@ -244,8 +246,9 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 // field named as a secret, a path that takes credentials, each header that
 // is never read) has, from one source and from three, the told record of a
 // pattern that matched nothing: the same state, the same times, on every
-// day up to the one both move to refuse. As a rule it is judged as before:
-// it waits, or is held, on the matches it had.
+// day up to the one both move to refuse. As a rule it is the same: an
+// automated pattern does not look in such a place, so it neither waits nor
+// is held for what stands there.
 func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 	type place struct {
 		id, where string
@@ -309,8 +312,8 @@ func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 					if got, want := told(pl.id), told(never); got != want {
 						t.Fatalf("%s: telemetry tells of %s\n%s\nand of a pattern that matched nothing\n%s", when, pl.id, got, want)
 					}
-					if rec.Patterns[pl.id].Matched == 0 {
-						t.Fatalf("%s: %s was not judged as a rule", when, pl.id)
+					if e := rec.Patterns[pl.id]; e.Matched != 0 || e.Seen != 0 {
+						t.Fatalf("%s: %s was judged as a rule where nothing is read: %+v", when, pl.id, e)
 					}
 				}
 				if len(rec.Told.Held) != 0 || len(rec.Told.Noted) != 0 {
@@ -330,9 +333,9 @@ func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 			s.advance(ProbationWindow + time.Minute)
 			rec := same("after the window")
 			for _, pl := range places {
-				// The rule itself is where its matches put it.
+				// The rule itself is a pattern that matched nothing.
 				e := rec.Patterns[pl.id]
-				if sources == 1 && !e.Waiting() || sources == 3 && (e.State != ProbationHeld || e.Reason != HeldSources) {
+				if e.State != ProbationObserve || e.Waiting() {
 					t.Fatalf("%s as a rule, %d sources: %+v", pl.id, sources, e)
 				}
 			}
@@ -401,11 +404,12 @@ func TestToldPartIsNotKeptAtLevelZero(t *testing.T) {
 }
 
 // What a source is forwarded after a refusal is looked at only when the
-// refusing pattern matched where this section reads. A match in the cookie,
-// in the authorization header or in a field named as a secret refuses the
-// request as anywhere and starts nothing; a match in a place that is read
-// does. It is so for a pattern of the pack and for one of an automated
-// rules update.
+// refusing pattern matched where this section reads. A match of a pattern
+// of the pack in the cookie, in the authorization header or in a field
+// named as a secret refuses the request as anywhere and starts nothing; a
+// match in a place that is read does. A pattern of an automated rules
+// update does not look in the places that are never read: the request is
+// forwarded, and nothing starts either.
 func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
 	const (
 		packQ, packH = "fixture.read-q", "fixture.read-h"
@@ -447,12 +451,17 @@ func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
 	}
 
 	n := 0
+	status := 403
 	step := func(what string, req []byte, record bool) {
 		t.Helper()
 		n++
 		src := from(n)
 		before := len(s.records())
-		want(t, s.do(src, req), 403)
+		if record {
+			want(t, s.do(src, req), 403)
+		} else {
+			want(t, s.do(src, req), status)
+		}
 		want(t, s.do(src, search(denseValue(n))), 200)
 		if got := len(s.records()) - before; record != (got == 1) {
 			t.Fatalf("%s: %d records after the request that was forwarded", what, got)
@@ -460,6 +469,9 @@ func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
 	}
 	for _, pt := range [][2]string{{packQ, packH}, {autoQ, autoH}} {
 		q, h := url.QueryEscape(mark(pt[0])), mark(pt[1])
+		if pt[0] == autoQ {
+			status = 200
+		}
 		step(pt[1]+" in the cookie", get("/search?q=1", "Cookie: note="+h), false)
 		step(pt[1]+" in the authorization header", get("/search?q=1", "Authorization: Bearer "+h), false)
 		step(pt[1]+" in a header named as a secret", get("/search?q=1", "X-Api-Key: "+h), false)
@@ -663,5 +675,93 @@ func TestForgetTold(t *testing.T) {
 	}
 	if told, _, _ := keptForTelemetry(t, other); !told {
 		t.Fatal("the file a link names was written")
+	}
+}
+
+// The count of one automated pattern does not follow from what another
+// automated pattern finds in a place that is never read. Two front doors
+// get the same requests that the first pattern matches in a value that is
+// read; one of them also gets, from the same source, the second pattern in
+// the authorization header, with those requests and in more requests than a
+// source may have refused. Both patterns refuse. The first pattern has the
+// same count of the day on both: the second refused nothing there, ended no
+// request before its body was read and shut no source out.
+func TestAutomatedCountDoesNotFollowFromAPlaceNeverRead(t *testing.T) {
+	const (
+		firstID  = "auto.sqli-fixture-first"
+		secondID = "auto.sqli-fixture-second"
+		first    = "<fixture|first>"
+		second   = "<fixture|second>"
+		requests = 12
+	)
+	form := "application/x-www-form-urlencoded"
+	run := func(withSecond bool) (count uint64, state string) {
+		dir := t.TempDir()
+		s := newSite(t, nil, func(o *Options) { o.StateDir = dir })
+		p := fixturePack(t)
+		added := []pack.Pattern{
+			{ID: firstID, Where: "body", Match: []byte(first)},
+			{ID: secondID, Where: "header", Header: pack.AnyHeader, Match: []byte(second)},
+		}
+		p.Rule.Patterns = append(p.Rule.Patterns, added...)
+		cfg, err := FromPack(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.SetAuto(1, added)
+		cfg.Telemetry = TelemetrySend
+		cfg.RefusedRequests = 5
+		s.cfg = cfg
+		s.srv.SetConfig(cfg)
+		// Each pattern matches once where it is read, its source is
+		// refused by a pattern of the pack, and a day goes by: both refuse.
+		want(t, s.do(srcA, post("/search", form, []byte("note="+url.QueryEscape(first)))), 200)
+		want(t, s.do(srcA, get("/search?q=1", "X-Note: "+second)), 200)
+		want(t, s.do(srcA, get(refusedQuery)), 403)
+		s.advance(24 * time.Hour)
+		s.srv.Tick()
+		for _, id := range []string{firstID, secondID} {
+			if got := s.srv.probation.state(id); got != ProbationRefuse {
+				t.Fatalf("%s after a day: %s", id, got)
+			}
+		}
+		day := s.now.UTC().Format(time.DateOnly)
+		if withSecond {
+			// More such requests than a source may have refused.
+			for i := 0; i < 4*5; i++ {
+				want(t, s.do(srcB, get("/search?q=1", "Authorization: Bearer "+second)), 200)
+			}
+		}
+		for i := 0; i < requests; i++ {
+			req := post("/search", form, []byte("note="+url.QueryEscape(first)))
+			if withSecond {
+				req = post("/search", form, []byte("note="+url.QueryEscape(first)), "Authorization: Bearer "+second)
+			}
+			// Each from a source of its own: the refusals of the first
+			// pattern shut none of them out.
+			want(t, s.do("203.0.113."+strconv.Itoa(50+i), req), 403)
+		}
+		if err := s.srv.SaveState(); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := ReadProbation(dir)
+		if err != nil || rec == nil || rec.Told == nil {
+			t.Fatalf("the probation record: %v", err)
+		}
+		if withSecond {
+			if e := rec.Told.Patterns[secondID]; e.Days[day] != 0 {
+				t.Fatalf("the second pattern has a count of the day for a place that is never read: %+v", e)
+			}
+		}
+		e := rec.Told.Patterns[firstID]
+		return e.Days[day], e.State
+	}
+	plain, plainState := run(false)
+	with, withState := run(true)
+	if plain != requests {
+		t.Fatalf("the first pattern was counted %d times, want %d", plain, requests)
+	}
+	if with != plain || withState != plainState {
+		t.Fatalf("the count of the first pattern is %d (%s) beside the second in a place never read, and %d (%s) without it", with, withState, plain, plainState)
 	}
 }

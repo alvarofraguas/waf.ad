@@ -1184,8 +1184,9 @@ func (tx *txn) hitCounted(rule, place string) bool {
 		held, unread = in("query", tx.query, nil)
 	}
 	if place != "query" {
-		if tx.body == nil {
-			// Not split into fields: what holds the match is not known.
+		if tx.body == nil || tx.flags&FlagStreamed != 0 {
+			// Not split into fields, or streamed: what holds the match is
+			// not known.
 			return held
 		}
 		fields, up := tx.body()
