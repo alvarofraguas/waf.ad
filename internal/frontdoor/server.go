@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1134,6 +1135,9 @@ type txn struct {
 	// refuser is the rule that refused the request: the last one whose
 	// judgement was to refuse, and no rule that only reported it.
 	refuser string
+	// ruleCounted are the rules this request was counted for in the count
+	// of the day.
+	ruleCounted []string
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1197,8 +1201,13 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 		from != cases.SourcePackPattern && tx.flags&FlagAuthPath == 0 && pathShapeRule(rule)) {
 		// The count of the day of a rule: a match where section 6.11
 		// reads, and whether the rule refused. A pattern of an automated
-		// update is counted by the tracker above, and nowhere twice.
-		tx.s.misses.countRule(rule, act == cases.Reject && !observed, tx.now)
+		// update is counted by the tracker above, and nowhere twice. A
+		// rule that matched in two places of one request, and refused in
+		// neither, is one request it matched.
+		if !slices.Contains(tx.ruleCounted, rule) {
+			tx.ruleCounted = append(tx.ruleCounted, rule)
+			tx.s.misses.countRule(rule, act == cases.Reject && !observed, tx.now)
+		}
 	}
 	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) && tx.hitCounted(rule, detail) {
 		// A page that was sent a command pattern is one an event of the
@@ -1634,13 +1643,20 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	// The shape of a value (valueshape.go): the path and the query, decoded
 	// once and twice.
-	shapes := valueShapes(nil, decodeTwice([]byte(req.Path), false))
-	shapes = valueShapes(shapes, decodeTwice([]byte(req.RawQuery), true))
+	// A rule says where it matched, the path before the query, and is
+	// judged once.
+	inPath := valueShapes(nil, decodeTwice([]byte(req.Path), false))
+	inQuery := valueShapes(nil, decodeTwice([]byte(req.RawQuery), true))
 	for _, f := range queryFields {
-		shapes = fieldShapes(shapes, f.Value)
+		inQuery = fieldShapes(inQuery, f.Value)
 	}
-	for _, rule := range shapes {
-		if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "head") {
+	for _, rule := range inPath {
+		if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "path") {
+			refused = true
+		}
+	}
+	for _, rule := range inQuery {
+		if !slices.Contains(inPath, rule) && tx.judge(rule, cases.Reject, cases.SourcePackPattern, "query") {
 			refused = true
 		}
 	}
