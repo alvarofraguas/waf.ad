@@ -249,6 +249,9 @@ type missStore struct {
 	Refused map[string]refusedKept `json:"refused,omitempty"`
 	// Takes are the takes not confirmed yet, at most one of a class.
 	Takes []*pendingTake `json:"takes,omitempty"`
+	// lapsed counts the records of rules that prune let go unsent and
+	// that were not said yet, and lapsedDays the days they were of.
+	lapsed, lapsedDays int
 	// Dropped counts the records that were not taken or not kept because
 	// they are not ones this version makes: a shape that is not valid with
 	// the vocabulary of the product, or a field outside its set.
@@ -350,6 +353,21 @@ func (st *missStore) save(dir string) error {
 	return writeFile(filepath.Join(dir, FileMisses), append(data, '\n'), 0o600)
 }
 
+// saidLapsed says in the log how many records of rules prune let go unsent
+// since it was last said: the ones that waited MissDays days for room in a
+// batch. Nothing of a day goes without a word.
+func (a *Agent) saidLapsed(st *missStore) {
+	if st.lapsed == 0 {
+		return
+	}
+	days := "days"
+	if st.lapsedDays == 1 {
+		days = "day"
+	}
+	a.logf("telemetry: the records of %d rules of %d %s waited %d days for room in a batch and were let go: they are not sent", st.lapsed, st.lapsedDays, days, MissDays)
+	st.lapsed, st.lapsedDays = 0, 0
+}
+
 // prune drops the days older than MissDays and the refused shapes of those
 // days. It reports whether anything went.
 func (st *missStore) prune(now time.Time) bool {
@@ -361,8 +379,19 @@ func (st *missStore) prune(now time.Time) bool {
 			changed = true
 		}
 	}
-	for day := range st.Hits {
+	for day, hits := range st.Hits {
 		if day < oldest {
+			// What no take has had goes unsent: the caller says how many
+			// (saidLapsed).
+			n := 0
+			for _, h := range hits {
+				if !h.Taken {
+					n++
+				}
+			}
+			if n > 0 {
+				st.lapsed, st.lapsedDays = st.lapsed+n, st.lapsedDays+1
+			}
 			delete(st.Hits, day)
 			changed = true
 		}
@@ -908,6 +937,7 @@ func (a *Agent) pollMisses(ctx context.Context, now time.Time, slow bool) {
 	}
 	st := a.missStore()
 	changed := st.prune(now)
+	a.saidLapsed(st)
 	dirs, _ := a.doorDirs()
 	for _, dir := range dirs {
 		// The file is read only when it is another than last time.
@@ -1208,6 +1238,7 @@ func (a *Agent) takeMisses(now time.Time, class string, budget int, rules bool) 
 	}
 	st := a.missStore()
 	changed := st.prune(now)
+	a.saidLapsed(st)
 	if class == TakeMiss && st.pendingTake(class) == nil && a.noteHits(st, now) {
 		changed = true
 	}
@@ -1317,7 +1348,7 @@ func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
 		}
 		delete(st.Rules, day)
 		if len(entries) > batch.RuleRecords {
-			a.logf("telemetry: day %s has the records of %d rules, and %d are sure to fit in the %d batches a day they are given: those counted least may wait for a later day", day, len(entries), batch.RuleRecords, batch.RuleBatches)
+			a.logf("telemetry: day %s has the records of %d rules, and %d are sure to fit in the %d batches a day they are given: those counted least wait for a later day, and one that has waited %d days is let go", day, len(entries), batch.RuleRecords, batch.RuleBatches, MissDays)
 		}
 		if len(entries) > 0 {
 			if st.Hits == nil {
@@ -1595,6 +1626,7 @@ func (a *Agent) refusedWrongly(c cases.Case, now time.Time) error {
 	}
 	st := a.missStore()
 	st.prune(now)
+	a.saidLapsed(st)
 	switch st.addWrong(rec, now) {
 	case wrongFull:
 		// Not kept and not marked: the tap can be made again.
