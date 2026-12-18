@@ -231,9 +231,9 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 		matchedBefore, countedBefore := state()
 		want(t, s.do(src, step.req), 200)
 		matched, counted := state()
-		// The pattern is matched where it is counted and nowhere else: what
-		// it would find in a place that is never read is no match of it.
-		if judged := matched[step.id] - matchedBefore[step.id]; step.counted && judged != 1 || !step.counted && judged != 0 {
+		// On the host the pattern is judged for every match of it; the
+		// count of the day that is told grows only where the match is read.
+		if judged := matched[step.id] - matchedBefore[step.id]; judged != 1 {
 			t.Fatalf("%s: the pattern was judged %d times: matched %d, before %d", step.what, judged, matched[step.id], matchedBefore[step.id])
 		}
 		grew := counted[step.id] - countedBefore[step.id]
@@ -315,8 +315,8 @@ func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 					if got, want := told(pl.id), told(never); got != want {
 						t.Fatalf("%s: telemetry tells of %s\n%s\nand of a pattern that matched nothing\n%s", when, pl.id, got, want)
 					}
-					if e := rec.Patterns[pl.id]; e.Matched != 0 || e.Seen != 0 {
-						t.Fatalf("%s: %s was judged as a rule where nothing is read: %+v", when, pl.id, e)
+					if e := rec.Patterns[pl.id]; e.Matched != uint64(2*sources) {
+						t.Fatalf("%s: %s was judged as a rule %d times on the host, want every match: %+v", when, pl.id, e.Matched, e)
 					}
 				}
 				if len(rec.Told.Held) != 0 || len(rec.Told.Noted) != 0 {
@@ -336,9 +336,10 @@ func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 			s.advance(ProbationWindow + time.Minute)
 			rec := same("after the window")
 			for _, pl := range places {
-				// The rule itself is a pattern that matched nothing.
+				// The rule itself has a source to hear of for every match:
+				// on the host it is judged as before anything was told.
 				e := rec.Patterns[pl.id]
-				if e.State != ProbationObserve || e.Waiting() {
+				if len(e.Unanswered) != sources {
 					t.Fatalf("%s as a rule, %d sources: %+v", pl.id, sources, e)
 				}
 			}
@@ -517,9 +518,11 @@ func TestToldTakesNoOpinionFromASecretField(t *testing.T) {
 		_, ok := tr.refused[netip.MustParseAddr(src)]
 		return ok
 	}
+	// On the host every such refusal is a second opinion; what is told
+	// takes none from a field that is never read.
 	want(t, s.do(srcA, get("/search?password=a/.../b")), 403)
-	if opinion(s.srv.probation, srcA) || opinion(s.srv.told, srcA) {
-		t.Fatal("dots in a field named as a secret are a second opinion")
+	if !opinion(s.srv.probation, srcA) || opinion(s.srv.told, srcA) {
+		t.Fatal("dots in a field named as a secret: a second opinion on the host and none for what is told")
 	}
 	want(t, s.do(srcB, get("/search?file=a/.../b")), 403)
 	if !opinion(s.srv.probation, srcB) || !opinion(s.srv.told, srcB) {
@@ -746,8 +749,9 @@ func TestAutomatedCountDoesNotFollowFromAPlaceNeverRead(t *testing.T) {
 			if e := rec.Told.Patterns[secondID]; e.Days[day] != 0 || e.Matched != 1 {
 				t.Fatalf("the second pattern has a count for a place that is never read: %+v", e)
 			}
-			if e := rec.Patterns[secondID]; e.Matched != 1 || e.State != ProbationRefuse {
-				t.Fatalf("the second pattern moved on this host for a place that is never read: %+v", e)
+			// On this host the pattern is judged for every match.
+			if e := rec.Patterns[secondID]; e.Matched <= 1 || e.State != ProbationRefuse {
+				t.Fatalf("the second pattern on this host: %+v", e)
 			}
 		}
 		e := rec.Told.Patterns[firstID]

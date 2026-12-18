@@ -1391,21 +1391,25 @@ func hasRule(hits []Hit, rule string) bool {
 // one field at where ("query" or "body"), matched as the front door matches
 // a request.
 func (rt *inForce) valueRefused(rule, where string, value []byte) bool {
-	if slices.Contains(fieldShapes(nil, value), rule) {
-		return true
-	}
+	return slices.Contains(rt.valueRules(where, value), rule)
+}
+
+// valueRules returns the rules that refuse value when it is the value of
+// one field at where.
+func (rt *inForce) valueRules(where string, value []byte) []string {
+	shapes := fieldShapes(nil, value)
 	form := formValue([]byte("v="), value)
 	if where == "query" {
 		head := rt.matcher.Head()
 		head.Query(string(form))
-		return hasRule(head.Hits(), rule)
+		return hitRules(shapes, head.Hits())
 	}
 	scan := rt.matcher.NewBodyScan()
 	scan.Write(form)
 	scan.Finish()
 	scan.Ends(form, []Field{{Name: "v", Value: value}})
 	scan.Value(value)
-	return hasRule(scan.Hits(), rule)
+	return hitRules(shapes, scan.Hits())
 }
 
 // neverShaped reports a header whose value is never read for a shape: the
@@ -1495,34 +1499,38 @@ type placedMatch struct {
 	counted     bool
 	where       string
 	value       []byte
+	// open is true when the match is not counted because the body is
+	// still arriving, and seen is how much of it was here.
+	open bool
+	seen int
 }
 
 // matchAt reads where the match of rule at place stands, once for the
 // request: the count of the day, the shape of a refused value and the start
-// of a near record all ask, and the place is matched one time. It is asked
-// when the rule is judged, so a match in a body that is still arriving
-// stands where nothing is known, and stays there.
+// of a near record all ask, and the place is matched one time. A match in a
+// body that is still arriving is read again when more of the body is here.
+// No more than maxPlaced matches are placed for a request.
 func (tx *txn) matchAt(rule, place string) placedMatch {
+	at := -1
 	for i := range tx.placed {
 		if tx.placed[i].rule == rule && tx.placed[i].place == place {
-			return tx.placed[i]
+			if !tx.placed[i].open {
+				return tx.placed[i]
+			}
+			if body, _, state := tx.body(); state == bodyPart && len(body) == tx.placed[i].seen {
+				return tx.placed[i]
+			}
+			at = i
+			break
 		}
 	}
 	m := placedMatch{rule: rule, place: place}
-	// held is the first value that is read and holds the match by itself.
-	held := func(where string, fields []Field, up []int32) {
-		looked := 0
-		for i, f := range fields {
-			if m.where != "" || looked >= maxMissFields {
-				return
-			}
-			if f.Key || len(f.Value) == 0 || len(f.Value) > maxMissValue || fieldUnread(fields, up, i) {
-				continue
-			}
-			looked++
-			if tx.rt.valueRefused(rule, where, f.Value) {
-				m.where, m.value = where, f.Value
-			}
+	if at < 0 && len(tx.placed) >= maxPlaced {
+		return m
+	}
+	holds := func(pr *placeRead) {
+		if value, ok := pr.holds(tx.rt, rule); ok {
+			m.where, m.value, m.counted = pr.where, value, true
 		}
 	}
 	switch place {
@@ -1541,18 +1549,23 @@ func (tx *txn) matchAt(rule, place string) placedMatch {
 			}
 		}
 	case "query":
-		if query, ok := emptiedForm([]byte(tx.req.RawQuery)); ok {
-			held("query", tx.query, nil)
-			m.counted = m.where != "" || tx.rt.queryMatches(rule, string(query))
+		pr := tx.readQueryOnce()
+		if holds(pr); !m.counted {
+			m.counted = pr.matches(rule)
 		}
 	case "body":
-		if body, contentType, ok := tx.wholeBody(); ok {
-			if emptied, ok := emptiedBody(body, contentType); ok {
-				var up []int32
-				fields := bodyFieldsUp(body, contentType, &up)
-				held("body", fields, up)
-				m.counted = m.where != "" || tx.rt.bodyMatches(tx.cfg, rule, emptied, contentType)
+		switch body, contentType, state := tx.body(); state {
+		case bodyWhole:
+			pr := tx.readBodyOnce(body, contentType, true)
+			if holds(pr); !m.counted {
+				m.counted = pr.matches(rule)
 			}
+		case bodyPart:
+			// A complete value that is read and holds the match by itself
+			// is counted from the part that is here. Anything else waits
+			// for the end of the body.
+			holds(tx.readBodyOnce(body, contentType, false))
+			m.open, m.seen = !m.counted, len(body)
 		}
 	case "token":
 		// A token that names no algorithm, in a field that is read.
@@ -1566,25 +1579,29 @@ func (tx *txn) matchAt(rule, place string) placedMatch {
 		}
 		if len(tx.query) < maxFields && read(tx.query, nil) {
 			m.counted = true
-		} else if body, contentType, ok := tx.wholeBody(); ok {
+		} else if body, contentType, state := tx.body(); state == bodyWhole {
 			var up []int32
 			fields := bodyFieldsUp(body, contentType, &up)
 			m.counted = len(fields) < maxFields && read(fields, up)
 		}
 	}
-	tx.placed = append(tx.placed, m)
+	if at >= 0 {
+		tx.placed[at] = m
+	} else {
+		tx.placed = append(tx.placed, m)
+	}
 	return m
 }
 
-// wholeBody returns the body of the request when all of it is here as it
-// was sent: read to its end and held, in no coding and no character set of
-// its own. ok is false for every other body, and nothing is known of what
-// holds a match in one.
-func (tx *txn) wholeBody() (body []byte, contentType string, ok bool) {
-	if tx.whole == nil {
-		return nil, "", false
+// body returns the body of the request as far as it has arrived as it was
+// sent, and how much of it that is. Nothing is known of what holds a match
+// in a body that is passed on as it arrives or is in a coding or a
+// character set of its own.
+func (tx *txn) body() (body []byte, contentType string, state bodyState) {
+	if tx.bodyNow == nil {
+		return nil, "", bodyUnread
 	}
-	return tx.whole()
+	return tx.bodyNow()
 }
 
 // refusalRead reports whether the refusal by another rule at place is one

@@ -121,9 +121,9 @@ func TestAutomatedPatternActsAsAPublishedOne(t *testing.T) {
 	}
 }
 
-// A match that a value which is never read holds is refused and counted
-// nowhere: not for the pattern on this host, not for what telemetry tells,
-// and the state of the pattern does not move with it.
+// A match that a value which is never read holds is refused, and is a
+// match of the pattern on this host as every match is. It is counted
+// nowhere in what telemetry tells.
 func TestMatchInAValueNeverReadIsRefusedAndNotCounted(t *testing.T) {
 	const form = "application/x-www-form-urlencoded"
 	s := verdictSite(t, TelemetrySend)
@@ -136,9 +136,9 @@ func TestMatchInAValueNeverReadIsRefusedAndNotCounted(t *testing.T) {
 	} {
 		want(t, s.do("203.0.113."+strconv.Itoa(80+i), raw), 403)
 	}
-	for _, id := range []string{verdictBodyID, verdictQueryID, verdictCookieID} {
-		if local, told := s.matched(id); local != 0 || told != 0 {
-			t.Errorf("%s: %d matches counted on the host and %d for telemetry", id, local, told)
+	for id, n := range map[string]uint64{verdictBodyID: 2, verdictQueryID: 1, verdictCookieID: 2} {
+		if local, told := s.matched(id); local != n || told != 0 {
+			t.Errorf("%s: %d matches on the host, want %d, and %d counted for telemetry, want 0", id, local, n, told)
 		}
 	}
 	if f, _, _ := s.srv.misses.file(s.srv.opt.Now()); f != nil && (len(f.Rules) != 0 || len(f.Likely) != 0 || len(f.Records) != 0 || len(f.Refused) != 0) {
@@ -148,9 +148,9 @@ func TestMatchInAValueNeverReadIsRefusedAndNotCounted(t *testing.T) {
 	want(t, s.do("203.0.113.99", post("/search", form, []byte("note="+verdictBodyMark+"&password=x"))), 403)
 	want(t, s.do("203.0.113.98", get("/search?note="+verdictQueryMark)), 403)
 	want(t, s.do("203.0.113.97", get("/search", "Cookie: note="+verdictCookieMark)), 403)
-	for _, id := range []string{verdictBodyID, verdictQueryID, verdictCookieID} {
-		if local, told := s.matched(id); local != 1 || told != 1 {
-			t.Errorf("%s where it is read: %d on the host and %d for telemetry", id, local, told)
+	for id, n := range map[string]uint64{verdictBodyID: 3, verdictQueryID: 2, verdictCookieID: 3} {
+		if local, told := s.matched(id); local != n || told != 1 {
+			t.Errorf("%s where it is read: %d on the host, want %d, and %d for telemetry, want 1", id, local, n, told)
 		}
 	}
 }

@@ -890,6 +890,14 @@ func (st *h2Stream) Read(p []byte) (int, error) {
 	return 0, err
 }
 
+// bodyEnded reports whether the end of the request body has arrived and
+// all of it was read.
+func (st *h2Stream) bodyEnded() bool {
+	st.h.mu.Lock()
+	defer st.h.mu.Unlock()
+	return len(st.buf) == 0 && st.recvEnd && st.recvErr == nil
+}
+
 // Write sends response body bytes as DATA, as fast as the client's windows
 // allow.
 func (st *h2Stream) Write(p []byte) (int, error) {

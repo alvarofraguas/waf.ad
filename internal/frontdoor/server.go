@@ -1121,7 +1121,9 @@ type txn struct {
 	// (misses.go); body is nil until the body is being read.
 	missRule string
 	query    []Field
-	whole    func() (body []byte, contentType string, ok bool)
+	// bodyNow gives the body as far as it has arrived, and how much of it
+	// that is (bodyState).
+	bodyNow func() (body []byte, contentType string, state bodyState)
 	// missPath is true when the match of missRule stood in the path.
 	// refusedWhere and refusedShape are the place and the shape of the
 	// value the first pattern rule refused, and sessions the sessions the
@@ -1143,8 +1145,14 @@ type txn struct {
 	// of the day.
 	ruleCounted []string
 	// placed is where the match of each rule that was asked stands
-	// (matchAt), read once.
-	placed []placedMatch
+	// (matchAt), read once. queryRead and bodyRead are what the query and
+	// the body hold where they are read, split and matched once for every
+	// rule that asks, and later what waits for the end of the body to be
+	// counted (whenCounted).
+	placed    []placedMatch
+	queryRead *placeRead
+	bodyRead  *placeRead
+	later     []laterCount
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1175,33 +1183,30 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	auto := autoSum != ""
 	if auto {
 		// An automated pattern acts wherever it matches, as a pattern of
-		// the pack does: what it does never depends on where the match
-		// stands. What depends on it is whether the match is counted
-		// (hitCounted): only a counted match moves the state of the
-		// pattern, on this host and in what telemetry tells, so no state
-		// and no count follows from a value that is never read.
-		counted := tx.hitCounted(rule, detail)
-		if counted && tx.s.told.active.Load() {
-			// The tracker of what telemetry tells began when the level
-			// left 0.
+		// the pack does, and what it does on this host follows every match
+		// of it: the state it has here as a rule is decided from all its
+		// matches, at every telemetry level. Only what is told of it
+		// follows the matches that are counted (hitCounted), so nothing
+		// that is told comes from a value that is never read.
+		refuses := tx.s.probation.Match(rule, autoSum, tx.src, tx.now)
+		// The tracker of what telemetry tells began when the level left 0.
+		tell := func() {
 			tx.s.told.Match(rule, autoSum, tx.src, tx.now)
 			tx.autoTold = append(tx.autoTold, rule)
-		}
-		refuses := false
-		if counted {
-			refuses = tx.s.probation.Match(rule, autoSum, tx.src, tx.now)
-		} else {
-			refuses = tx.s.probation.Refuses(rule, autoSum)
 		}
 		if !refuses {
 			// A pattern on probation that does not refuse yet is counted
 			// in the probation record and nowhere else: its match is no
 			// record of the hit queue, no line of the event log and not
 			// the rule the reject log names for this request.
-			if counted {
-				tx.autoSeen = append(tx.autoSeen, rule)
+			tx.autoSeen = append(tx.autoSeen, rule)
+			if tx.s.told.active.Load() {
+				tx.whenCounted(rule, detail, true, tell)
 			}
 			return false
+		}
+		if tx.s.told.active.Load() {
+			tx.whenCounted(rule, detail, false, tell)
 		}
 	}
 	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
@@ -1212,23 +1217,32 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	}
 	tx.flags |= FlagHit
 	tx.lastRule, tx.lastAction = rule, act
-	if !auto && tx.rt.vocab != nil && (from == cases.SourcePackPattern && tx.hitCounted(rule, detail) ||
-		from != cases.SourcePackPattern && tx.flags&FlagAuthPath == 0 && pathShapeRule(rule)) {
+	// passes is true for a rule that lets the request go on: whether its
+	// match is counted may then wait for the end of the body.
+	passes := act != cases.Reject || observed
+	if !auto && tx.rt.vocab != nil {
 		// The count of the day of a rule: a match where section 6.11
 		// reads, and whether the rule refused. A pattern of an automated
 		// update is counted by the tracker above, and nowhere twice. A
 		// rule that matched in two places of one request, and refused in
 		// neither, is one request it matched.
-		if !slices.Contains(tx.ruleCounted, rule) {
-			tx.ruleCounted = append(tx.ruleCounted, rule)
-			tx.s.misses.countRule(rule, tx.cfg.publishedRule(rule), act == cases.Reject && !observed, tx.now)
+		count := func() {
+			if !slices.Contains(tx.ruleCounted, rule) {
+				tx.ruleCounted = append(tx.ruleCounted, rule)
+				tx.s.misses.countRule(rule, tx.cfg.publishedRule(rule), !passes, tx.now)
+			}
+		}
+		if from == cases.SourcePackPattern {
+			tx.whenCounted(rule, detail, passes, count)
+		} else if tx.flags&FlagAuthPath == 0 && pathShapeRule(rule) {
+			count()
 		}
 	}
-	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) && tx.hitCounted(rule, detail) {
+	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) {
 		// A page that was sent a command pattern is one an event of the
 		// operating system may be tied to: what this source has forwarded
 		// to it from now on is remembered for a while (misses.go).
-		tx.s.misses.noteSent(tx.src, tx.canon, tx.now)
+		tx.whenCounted(rule, detail, passes, func() { tx.s.misses.noteSent(tx.src, tx.canon, tx.now) })
 	}
 	if from == cases.SourcePackPattern && act == cases.Reject && !observed && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 {
 		// The shape of the refused value is kept for a report of a wrong
@@ -1254,24 +1268,26 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 		Time: tx.now, Rule: rule, Action: act, Observed: observed, Source: tx.src,
 		Method: tx.req.Method, Path: tx.req.Path, Account: tx.account, Detail: detail,
 	})
-	if act != cases.Reject || observed {
+	if passes {
 		return false
 	}
-	// A refusal for what a value that is never read may hold is given to
-	// nothing that counts: it is no second opinion on an automated pattern,
-	// and it says nothing of the visitor for the refusals counted as likely
-	// wrong.
-	read := from != cases.SourcePackPattern || tx.hitCounted(rule, at)
-	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) && tx.refusalRead(rule, from, at) {
+	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) {
+		// Every such refusal is a second opinion on the automated patterns
+		// of this host. What is told of them takes one only where the
+		// match would be counted: a refusal for what a value that is never
+		// read may hold is given to nothing that is told.
 		tx.s.probation.Refused(tx.src, tx.now)
-		if tx.s.told.active.Load() {
+		if tx.s.told.active.Load() && tx.refusalRead(rule, from, at) {
 			tx.s.told.Refused(tx.src, tx.now)
 		}
 	}
 	if auto {
 		tx.autoRefused = true
 	}
-	tx.refuser, tx.refuserQuiet = rule, !read
+	// Such a refusal says nothing of the visitor either, for the refusals
+	// counted as likely wrong; those are kept only when shapes are.
+	tx.refuser = rule
+	tx.refuserQuiet = tx.rt.vocab != nil && from == cases.SourcePackPattern && !tx.hitCounted(rule, at)
 	return true
 }
 
@@ -1546,6 +1562,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	answered := false // true once the web server was sent a whole request
 	refuse := func(code int, text string) bool {
 		status = code
+		tx.settle()
 		if !answered && code != 502 {
 			tx.flags |= FlagRejected
 			s.Stats.Rejected.Add(1)
@@ -1907,15 +1924,30 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	var arriving []byte
 	// ended is true once the body was read to its end.
 	ended := false
-	tx.whole = func() ([]byte, string, bool) {
+	// bodyDone asks the reader of the body whether its end has arrived,
+	// before a read has said so.
+	var bodyDone func() bool
+	// joined is what is held with what is arriving after it, made once for
+	// each window.
+	var joined []byte
+	joinedHeld, joinedArriving := -1, -1
+	tx.bodyNow = func() ([]byte, string, bodyState) {
 		if !req.HasBody || streaming || tx.flags&FlagStreamed != 0 || charset != charsetASCII || req.Get("Content-Encoding") != "" {
-			return nil, "", false
+			return nil, "", bodyUnread
 		}
-		if !ended && (cs.h2 != nil || req.Chunked || req.ContentLength < 0 || int64(len(held)+len(arriving)) != req.ContentLength) {
-			// More of the body may follow.
-			return nil, "", false
+		state := bodyPart
+		if ended || bodyDone != nil && bodyDone() {
+			state = bodyWhole
 		}
-		return append(held[:len(held):len(held)], arriving...), req.Get("Content-Type"), true
+		body := held
+		if len(arriving) > 0 {
+			if joinedHeld != len(held) || joinedArriving != len(arriving) {
+				joined = append(held[:len(held):len(held)], arriving...)
+				joinedHeld, joinedArriving = len(held), len(arriving)
+			}
+			body = joined
+		}
+		return body, req.Get("Content-Type"), state
 	}
 	if req.HasBody {
 		charset, charsetLabel = bodyCharset(req.Get("Content-Type"))
@@ -1978,8 +2010,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		var body io.Reader
 		if cs.h2 != nil {
 			body = cs.h2 // the stream frames the body and holds it to the same maximum
+			bodyDone = cs.h2.bodyEnded
 		} else {
-			body = newBodyReader(cs.br, req.ContentLength, req.Chunked, cfg.MaxBody)
+			r := newBodyReader(cs.br, req.ContentLength, req.Chunked, cfg.MaxBody)
+			body, bodyDone = r, r.ended
 		}
 		var out []byte
 		startStream := func() error {
@@ -2106,6 +2140,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		cs.c.SetReadDeadline(time.Time{})
 		scan.Finish()
+		// The body has ended: what waited for that to be counted is now.
+		tx.settle()
 		if !holding && !streaming {
 			// A body too large to hold that turned out to be empty.
 			holding = true

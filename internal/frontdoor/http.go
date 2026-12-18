@@ -545,6 +545,20 @@ func (b *bodyReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// ended reports whether the end of the body has arrived: all of it was
+// read, or what is left to read is only the last chunk, with no trailer,
+// and is here. It reads nothing.
+func (b *bodyReader) ended() bool {
+	if b.done {
+		return true
+	}
+	if b.untilEOF || !b.chunked || b.remaining != 0 || b.br.Buffered() < len(lastChunk) {
+		return false
+	}
+	next, err := b.br.Peek(len(lastChunk))
+	return err == nil && string(next) == lastChunk
+}
+
 func unexpected(err error) error {
 	if err == io.EOF {
 		return io.ErrUnexpectedEOF

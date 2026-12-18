@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"web-edge-agent/internal/pack"
 )
 
 // benchFields are the requests of the benchmark: the fields of the query
@@ -101,6 +103,50 @@ func BenchmarkRefusedMatch(b *testing.B) {
 				if r := s.do(from(i%150+1), req); r.Status != 403 {
 					b.Fatalf("status %d %v", r.Status, r.Err)
 				}
+			}
+		})
+	}
+}
+
+// BenchmarkManyPatternsOneBody is a body near the hold limit that 150
+// automated patterns match in its last part: what placing their matches
+// costs a request, at level 0, where nothing is placed, and above it.
+func BenchmarkManyPatternsOneBody(b *testing.B) {
+	var added []pack.Pattern
+	var marks strings.Builder
+	for i := 0; i < 150; i++ {
+		mark := fmt.Sprintf("<fixture|many%d>", i)
+		added = append(added, pack.Pattern{ID: fmt.Sprintf("auto.sqli-fixture-many%d", i), Where: "body", Match: []byte(mark)})
+		marks.WriteString(mark)
+	}
+	body := "pad=" + strings.Repeat("a+b+c+", (61<<10)/6) + "&note=" + marks.String()
+	req := post("/search", "application/x-www-form-urlencoded", []byte(body))
+	for _, level := range []int{TelemetryOff, TelemetryKeep} {
+		b.Run(fmt.Sprintf("level-%d", level), func(b *testing.B) {
+			s := newSite(b, nil)
+			p := fixturePack(b)
+			p.Rule.Patterns = append(p.Rule.Patterns, added...)
+			cfg, err := FromPack(p)
+			if err != nil {
+				b.Fatal(err)
+			}
+			cfg.SetAuto(1, added)
+			cfg.Telemetry = level
+			s.cfg = cfg
+			s.srv.SetConfig(cfg)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if r := s.do(from(i%150+1), req); r.Status != 200 {
+					b.Fatalf("status %d %v", r.Status, r.Err)
+				}
+			}
+			b.StopTimer()
+			if s.srv.Stats.Streamed.Load() != 0 {
+				b.Fatal("the body was not held")
+			}
+			if local, _ := s.matched(added[0].ID); local != uint64(b.N) {
+				b.Fatalf("the first pattern matched %d of %d requests", local, b.N)
 			}
 		})
 	}

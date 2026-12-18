@@ -19,7 +19,7 @@ func TestNeverReadValuesAreEmptied(t *testing.T) {
 		"":                               "",
 		"note=fixt;acts&password=fixt%3": "note=fixt;acts&password=",
 	} {
-		if got, ok := emptiedForm([]byte(in)); !ok || string(got) != want {
+		if got, ok := emptiedForm([]byte(in), nil); !ok || string(got) != want {
 			t.Errorf("form %q: %q %v, want %q", in, got, ok, want)
 		}
 	}
@@ -31,7 +31,7 @@ func TestNeverReadValuesAreEmptied(t *testing.T) {
 		`{"a":"b\"c","token":"d\"e"}`:                  `{"a":"b\"c","token":""}`,
 		`["a","b"]`:                                    `["a","b"]`,
 	} {
-		if got, ok := emptiedJSON([]byte(in)); !ok || string(got) != want {
+		if got, ok := emptiedJSON([]byte(in), nil); !ok || string(got) != want {
 			t.Errorf("JSON %s: %s %v, want %s", in, got, ok, want)
 		}
 	}
@@ -42,7 +42,7 @@ func TestNeverReadValuesAreEmptied(t *testing.T) {
 		part(`name="password"`, "secret") + part(`name="last"`, "kept too") + "--fixture--\r\n"
 	wantBody := part(`name="note"`, "kept") + part(`name="doc"; filename="a.txt"`, "") +
 		"--fixture\r\n" + part(`name="last"`, "kept too") + "--fixture--\r\n"
-	if got, ok := emptiedMultipart([]byte(body), "fixture"); !ok || string(got) != wantBody {
+	if got, ok := emptiedMultipart([]byte(body), "fixture", nil); !ok || string(got) != wantBody {
 		t.Errorf("multipart:\n%q\nwant\n%q (%v)", got, wantBody, ok)
 	}
 
@@ -54,7 +54,7 @@ func TestNeverReadValuesAreEmptied(t *testing.T) {
 		{"multipart/form-data; boundary=fixture", body},
 		{"text/plain", "word&password=b"},
 	} {
-		emptied, ok := emptiedBody([]byte(c.body), c.contentType)
+		emptied, ok := emptiedBody([]byte(c.body), c.contentType, nil)
 		if !ok {
 			t.Fatalf("%s: not emptied", c.contentType)
 		}
@@ -98,16 +98,16 @@ func TestNeverReadValuesAreEmptied(t *testing.T) {
 
 	// More fields than are split: what stands past them is not known.
 	many := strings.Repeat("a=1&", maxFields)
-	if _, ok := emptiedForm([]byte(many + "password=b")); ok {
+	if _, ok := emptiedForm([]byte(many+"password=b"), nil); ok {
 		t.Error("a form with more fields than are split was emptied")
 	}
-	if _, ok := emptiedForm([]byte(strings.TrimSuffix(many, "&"))); !ok {
+	if _, ok := emptiedForm([]byte(strings.TrimSuffix(many, "&")), nil); !ok {
 		t.Error("a form with as many fields as are split was not emptied")
 	}
-	if _, ok := emptiedJSON([]byte("[" + strings.Repeat("1,", maxFields) + `{"password":"b"}]`)); ok {
+	if _, ok := emptiedJSON([]byte("["+strings.Repeat("1,", maxFields)+`{"password":"b"}]`), nil); ok {
 		t.Error("a JSON document with more fields than are split was emptied")
 	}
-	if _, ok := emptiedMultipart([]byte(strings.Repeat(part(`name="a"`, "1"), maxFields)+part(`name="password"`, "b")+"--fixture--\r\n"), "fixture"); ok {
+	if _, ok := emptiedMultipart([]byte(strings.Repeat(part(`name="a"`, "1"), maxFields)+part(`name="password"`, "b")+"--fixture--\r\n"), "fixture", nil); ok {
 		t.Error("a multipart body with more parts than are split was emptied")
 	}
 }
@@ -165,9 +165,20 @@ func TestMatchIsCountedOnlyWhereItIsKnownToBeRead(t *testing.T) {
 		{"past the fields that are split, in a value that would be read", func(m string) [][]byte {
 			return one(post("/search", form, []byte(strings.Repeat("a=1&", maxFields)+"note="+m)))
 		}, false},
-		{"a body with more to come", func(m string) [][]byte {
+		{"a complete value of a form with more to come", func(m string) [][]byte {
 			raw := post("/search", form, []byte("note="+m+"&more=1"))
 			return [][]byte{raw[:len(raw)-4], raw[len(raw)-4:]}
+		}, true},
+		{"a value that is still arriving when the pattern refuses", func(m string) [][]byte {
+			raw := post("/search", form, []byte("note="+m+"more"))
+			return [][]byte{raw[:len(raw)-4], raw[len(raw)-4:]}
+		}, false},
+		{"a document that is still arriving when the pattern refuses", func(m string) [][]byte {
+			raw := post("/search", "application/json", []byte(`{"note":"`+m+`","more":1}`))
+			return [][]byte{raw[:len(raw)-4], raw[len(raw)-4:]}
+		}, false},
+		{"what is no document", func(m string) [][]byte {
+			return one(post("/search", "application/json", []byte(`{"note":"`+m+`","token":VAL1}`)))
 		}, false},
 		{"a body that is passed on as it arrives", func(m string) [][]byte {
 			return one(post("/search", form, []byte("pad="+strings.Repeat("a", 70000)+"&note="+m)))
@@ -182,9 +193,9 @@ func TestMatchIsCountedOnlyWhereItIsKnownToBeRead(t *testing.T) {
 			if rule[0] == verdictPackID {
 				before = s.ruleCount(rule[0]).N
 			} else {
-				before, _ = s.matched(rule[0])
+				_, before = s.matched(rule[0])
 			}
-			_, toldBefore := s.matched(rule[0])
+			localBefore, _ := s.matched(rule[0])
 			parts := p.raw(rule[1])
 			conn := s.connect("203.0.113." + strconv.Itoa(1+n%250))
 			for _, part := range parts[:len(parts)-1] {
@@ -200,14 +211,15 @@ func TestMatchIsCountedOnlyWhereItIsKnownToBeRead(t *testing.T) {
 			if rule[0] == verdictPackID {
 				after = s.ruleCount(rule[0]).N
 			} else {
-				after, _ = s.matched(rule[0])
+				_, after = s.matched(rule[0])
 			}
-			_, toldAfter := s.matched(rule[0])
+			localAfter, _ := s.matched(rule[0])
 			if counted := after == before+1; counted != p.counted || after != before && !counted {
 				t.Errorf("%s, %s: counted %d times, want counted %v", p.what, rule[0], after-before, p.counted)
 			}
-			if rule[0] != verdictPackID && toldAfter-toldBefore != after-before {
-				t.Errorf("%s, %s: counted %d times for telemetry and %d on the host", p.what, rule[0], toldAfter-toldBefore, after-before)
+			// On the host every match is a match of the pattern.
+			if rule[0] != verdictPackID && localAfter != localBefore+1 {
+				t.Errorf("%s, %s: %d matches on the host, want 1", p.what, rule[0], localAfter-localBefore)
 			}
 		}
 	}
