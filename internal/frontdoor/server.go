@@ -1131,6 +1131,9 @@ type txn struct {
 	refusedShape string
 	sessions     [][32]byte
 	sessionsRead bool
+	// refuser is the rule that refused the request: the last one whose
+	// judgement was to refuse, and no rule that only reported it.
+	refuser string
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1239,6 +1242,7 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	if auto {
 		tx.autoRefused = true
 	}
+	tx.refuser = rule
 	return true
 }
 
@@ -1528,8 +1532,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		// What refused, for the refusals counted as likely wrong: every
 		// refusal of a rule counts against its session and its source,
-		// and only one of a pattern, for a shape, can be counted for them.
-		if code == 403 && !answered && rt.vocab != nil && tx.lastRule != "" {
+		// whatever the status it was answered with, and only one of a
+		// pattern, for a shape, can be counted for them. The rule is the
+		// one that refused, not one that reported the request after it.
+		if code != 502 && !answered && rt.vocab != nil && tx.refuser != "" {
 			if !tx.sessionsRead {
 				// Refused before the sessions of the request were
 				// looked up: they are now, and nothing is noted of
@@ -1541,8 +1547,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 				tx.sessionsRead = true
 			}
-			r := refusal{src: tx.src, sessions: tx.sessions, rule: tx.lastRule, path: tx.canon}
-			if tx.refusedRule == tx.lastRule && !authPath {
+			r := refusal{src: tx.src, sessions: tx.sessions, rule: tx.refuser, path: tx.canon}
+			if tx.refusedRule == tx.refuser && !authPath {
 				r.where, r.shape = tx.refusedWhere, tx.refusedShape
 			}
 			s.misses.noteRefused(r, tx.now)
@@ -1560,6 +1566,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if s.caps.Shut(cfg, tx.src, tx.now) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapRefused, cases.Reject
+		tx.refuser = RuleCapRefused
 		return refuse(403, "request refused")
 	}
 
@@ -1569,6 +1576,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if over, first, long := s.caps.Request(cfg, tx.src, tx.now); over {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapRequests, cases.Reject
+		tx.refuser = RuleCapRequests
 		if first {
 			e := Event{Time: tx.now, Rule: RuleCapRequests, Action: cases.Reject, Source: tx.src}
 			if long {
@@ -1584,6 +1592,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if fixes.denied(cands) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleDenyPath, cases.Reject
+		tx.refuser = RuleDenyPath
 		s.emit(Event{Time: tx.now, Rule: RuleDenyPath, Action: cases.Reject, Source: tx.src, Method: req.Method, Path: req.Path})
 		return refuse(403, "request refused")
 	}
@@ -1593,6 +1602,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if attempt && s.auth.Blocked(cfg, tx.src, tx.now) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleLoginAbuse, cases.RejectAuth
+		tx.refuser = RuleLoginAbuse
 		s.emit(Event{Time: tx.now, Rule: RuleLoginAbuse, Action: cases.RejectAuth, Source: tx.src, Method: req.Method, Path: req.Path, Detail: "refused"})
 		return refuse(429, "too many failed attempts from this address")
 	}
@@ -1783,6 +1793,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if req.WebSocket && !s.caps.AdmitWebSocket(cfg, cs.peer.Addr(), tx.now) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapWebSocket, cases.Reject
+		tx.refuser = RuleCapWebSocket
 		s.emit(Event{Time: tx.now, Rule: RuleCapWebSocket, Action: cases.Reject, Source: tx.src})
 		return refuse(429, "too many WebSocket connections from this address")
 	}
