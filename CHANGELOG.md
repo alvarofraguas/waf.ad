@@ -114,8 +114,10 @@
     was seen in (`1-9`, `10-99`, `100+`) and the range of its refusals
     counted as wrong that day; the rules of the operator's own pack are
     one record together, named `own`; a rule that matched nothing has no
-    record. Every rule of a release matching in one day is 1332 records
-    in 9 messages of 16 KiB, within the 12 batches of a day. For each
+    record. The rules of one state and one pair of ranges are written
+    as one record with the list of their ids. Every rule of a release
+    matching in one day is 1332 records in 3 messages of 16 KiB; there
+    is room for 2000 in 6 of the 12 batches of a day. For each
     pattern of the automated rules update in force there is a record
     each day, also with the range `0`, and with a state. All counts are
     of matches where shapes are read. The state is the one the

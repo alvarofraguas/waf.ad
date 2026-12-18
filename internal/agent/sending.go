@@ -710,12 +710,12 @@ func (a *Agent) early() bool {
 	if changed {
 		a.saveMisses()
 	}
-	room := batch.Room(a.names())
+	fit := batch.FitIn(batch.Room(a.names()))
 	for _, c := range found {
 		if c.rec.Tier == frontdoor.TierProven {
 			return true
 		}
-		if room -= c.rec.Size() + 1; room < 0 {
+		if !fit.Add(c.rec) {
 			return true
 		}
 	}

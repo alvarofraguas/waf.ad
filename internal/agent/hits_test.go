@@ -94,9 +94,9 @@ func TestHitsRecordsOfADay(t *testing.T) {
 	}
 	for _, want := range []string{
 		first + ": 5 records\n",
-		`{"k":"hits","rule":"auto.fixture-2-query","state":"refuse","seen":"10-99","wrong":"0"},{"k":"hits","rule":"auto.fixture-0-query","state":"observe","seen":"1-9","wrong":"0"},` +
-			`{"k":"hits","rule":"auto.fixture-1-query","state":"waiting","seen":"1-9","wrong":"0"},{"k":"hits","rule":"auto.fixture-3-query","state":"held","seen":"1-9","wrong":"0"},` +
-			`{"k":"hits","rule":"auto.fixture-4-query","state":"observe","seen":"0","wrong":"0"}]}`,
+		`{"k":"hits","state":"refuse","seen":"10-99","wrong":"0","rules":["auto.fixture-2-query"]},{"k":"hits","state":"observe","seen":"1-9","wrong":"0","rules":["auto.fixture-0-query"]},` +
+			`{"k":"hits","state":"waiting","seen":"1-9","wrong":"0","rules":["auto.fixture-1-query"]},{"k":"hits","state":"held","seen":"1-9","wrong":"0","rules":["auto.fixture-3-query"]},` +
+			`{"k":"hits","state":"observe","seen":"0","wrong":"0","rules":["auto.fixture-4-query"]}]}`,
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("agent misses lacks %q:\n%s", want, out.String())
@@ -222,7 +222,7 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 	now := dayAt(2, time.Hour)
 	a.pollMisses(ctxb, now, false)
 	var out bytes.Buffer
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"hits","rule":"auto.fixture-0-query","state":"refuse","seen":"1-9","wrong":"0"}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"hits","state":"refuse","seen":"1-9","wrong":"0","rules":["auto.fixture-0-query"]}`) {
 		t.Fatalf("level 1: agent misses prints %q, %v", out.String(), err)
 	}
 	for _, class := range []string{TakeMiss, TakeWrong} {
@@ -356,7 +356,14 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 	s := newSender(t, 2)
 	now := s.settle()
 	product, rules := s.a.names()
-	perBatch := batch.Room(product, rules) / (batch.Hits("auto.fixture-9999-query", batch.StateWaiting, 99, 0).Size() + 1)
+	// The day's record of a rule beside others of its state and range is
+	// its id, two quotes and a comma: with the longest ids, more records
+	// than the batches of a day hold.
+	longID := func(i int) string { return fmt.Sprintf("auto.fixture-%045d-query", i) }
+	if len(longID(0)) != 64 {
+		t.Fatalf("an id of %d bytes", len(longID(0)))
+	}
+	perBatch := batch.Room(product, rules) / (len(longID(0)) + 3)
 	n := 14 * perBatch
 	if n > pack.MaxAutoPatterns {
 		t.Fatalf("%d records are more than an update may carry", n)
@@ -368,7 +375,7 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 	want := map[string]int{}
 	states := []string{batch.StateObserve, batch.StateWaiting, batch.StateRefuse, batch.StateHeld}
 	for i := 0; i < n; i++ {
-		h := &hitEntry{Rule: fmt.Sprintf("auto.fixture-%d-query", i), State: states[i%len(states)], Seen: batch.Seen(uint64(i % 150))}
+		h := &hitEntry{Rule: longID(i), State: states[i%len(states)], Seen: batch.Seen(uint64(i % 150))}
 		st.Hits = map[string][]*hitEntry{day: append(st.Hits[day], h)}
 		want[h.Rule+" "+h.State] = batch.SeenFloor(h.Seen)
 	}

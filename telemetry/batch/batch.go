@@ -12,8 +12,12 @@
 //	 {"k":"miss","tier":"near","family":"scanner","where":"header","header":"user-agent","shape":"sqlmap/9.9","n":2},
 //	 {"k":"wrong","tier":"marked","rule":"sqli.union-select-query","where":"query","shape":"9 UNION SELECT W"},
 //	 {"k":"wrong","tier":"likely","rule":"own","where":"body","shape":"W' OR W='W"},
-//	 {"k":"hits","rule":"sqli.union-select-query","state":"refuse","seen":"10-99","wrong":"1-9"},
-//	 {"k":"hits","rule":"auto.sqli-fixture-query","state":"observe","seen":"10-99","wrong":"0"}]}
+//	 {"k":"hits","state":"refuse","seen":"10-99","wrong":"1-9","rules":["sqli.union-select-query","xss.script-tag-query"]},
+//	 {"k":"hits","state":"observe","seen":"10-99","wrong":"0","rules":["auto.sqli-fixture-query"]}]}
+//
+// A "hits" record is the day's record of each rule it lists: the rules that
+// have one state and the same two ranges are written together, once for a
+// message, and a reader takes them as one record a rule.
 //
 // and a usage record is another:
 //
@@ -53,7 +57,8 @@ import (
 // Version 1 was never sent by a released host: version 2 added the place
 // of a miss in the path and in a header, the type of a body and the kind of
 // a header, the tier of a wrong refusal, and the day's record of every
-// published rule.
+// published rule, with the rules of one state and one pair of ranges
+// written as one list.
 const Version = 2
 
 // The sizes a plain text is padded to, in bytes.
@@ -63,12 +68,18 @@ const (
 	Large  = 16 << 10
 )
 
-// RuleBatches is how many messages the day's records of every published
-// rule fit in at most: one record for each pattern of the published rule
-// part, for each shape rule and for "own" (a test counts them). A day on
-// which every rule matched sends that many messages of such records and no
-// more; a day on which few matched sends few.
-const RuleBatches = 9
+// RuleBatches is how many messages the day's records of the rules are
+// given room in: one record for each pattern of the published rule part,
+// for each shape rule and for "own", and one for each pattern an automated
+// rules update has added. RuleRecords such records fit in them however
+// their states and ranges are spread, and a test fails when the rules of
+// the release take more than four fifths of that room. A day on which
+// every rule matched sends that many messages of such records at most; a
+// day on which few matched sends few.
+const (
+	RuleBatches = 6
+	RuleRecords = 2000
+)
 
 // MaxCount is the largest count a record holds. A front door and the
 // agent's store stop counting there, so no count is above it.
@@ -583,19 +594,93 @@ func (r Record) marshal() json.RawMessage {
 			Shape string `json:"shape"`
 		}{r.Kind, r.Tier, r.Rule, r.Where, r.Shape})
 	default:
-		return marshal(struct {
-			K     string `json:"k"`
-			Rule  string `json:"rule"`
-			State string `json:"state"`
-			Seen  string `json:"seen"`
-			Wrong string `json:"wrong"`
-		}{r.Kind, r.Rule, r.State, r.Seen, r.Wrong})
+		return marshalHits(r, []string{r.Rule})
 	}
 }
 
+// marshalHits writes the day's records of the rules that have the state
+// and the ranges of r.
+func marshalHits(r Record, rules []string) json.RawMessage {
+	return marshal(struct {
+		K     string   `json:"k"`
+		State string   `json:"state"`
+		Seen  string   `json:"seen"`
+		Wrong string   `json:"wrong"`
+		Rules []string `json:"rules"`
+	}{r.Kind, r.State, r.Seen, r.Wrong, rules})
+}
+
 // Size is the number of bytes the record takes in the plain text of a
-// batch, without the comma that parts it from the next.
+// batch when it is written by itself, without the comma that parts it from
+// the next. The day's record of a rule takes fewer beside another of the
+// same state and ranges (see Fit).
 func (r Record) Size() int { return len(r.marshal()) }
+
+// Fit counts the bytes a list of records takes in a batch as Encode writes
+// it: each record its Size and one byte, and the day's record of a rule
+// only its id when the batch already has one of the same state and ranges.
+type Fit struct {
+	left   int
+	groups map[[3]string]bool
+}
+
+// FitIn is a Fit with room bytes of records (see Room).
+func FitIn(room int) *Fit { return &Fit{left: room, groups: map[[3]string]bool{}} }
+
+// Left is how many bytes are left.
+func (f *Fit) Left() int { return f.left }
+
+// Add counts r and reports whether it fits. A record that does not fit is
+// not counted.
+func (f *Fit) Add(r Record) bool {
+	size := r.Size() + 1
+	key := [3]string{r.State, r.Seen, r.Wrong}
+	if r.Kind == KindHits && f.groups[key] {
+		// The id, its quotes and the comma before it.
+		size = len(marshal(r.Rule)) + 1
+	}
+	if size > f.left {
+		return false
+	}
+	f.left -= size
+	if r.Kind == KindHits {
+		f.groups[key] = true
+	}
+	return true
+}
+
+// written is the records as a batch writes them: each as it is, and the
+// day's records of the rules that share a state and both ranges as one,
+// where the first of them stands.
+func written(list []Record) []json.RawMessage {
+	out := make([]json.RawMessage, 0, len(list))
+	type group struct {
+		at    int
+		first Record
+		rules []string
+	}
+	var groups []*group
+	at := map[[3]string]*group{}
+	for _, r := range list {
+		if r.Kind != KindHits {
+			out = append(out, r.marshal())
+			continue
+		}
+		key := [3]string{r.State, r.Seen, r.Wrong}
+		g := at[key]
+		if g == nil {
+			g = &group{at: len(out), first: r}
+			at[key] = g
+			groups = append(groups, g)
+			out = append(out, nil)
+		}
+		g.rules = append(g.rules, r.Rule)
+	}
+	for _, g := range groups {
+		out[g.at] = marshalHits(g.first, g.rules)
+	}
+	return out
+}
 
 // Room is how many bytes of records a batch with this product and pack
 // holds. A list of records fits when the sum of each Size and one byte more
@@ -617,10 +702,7 @@ func (b *Batch) Encode(vocab *shape.Vocabulary) ([]byte, error) {
 	if err := b.Check(vocab); err != nil {
 		return nil, err
 	}
-	records := make([]json.RawMessage, len(b.Records))
-	for i, r := range b.Records {
-		records[i] = r.marshal()
-	}
+	records := written(b.Records)
 	return Pad(marshal(struct {
 		V       int               `json:"v"`
 		Product string            `json:"product"`

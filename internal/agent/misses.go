@@ -798,8 +798,8 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 
 // take returns the take of a class: the one that is not confirmed yet, the
 // same as it was handed out before, or a new one of the records no take has
-// had, the most counted first, as many as fit in budget bytes (each record
-// its batch.Record.Size and one byte). What does not fit stays untaken, for
+// had, the most counted first, as many as fit in budget bytes as a batch
+// writes them (batch.Fit). What does not fit stays untaken, for
 // a later take. A TakeMiss take holds misses and the day's counts of the
 // automated patterns alike, in that one order. A new take marks its records
 // taken and is kept with the store under id; it returns nil when there is
@@ -810,9 +810,11 @@ func (st *missStore) take(class string, budget int, id uint64, now time.Time) (t
 	}
 	found, changed := st.waiting(class)
 	t = &pendingTake{ID: id, Class: class, Day: missDate(now)}
+	// The records are counted as a batch writes them: the day's record of
+	// a rule beside another of its state and ranges takes only its id.
+	fit := batch.FitIn(budget)
 	add := func(r batch.Record) bool {
-		if size := r.Size() + 1; size <= budget {
-			budget -= size
+		if fit.Add(r) {
 			t.Records = append(t.Records, taken(r))
 			return true
 		}

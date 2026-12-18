@@ -98,11 +98,57 @@ func (o object) strs(what string, fields map[string]*string) error {
 	return nil
 }
 
-func readRecord(dec *json.Decoder) (Record, error) {
+// readRecords reads one record as it is written, which for the day's
+// records of the rules is one for each rule of its list.
+func readRecords(dec *json.Decoder) ([]Record, error) {
 	obj, err := readObject(dec)
 	if err != nil {
-		return Record{}, err
+		return nil, err
 	}
+	if k, _ := obj.str("k"); k != KindHits {
+		r, err := readRecord(obj)
+		return []Record{r}, err
+	}
+	r := Record{Kind: KindHits}
+	if err = obj.only(r.Kind, "k", "state", "seen", "wrong", "rules"); err == nil {
+		err = obj.strs(r.Kind, map[string]*string{"state": &r.State, "seen": &r.Seen, "wrong": &r.Wrong})
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The list is read strictly: strings and nothing else, at least one,
+	// and none twice.
+	list := json.NewDecoder(bytes.NewReader(obj["rules"]))
+	if tok, err := list.Token(); err != nil || tok != json.Delim('[') {
+		return nil, invalid("hits: field \"rules\" is not a list")
+	}
+	var out []Record
+	seen := map[string]bool{}
+	for list.More() {
+		tok, err := list.Token()
+		rule, ok := tok.(string)
+		if err != nil || !ok {
+			return nil, invalid("hits: a rule is not a string")
+		}
+		if seen[rule] {
+			return nil, invalid("hits: rule %q is there twice", rule)
+		}
+		seen[rule] = true
+		one := r
+		one.Rule = rule
+		out = append(out, one)
+	}
+	if tok, err := list.Token(); err != nil || tok != json.Delim(']') {
+		return nil, invalid("hits: field \"rules\" is not a list")
+	}
+	if _, err := list.Token(); err != io.EOF || len(out) == 0 {
+		return nil, invalid("hits: field \"rules\" is not a list of rules")
+	}
+	return out, nil
+}
+
+func readRecord(obj object) (Record, error) {
+	var err error
 	r := Record{}
 	r.Kind, _ = obj.str("k")
 	count := false
@@ -125,10 +171,6 @@ func readRecord(dec *json.Decoder) (Record, error) {
 	case KindWrong:
 		if err = obj.only(r.Kind, "k", "tier", "rule", "where", "shape"); err == nil {
 			err = obj.strs(r.Kind, map[string]*string{"tier": &r.Tier, "rule": &r.Rule, "where": &r.Where, "shape": &r.Shape})
-		}
-	case KindHits:
-		if err = obj.only(r.Kind, "k", "rule", "state", "seen", "wrong"); err == nil {
-			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "state": &r.State, "seen": &r.Seen, "wrong": &r.Wrong})
 		}
 	default:
 		return Record{}, invalid("record kind %q", r.Kind)
@@ -215,11 +257,11 @@ func ParseNames(plain []byte, vocab *shape.Vocabulary, names *Published) (*Batch
 		return nil, nil, invalid("batch: field \"records\" is not a list")
 	}
 	for list.More() {
-		r, err := readRecord(list)
+		rs, err := readRecords(list)
 		if err != nil {
 			return nil, nil, fmt.Errorf("record %d: %w", len(b.Records), err)
 		}
-		b.Records = append(b.Records, r)
+		b.Records = append(b.Records, rs...)
 	}
 	if tok, err := list.Token(); err != nil || tok != json.Delim(']') {
 		return nil, nil, invalid("batch: field \"records\" is not a list")
