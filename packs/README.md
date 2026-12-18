@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1297 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1321 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -337,6 +337,19 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.java-loadclass-dquote` | query, body | `loadClass("` |
 | `ssti.java-getruntime-call` | query, body | `getRuntime()` |
 | `ssti.spel-type-java` | query, body | `T(java.` |
+| `ssti.java-getenv-call` | query, body | `System.getenv(` |
+| `ssti.java-getproperty-call` | query, body | `System.getProperty(` |
+| `ssti.java-getproperties-call` | query, body | `System.getProperties(` |
+| `ssti.el-pagecontext-member` | query, body | `pageContext.` |
+| `ssti.el-requestscope-member` | query, body | `requestScope.` |
+| `ssti.el-sessionscope-member` | query, body | `sessionScope.` |
+| `ssti.el-applicationscope-member` | query, body | `applicationScope.` |
+| `ssti.java-getrealpath-call` | query, body | `.getRealPath(` |
+| `ssti.java-concat-quote` | query, body | `'.concat('` |
+| `ssti.java-concat-dquote` | query, body | `".concat("` |
+| `ssti.java-character-tostring` | query, body | `Character.toString(` |
+| `ssti.el-header-index-quote` | query | `header['` |
+| `ssti.el-header-index-dquote` | query | `header["` |
 | `ssti.java-new-processbuilder` | query, body | `new ProcessBuilder(` |
 | `ssti.java-scriptengine` | query, body | `ScriptEngineManager(` |
 | `ssti.block-open` | query | `{%` |

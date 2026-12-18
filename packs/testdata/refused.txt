@@ -646,3 +646,16 @@ xss.active-markup	POST /view	Content-Type: application/x-www-form-urlencoded	BOD
 xss.active-markup	POST /api/v1/comments	Content-Type: application/json	BODYESC {"text":"<iframe src=\\"//other.example/\\">"}
 xss.active-markup	POST /api/v1/comments	Content-Type: application/json	BODYESC {"text":"<a href=\\"javascript:fixture()\\">a</a>"}
 xss.active-markup	POST /api/v1/comments	Content-Type: text/html	BODY <p>a</p><form action="//other.example/"><input name=a></form>
+ssti.java-getenv-call-query	GET /view?v=System.getenv(%22FIXTURE%22)
+ssti.java-getenv-call-query	GET /view?v=System.getenv()
+ssti.java-getproperty-call-query	GET /view?v=System.getProperty(%27fixture.name%27)
+ssti.java-getproperties-call-query	GET /view?v=java.lang.System.getProperties()
+ssti.el-pagecontext-member-query	GET /view?v=pageContext.request.getMethod()
+ssti.el-pagecontext-member-body	POST /view	Content-Type: application/x-www-form-urlencoded	BODY v=pageContext.servletContext.getRealPath(%27/%27)
+ssti.el-requestscope-member-query	GET /view?v=requestScope.fixture
+ssti.el-sessionscope-member-query	GET /view?v=sessionScope.fixture
+ssti.el-applicationscope-member-query	GET /view?v=applicationScope.fixture
+ssti.java-concat-quote-query	GET /view?v=%27fix%27.concat(%27ture%27)
+ssti.java-character-tostring-query	GET /view?v=Character.toString(65)
+ssti.el-header-index-quote-query	GET /view?v=header%5B%27X-Fixture%27%5D
+ssti.el-header-index-dquote-query	GET /view?v=header%5B%22X-Fixture%22%5D

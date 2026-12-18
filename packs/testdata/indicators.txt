@@ -101,3 +101,10 @@ xxe	POST /import	User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebK
 ssrf	GET /fetch?url=jar%3Ahttp%3A%2F%2Ffiles.fixture.example%2Fa.jar%21%2F
 ssrf	POST /api/v1/webhooks	Content-Type: application/json	BODY {"url":"http://instance-data/latest/"}
 ssrf	GET /fetch?url=netdoc%3A%2Fa
+ssti	GET /eval?expr=System.getenv(%22FIXTURE%22)
+ssti	GET /eval?expr=System.getProperty(%27fixture.name%27)
+ssti	GET /eval?expr=pageContext.request.getMethod()
+ssti	GET /eval?expr=requestScope.fixture
+ssti	POST /eval	Content-Type: application/x-www-form-urlencoded	BODY expr=pageContext.servletContext.getRealPath(%27/%27)
+ssti	GET /eval?expr=%27fix%27.concat(%27ture%27)
+ssti	GET /eval?expr=header%5B%27X-Fixture%27%5D

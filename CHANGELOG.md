@@ -85,6 +85,13 @@
   in the query and in every kind of held body. A UNC path to another host
   and an ordinary share is not that shape. Both rules are refused by
   default and can be armed, excepted on a path or observed like a pattern.
+- **24 more front-door patterns** (1321 in all), in the `ssti` family: what
+  a Java expression reads of the server it runs on. `System.getenv(`,
+  `System.getProperty(` and `System.getProperties(`; the implicit objects
+  of a JSP expression with a member (`pageContext.`, `requestScope.`,
+  `sessionScope.`, `applicationScope.`) and `header['` in the query;
+  `.getRealPath(`; a name put together with `'.concat('`; and
+  `Character.toString(`. In the query and in the body.
 - **8 more front-door patterns** (1297 in all): the names a cloud gives its
   metadata service besides the address (`://instance-data`,
   `://metadata/`), and the `jar:` and `netdoc:` schemes of a URL, in the
