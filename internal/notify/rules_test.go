@@ -3,6 +3,8 @@ package notify
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -249,5 +251,42 @@ func TestAutomatedRulesFromTheProjectsAddressOnly(t *testing.T) {
 	}
 	if strings.Contains(rulesAutoAddress, "github") {
 		t.Fatalf("the automated update is read at %q", rulesAutoAddress)
+	}
+}
+
+// A redirect the project's address answers with is not followed: the file
+// it names is not asked for, at this server or at another, and nothing is
+// passed on as the automated update.
+func TestAutomatedRulesFollowNoRedirect(t *testing.T) {
+	s, now := newSources(t), t0
+	n, _ := adviser(t, s, &now)
+	elsewhere := 0
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere++
+		w.Write([]byte(`{"format":"wea-rules-auto/1","body":"b3du","sig":"b3du"}`))
+	}))
+	defer other.Close()
+	file := `{"format":"wea-rules-auto/1","body":"b3du","sig":"b3du"}`
+	for _, to := range []string{"/moved", other.URL + "/v1/rules-auto"} {
+		s.mu.Lock()
+		s.body["/moved"] = file
+		s.body["/v1/rules-auto"] = redirectsTo + to
+		s.asked = nil
+		s.mu.Unlock()
+		line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 9, Have: 41, Auto: true})
+		m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
+		got, ok := m.(wire.RulesGot)
+		if err != nil || !ok || got.ID != 9 {
+			t.Fatalf("answer: %+v, %v", m, err)
+		}
+		if got.Read {
+			t.Fatalf("a redirect to %s was passed on as the update", to)
+		}
+		if asked := s.requests(); len(asked) != 1 || asked[0] != "/v1/rules-auto" {
+			t.Fatalf("a redirect to %s: asked %q", to, asked)
+		}
+	}
+	if elsewhere != 0 {
+		t.Fatalf("another server was asked %d times", elsewhere)
 	}
 }

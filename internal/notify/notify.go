@@ -150,8 +150,9 @@ type Config struct {
 	// Endpoint, Model and Key configure the summary call.
 	Endpoint, Model, Key string
 
-	// HTTP makes every outbound call. Nil means a client that follows no
-	// redirects. Tests replay recorded replies through it.
+	// HTTP makes every outbound call. Nil means a client of the notifier's
+	// own. No redirect is followed with either. Tests replay recorded
+	// replies through it.
 	HTTP *http.Client
 	// Rand is the source of button ids. Nil means crypto/rand.
 	Rand io.Reader
@@ -332,6 +333,11 @@ type heldTap struct {
 	wait *waiting
 }
 
+// noRedirect is the redirect policy of every call the notifier makes: the
+// answer with the redirect is the answer, and the address it names is not
+// asked.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // New returns a notifier. With no token it only logs.
 func New(cfg Config) (*Notifier, error) {
 	n := &Notifier{cfg: cfg, http: cfg.HTTP, waits: map[string]*waiting{}, advice: newAdvice(), nvd: newNVD()}
@@ -362,7 +368,13 @@ func New(cfg Config) (*Notifier, error) {
 		// its key in a header) never goes through it.
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.Proxy = httpsProxyOnly
-		n.http = &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		n.http = &http.Client{Transport: tr, CheckRedirect: noRedirect}
+	} else if n.http.CheckRedirect == nil {
+		// A client that was given follows no redirect either: the
+		// copy is the notifier's own.
+		c := *n.http
+		c.CheckRedirect = noRedirect
+		n.http = &c
 	}
 	if tokenSpent(cfg.StateDir, cfg.WatchToken) {
 		n.cfg.WatchToken = ""

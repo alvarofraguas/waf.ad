@@ -41,6 +41,10 @@ func updatesFixture(t *testing.T, name string) string {
 	return string(data)
 }
 
+// redirectsTo starts the body of an address that answers with a redirect to
+// what follows it.
+const redirectsTo = "redirect:"
+
 func newSources(t *testing.T) *sources {
 	t.Helper()
 	s := &sources{t: t, down: map[string]bool{}, body: map[string]string{
@@ -70,6 +74,11 @@ func newSources(t *testing.T) *sources {
 		body, ok := s.body[r.URL.Path]
 		if s.down[r.URL.Path] || !ok {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if to, ok := strings.CutPrefix(body, redirectsTo); ok {
+			// The address answers with a redirect.
+			http.Redirect(w, r, to, http.StatusFound)
 			return
 		}
 		w.Write([]byte(body))
