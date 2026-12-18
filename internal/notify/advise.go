@@ -80,6 +80,8 @@ type advice struct {
 	mu sync.Mutex
 	// The addresses. Tests point them at their own servers.
 	kev, dsa, dla, ubuntu string
+	// rules is where the published rules update is read (rules.go).
+	rules string
 
 	kevIDs map[string]bool
 	kevAt  time.Time
@@ -94,7 +96,7 @@ type advice struct {
 }
 
 func newAdvice() advice {
-	return advice{kev: kevAddress, dsa: dsaAddress, dla: dlaAddress, ubuntu: ubuntuAddress, notices: map[string]keptFixes{}}
+	return advice{kev: kevAddress, dsa: dsaAddress, dla: dlaAddress, ubuntu: ubuntuAddress, rules: rulesAddress, notices: map[string]keptFixes{}}
 }
 
 func fresh(at, now time.Time) bool {

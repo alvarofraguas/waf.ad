@@ -98,6 +98,10 @@
 // back when a probe or a unit of the site fails inside the window
 // ("codefix-rollback-seconds", 10 minutes when unset).
 //
+// "agent rules" prints the rules update in force (SPEC.md section 11.6).
+// With a file it verifies that file with the host's rules key and leaves
+// it for the running agent, for a host whose notifier reaches no network.
+//
 // "agent settings" prints the host settings (SPEC.md section 11.5): a short
 // list of thresholds about the host's own upkeep, such as whether it may
 // restart by itself to finish security updates. With NAME VALUE it sets one
@@ -141,6 +145,7 @@ const usage = `usage:
   agent addpack -dir DIR [-host NAME] [-config FILE] FILE
   agent status  -dir DIR
   agent settings -dir DIR [NAME VALUE | -unset NAME]
+  agent rules -dir DIR [FILE]
   agent egress  -dir DIR [-remove] [-print]
   agent blocks  -dir DIR -remove [-print]
   agent profiles -dir DIR -remove
@@ -503,6 +508,33 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			return errors.New("settings takes nothing, NAME VALUE, or -unset NAME")
 		}
 		return agent.PrintHostSettings(*dir, stdout)
+	case "rules":
+		if err := needDir(1); err != nil {
+			return err
+		}
+		if fs.NArg() == 1 {
+			raw, err := os.ReadFile(fs.Arg(0))
+			if err != nil {
+				return err
+			}
+			u, err := agent.OfferRules(*dir, raw)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "rules update %d of %s (%d patterns) verified; the running agent takes it on its next pass\n",
+				u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
+			return nil
+		}
+		u, err := agent.RulesInForce(*dir)
+		switch {
+		case err != nil:
+			return err
+		case u == nil:
+			fmt.Fprintln(stdout, "no rules update is in force")
+		default:
+			fmt.Fprintf(stdout, "rules update %d of %s (%d patterns) is in force\n", u.Sequence, u.Issued.UTC().Format("2006-01-02"), len(u.Patterns))
+		}
+		return nil
 	case "egress":
 		remove := fs.Bool("remove", false, "remove the agent's egress table instead of loading it")
 		print := fs.Bool("print", false, "print the commands and run nothing")

@@ -59,6 +59,7 @@ func HostSettings() []HostSetting {
 		{ThresholdRebootWindowStart, 0, 23, 3, "hour of the day, host time, the restart window opens"},
 		{ThresholdRebootWindowHours, 1, 24, 2, "length of the restart window in hours"},
 		{ThresholdCVELookup, 0, 1, 1, "ask the public catalogue about the software of the kinds of attack seen: 0 no, 1 yes"},
+		{ThresholdRuleUpdates, 0, 1, 1, "take the project's signed rules updates by itself: 0 no, 1 yes"},
 	}
 }
 

@@ -216,6 +216,15 @@ traffic goes directly to the web server. The site is unprotected.
 
 The pack in force stays; nothing on the host changes.
 
+### Rules update (`rules.update`)
+
+An `alert_only` case of this rule says one of two things.
+
+1. **An update took force.** The case names its number, its date, and the patterns the host's pack did not carry. Nothing is asked of you. A pattern the update brought acts at once; if one refuses something the site needs, except it on that path or set it to `alert_only` in the next pack, by its id, as for any pattern.
+2. **An update was refused.** The file did not verify with the host's `rules.pub`, was older than the one in force, or holds something this build's front door cannot load. The rules in force stay in force. Check the installed version (`agent -version`) against the latest release, and `agent rules -dir DIR` for the update in force.
+
+`agent settings -dir DIR rule-updates 0` turns the daily question off on this host. A host with no network path for the notifier takes a file by hand: `agent rules -dir DIR core.rules`.
+
 ### Silent host (fleet watcher shows no heartbeat)
 
 1. Check whether the agent is running:

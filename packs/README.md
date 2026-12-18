@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1181 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1321 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -22,12 +22,28 @@ Folding is the last step of normalization and changes only the copy that is matc
 - ASCII letters go to lower case.
 - A run of whitespace (space, tab, carriage return, line feed, vertical tab, form feed, and `+` where it was decoded as a space) becomes one space.
 - An inline comment `/*...*/` of at most 64 bytes becomes one space, which joins the whitespace around it. A comment that starts `/*!` is kept, because MySQL runs the text inside it.
+- The copy is folded a second time with its comments kept, and matched with the same folded patterns: to a program that is not a database a comment is text, and a pattern is found in it in any case (`/*..\..\WINDOWS\WIN.INI*/`), as is a pattern that ends where a comment opens or begins where one closes. Up to the first `/*` the two foldings are the same bytes, so the second is read only from there on: a request with no `/*` pays one search for it.
 - A `/` followed by more `/` or by `./` becomes one `/`, as a file system reads a path: `/a//b` and `/a/./b` are `/a/b`. A `..` segment is not resolved.
 - A `^` is dropped, as the Windows command line drops it outside quotes: `who^ami` is matched as `whoami`.
 
 The patterns of category `cmdi` are matched once more on the folded copy as a command line reads it: a `"`, a `'` and a `\` are read past, so `who""ami`, `w'h'oami` and `who\ami` are matched as `whoami`. No other category is matched that way, and a `cmdi` pattern that itself holds one of those bytes matches as written only.
 
-The bytes of a pattern are folded the same way when it is compiled for the folded copy. The bytes as sent are still matched exactly as signed.
+A `cmdi` pattern that is a separator, `type` and a space (`| type `, `&type `) is found with the argument the command needs: when any byte but `|` follows it on a folded copy, and at the end of a value in the query and in a held body, where the page may go on with one. `type` with no file name prints nothing, so `| type | default |`, a row of a table, is not found, and `example.org | type notes.txt` is, in every case and spacing. No other pattern is read that way: `| dir |` lists a folder and is found as written.
+
+Two kinds of pattern are judged by their place after they are found, because ordinary text holds the same bytes. A script scheme pattern of the query (`javascript:`) is let go when the scheme stands in the query as a word of a sentence and nowhere else: a letter, a digit, `,` or `.` before it, one space or more between them, and a space, the end of the value or the next value after its colon (`I use JavaScript: it is everywhere`). At the start of a value, after a quote, `=`, `(` or any other byte, or with anything but a space after the colon, it is found. A drive pattern of the body (`=c:\`) is let go in a held body when every drive path in it is one of two: on drive C, `fakepath` and one file name, which is what a browser gives for a chosen file and names no directory that exists; or `users`, the profile of a person, one of `documents`, `desktop`, `downloads`, `pictures`, `music`, `videos` or `onedrive`, any folders below it, and a file with the extension of a document, a picture, sound or film (`C:\Users\Mary\Documents\letter.docx`). Names hold letters and digits of any script and the punctuation people put in names; `.` and `..`, two dots in a row, a name that begins or ends with a dot or a space, `:`, `%`, `$`, a shared profile (`Public`, `Administrator`, `Default`) and every other extension are not that path. Both are judged in every copy the matcher reads, and one place that is not the ordinary one keeps the pattern found. A drive path in the query is always found, as is one in a body that is not held, is compressed, is in a wide character set or has a base64 field.
+
+The patterns of category `xss`, and any other pattern that holds a tag (`<` and a letter), are matched once more on the markup view: the decoded copy read as an HTML parser reads a start tag.
+
+- Letters go to lower case and a run of whitespace is one space. An inline comment is kept: to HTML it is text.
+- After `<` and a name, a `/` or a run of them is the space before an attribute, as a tab, a line break and a form feed are: `<img/src=…>`, `<img\t/\n/src=…>` and `<IMG SRC=…>` are all `<img src=…>`. A `/` after an attribute name or after a quoted value is that space too.
+- White space around the `=` of an attribute is dropped: `onerror = x` is `onerror=x`.
+- For a tag a pattern names together with an attribute (`<meta http-equiv`, `<base href`, `<a href`, `<img src=x`), the tag name is written again before each attribute after the first, so the attribute is found in any order: `<meta/content="…" http-equiv=refresh>` is matched as `<meta content="…" <meta http-equiv=refresh>`.
+- A tag with no attribute that is closed after a space or a `/` (`<b/>`, `<b >`) is also written `<b>`. So is a tag a pattern names with no attribute, where it ends, when one of its attributes has a value: `<p class="note">` is found by the pattern `<p>`. A name followed by words and no `=` is left alone: `x<<s | y>>t`, `<I WITH GRAVE>` and `T<S extends string>` are text people write.
+- The tag ends at the `>` that ends it for a parser; one inside a quoted value does not.
+
+A pattern therefore names a tag in one spelling, with a space where an attribute follows and with at most one attribute, and holds for the others. `x<y/z`, `1 < 2 / 3` and `a/onload=1` are not tags and are not changed in a way a pattern sees.
+
+The bytes of a pattern are folded the same way when it is compiled for the folded copy, and written for the markup view the same way. The bytes as sent are still matched exactly as signed.
 
 Three things follow from that, and they shape the pack:
 
@@ -105,6 +121,17 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.tautology-and-dquote` | query, body | `" and 1=` |
 | `sqli.quote-concat-quote` | query, body | `'\|\|'` |
 | `sqli.subselect-count` | query, body | `(select count(` |
+| `sqli.quoted-equals` | query | `'='` |
+| `sqli.quote-and-subselect` | query, body | `' and (select` |
+| `sqli.quote-or-subselect` | query, body | `' or (select` |
+| `sqli.quote-or-true` | query, body | `' or true` |
+| `sqli.quote-or-false` | query, body | `' or false` |
+| `sqli.quote-and-true` | query, body | `' and true` |
+| `sqli.quote-and-false` | query, body | `' and false` |
+| `sqli.dquote-or-true` | query, body | `" or true` |
+| `sqli.dquote-or-false` | query, body | `" or false` |
+| `sqli.dquote-and-true` | query, body | `" and true` |
+| `sqli.dquote-and-false` | query, body | `" and false` |
 
 ### `traversal`
 
@@ -253,6 +280,14 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.system32-config-backslash` | query, body | `system32\config\` |
 | `traversal.inetsrv-config-slash` | query, body | `inetsrv/config/` |
 | `traversal.inetsrv-config-backslash` | query, body | `inetsrv\config\` |
+| `traversal.dotdot-segment-slash` | query | `/../` |
+| `traversal.dotdot-segment-backslash` | query | `\..\` |
+| `traversal.dotdot-segment-slash-backslash` | query | `/..\` |
+| `traversal.dotdot-segment-backslash-slash` | query | `\../` |
+| `traversal.dotdot-space-segment-slash` | query, body | `/.. /` |
+| `traversal.dotdot-space-segment-backslash` | query, body | `\.. \` |
+| `traversal.dotdot-space-segment-slash-backslash` | query, body | `/.. \` |
+| `traversal.dotdot-space-segment-backslash-slash` | query, body | `\.. /` |
 
 ### `ssi`
 
@@ -291,6 +326,35 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.probe-dollar-open` | query, body | `${7*` |
 | `ssti.probe-hash-open` | query, body | `#{7*` |
 | `ssti.probe-erb-tight` | query, body | `<%=7*` |
+| `ssti.java-getclass-call` | query, body | `.getClass()` |
+| `ssti.java-forname-quote` | query, body | `forName('` |
+| `ssti.java-forname-dquote` | query, body | `forName("` |
+| `ssti.java-getmethod-quote` | query, body | `getMethod('` |
+| `ssti.java-getmethod-dquote` | query, body | `getMethod("` |
+| `ssti.java-getdeclaredmethod-quote` | query, body | `getDeclaredMethod('` |
+| `ssti.java-getdeclaredmethod-dquote` | query, body | `getDeclaredMethod("` |
+| `ssti.java-loadclass-quote` | query, body | `loadClass('` |
+| `ssti.java-loadclass-dquote` | query, body | `loadClass("` |
+| `ssti.java-getruntime-call` | query, body | `getRuntime()` |
+| `ssti.spel-type-java` | query, body | `T(java.` |
+| `ssti.java-getenv-call` | query, body | `System.getenv(` |
+| `ssti.java-getproperty-call` | query, body | `System.getProperty(` |
+| `ssti.java-getproperties-call` | query, body | `System.getProperties(` |
+| `ssti.el-pagecontext-member` | query, body | `pageContext.` |
+| `ssti.el-requestscope-member` | query, body | `requestScope.` |
+| `ssti.el-sessionscope-member` | query, body | `sessionScope.` |
+| `ssti.el-applicationscope-member` | query, body | `applicationScope.` |
+| `ssti.java-getrealpath-call` | query, body | `.getRealPath(` |
+| `ssti.java-concat-quote` | query, body | `'.concat('` |
+| `ssti.java-concat-dquote` | query, body | `".concat("` |
+| `ssti.java-character-tostring` | query, body | `Character.toString(` |
+| `ssti.el-header-index-quote` | query | `header['` |
+| `ssti.el-header-index-dquote` | query | `header["` |
+| `ssti.java-new-processbuilder` | query, body | `new ProcessBuilder(` |
+| `ssti.java-scriptengine` | query, body | `ScriptEngineManager(` |
+| `ssti.block-open` | query | `{%` |
+| `ssti.block-print` | body | `{%print` |
+| `ssti.block-print-sp` | body | `{% print` |
 
 ### `cmdi`
 
@@ -493,6 +557,14 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xxe.system-php-dquote` | query, body | `SYSTEM "php:` |
 | `xxe.parameter-entity` | query, body | `<!ENTITY␣%␣` |
 | `xxe.xinclude` | query, body | `<xi:include` |
+| `xxe.system-root-dquote` | query, body | `SYSTEM "/` |
+| `xxe.system-backslash-dquote` | query, body | `SYSTEM "\` |
+| `xxe.system-drive-c-dquote` | query, body | `SYSTEM "c:` |
+| `xxe.system-dot-dquote` | query, body | `SYSTEM ".` |
+| `xxe.system-root-squote` | query, body | `SYSTEM '/` |
+| `xxe.system-backslash-squote` | query, body | `SYSTEM '\` |
+| `xxe.system-drive-c-squote` | query, body | `SYSTEM 'c:` |
+| `xxe.system-dot-squote` | query, body | `SYSTEM '.` |
 
 ### `ssrf`
 
@@ -513,6 +585,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssrf.zero-address` | query, body | `://0.0.0.0` |
 | `ssrf.loopback-decimal` | query, body | `://2130706433` |
 | `ssrf.loopback-hex` | query, body | `://0x7f` |
+| `ssrf.metadata-name-aws` | query, body | `://instance-data` |
+| `ssrf.metadata-name-short` | query, body | `://metadata/` |
+| `ssrf.scheme-jar` | query, body | `jar:http` |
+| `ssrf.scheme-netdoc` | query, body | `netdoc:/` |
 
 ### `xss`
 
@@ -547,6 +623,33 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xss.marquee-tag` | query | `<marquee` |
 | `xss.math-tag` | query | `<math` |
 | `xss.textarea-tag` | query | `<textarea` |
+| `xss.attr-break-dquote` | query | `"><` |
+| `xss.attr-break-quote` | query | `'><` |
+| `xss.entity-script` | query, body | `&lt;script` |
+| `xss.entity-dec-script` | query, body | `&#60;script` |
+| `xss.entity-hex-script` | query, body | `&#x3c;script` |
+| `xss.close-tag` | query | `</` |
+| `xss.bold-tag` | query | `<b>` |
+| `xss.italic-tag` | query | `<i>` |
+| `xss.underline-tag` | query | `<u>` |
+| `xss.strike-tag` | query | `<s>` |
+| `xss.paragraph-tag` | query | `<p>` |
+| `xss.h1-tag` | query | `<h1` |
+| `xss.h2-tag` | query | `<h2` |
+| `xss.h3-tag` | query | `<h3` |
+| `xss.div-tag` | query | `<div` |
+| `xss.span-tag` | query | `<span` |
+| `xss.break-tag` | query | `<br` |
+| `xss.rule-tag` | query | `<hr` |
+| `xss.em-tag` | query | `<em>` |
+| `xss.strong-tag` | query | `<strong` |
+| `xss.table-tag` | query | `<table` |
+| `xss.font-tag` | query | `<font` |
+| `xss.center-tag` | query | `<center` |
+| `xss.pre-tag` | query | `<pre>` |
+| `xss.plaintext-tag` | query | `<plaintext` |
+| `xss.xmp-tag` | query | `<xmp` |
+| `xss.blink-tag` | query | `<blink` |
 
 ### `scanner`
 
@@ -802,17 +905,23 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 
 ## Category notes and false positives
 
+Two more files of `testdata` are read by the front door's own test (`internal/frontdoor/refused_test.go`), with the value shapes the matcher alone does not judge. `refused.txt` is the set of requests the rule part goes on refusing: the lines of `indicators.txt` and `folded.txt` and a request in the query and in a form body for each form the categories name, each read with its body in windows of every size and in four other spellings. `ordinary.txt` is what a person types and an API client sends (sentences, messages that name a command or an SQL word in passing, search phrases, names, addresses, dates, numbers, URLs, file names, JSON documents, Markdown, text in twenty languages, and rich text for a body); each line is sent as a query value, a form field, a JSON string and a body of plain text, and none is refused.
+
 `benign.txt` in `testdata` produces zero hits. That is a floor, not a promise: it is 100 ordinary requests, 31 of them written to resemble the six newer families (JSON with `$` keys, directory search text, serialized-looking data, uploads of images and PDFs), and 6 written next to the quote-comment, separator and any-header patterns (`;id=` and `&echo=` as query names, `--` in prose, ordinary Cookie, Referer, Authorization and X-Api-Version values). The notes below are the false positives known in advance. Read them against what your site accepts.
 
 **`sqli` — SQL injection.** Query and body. Covers the statement shapes common to all six engines in SPEC section 9 (`union select`, quoted tautologies, stacked `; drop table`), and names that belong to one engine: `information_schema` and `load_file(` (MySQL, MariaDB, PostgreSQL), `pg_sleep(` (PostgreSQL), `waitfor delay` and `xp_cmdshell` (SQL Server), `sqlite_master` (SQLite), `dbms_pipe.receive_message` and `utl_inaddr.` (Oracle).
 - A site where people post SQL text (a database forum, a support desk for a database product, a query console) will hit most of this category in the body.
+- A quote followed by `or true`, `or false`, `and true` or `and false` is a condition that no longer depends on the value. The quote must come first: `true or false` in prose does not hit, and neither does `'yes' or 'no'`.
 - `union select` is also English: "trade union select committee", in any capitalization and across a line break. A search box on a news or politics site can hit it.
 - `sqli.inline-comment` (`/**/`) is query only, because an empty comment is normal in posted CSS and JavaScript.
 - A quote right before a line comment (`'--`, `')--`, `';--`) is how an injected value ends the statement. A body that quotes a command-line flag (`'--force'`) hits `sqli.quote-comment-body`. `'#` and `'/*` are query only, because `href='#'` and JavaScript comments are normal in posted markup.
+- `'='` is one quoted value compared with another (`'1'='1`, `'a'='a`), in the query only. A search for quoted words (`'cat' and 'dog'`) does not hit; `' and (select` and `' or (select` are the same test written with a subquery.
 
 **`traversal` — path traversal and local file inclusion.** Path, query and body. In the path, one `/../` is enough: a browser resolves dot segments before it sends, so a path that still has one was written by hand. In the query and body the pattern is two levels (`../../`), because one level is an ordinary relative link. Also the file names every traversal probe asks for (`/etc/passwd`, `win.ini`, `WEB-INF/`), the zero byte, and the stream wrappers used for file inclusion (`php://` and the like).
 - A rich-text body with relative links two levels deep (`../../images/a.png`) hits `traversal.dotdot-slash-twice-body`.
 - A body or query that discusses system files by name hits `etc-passwd` and the others.
+- A `..` segment with a space after it, between two separators (`/.. /`, `\.. \`, and the two mixed forms), is the same segment to a system that drops the space at the end of a name. Query and body. An ellipsis in a sentence (`Thanks... / see you`) has no separator before it and does not hit.
+- In the query one `..` segment between two separators (`/../`, `\..\`, and the two mixed forms) is a pattern too: a relative link starts with `../` and has no separator before it, so `?next=../reports/q3.html` does not hit. These four are query only, because a posted error report can carry an unresolved source path.
 
 **`ssi` — Server Side Includes.** Query and body. The `exec`, `include` and `echo` directives. SPEC section 18 says an include that only returns a file is not a case by itself; the directive arriving *in a request* is still not something a visitor sends.
 - A site whose editors write SSI pages through a web form will hit this in the body.
@@ -823,18 +932,26 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 
 **`cmdi` — command injection.** Query and body. Shell paths (`/bin/sh`, `cmd.exe`), command substitution around a probe word (`$(id)`, `` `whoami` ``), and a probe word straight after a separator (`;whoami`, `| uname -a`, `; curl `).
 - `$(` is query only: posted JavaScript uses it. `;id` and `|id` are patterns only with what follows them (`;id;`, `|id|`, `;id `, `;id&`), because a pattern cannot be tied to the end of a value and a bare `;id` would match `;identity`. A query whose last value ends in `;id` is not caught.
+- A value that names a field or a command in backquotes (`` `id` ``, `` `whoami` ``) hits the substitution patterns: the same bytes run the command on a command line, and nothing around them tells the two apart. A table whose column is called Type (`| Type | Default |`) does not hit `pipe-sp-type-arg`: the command has no argument there.
 - A site where people post shell scripts or command lines (documentation with a feedback form, a support desk, a paste service) will hit this category in the body. `/bin/bash` in a posted script's first line is the usual one.
 
 **`xxe` — XML external entities.** Query and body. An entity or document type with a `SYSTEM` identifier that is a file, a stream wrapper or a URL; a parameter entity; XInclude. Plain `<!DOCTYPE` and plain `<!ENTITY` are not patterns: uploaded SVG and office files carry them.
+- A `SYSTEM` identifier that is a local path is a pattern as well: one that starts with `/`, `\`, `c:` or `.`. A document type that names its DTD by a bare file name (`SYSTEM "order.dtd"`) does not hit.
 - `xxe.system-http-dquote` and `-squote` hit a legitimate document that names its DTD by URL. cXML purchase orders do exactly that (`<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/...">`). A site that receives cXML or a similar format must set those two patterns to `alert_only`.
 
-**`ssrf` — server-side request forgery indicators.** Query and body. Cloud metadata addresses and paths, loopback written as a URL host in the usual spellings, and the schemes `gopher://`, `dict://`, `file://`. This is the request-side half only. The refusal that counts is the egress rule the agent installs in advance (SPEC section 9), which does not depend on a pattern.
+**`ssrf` — server-side request forgery indicators.** Query and body. Cloud metadata addresses, names (`instance-data`, `metadata`) and paths, loopback written as a URL host in the usual spellings, and the schemes `gopher://`, `dict://`, `file://`, `jar:` before a URL and `netdoc:`. The other spellings of a local address (`127.1`, a decimal, octal or hexadecimal number, an IPv4 address carried in an IPv6 one, a name and password before the host) have no list: the front-door rule `ssrf.local-host` reads the host of a URL as the address it names (SPEC section 6.5). A URL of a private network (`http://10.0.0.5/`) is matched in the query only, by the `rfi` digit patterns: a site may be handed the address of a neighbour in a form. This is the request-side half only. The refusal that counts is the egress rule the agent installs in advance (SPEC section 9), which does not depend on a pattern.
 - A development or staging site whose sign-in flow redirects to `http://localhost:3000` hits `ssrf.loopback-name-query`.
 - A site that documents cloud metadata, and takes comments, hits the metadata patterns in the body.
+- `{%` opens a statement block in Jinja, Twig, Liquid and Django templates. Query only: a template editor posts it in its body. The print statement (`{%print`, `{% print`) is matched in the body as well.
+- The Java names are matched as a call, not as a word: `forName('`, `getMethod("`, `loadClass('`, `.getClass()`, `getRuntime()`, `new ProcessBuilder(`, `ScriptEngineManager(`, and the type reference `T(java.`. A search for `ClassLoader` or `forName`, and a posted stack trace (`Class.forName(Class.java:375)`), do not hit. A site where people post Java source will hit them in the body.
 
-**`xss` — cross-site scripting on the way in.** Query and body. `<script`, event attributes written with the leading space they have inside a tag (`␣onerror=`), and common probe shapes. `javascript:` and `<iframe` are query only.
+**`xss` — cross-site scripting on the way in.** Query and body. `<script`, event attributes written with the leading space they have inside a tag (`␣onerror=`), and common probe shapes. The patterns for `javascript:` and `<iframe` are query only.
+- What a site that takes rich text gets by default. In the query every tag is refused: a link has no reason to carry markup. In a body the formatting an editor posts is forwarded (paragraphs, emphasis, headings, lists, tables, links, images, code), and the markup that runs or loads something is refused by the rule `xss.active-markup` (SPEC section 6.5), which is judged in the front door and not by a pattern: a script element, an event handler on any element, a `javascript:`, `vbscript:` or `data:text/html` URL in any attribute, and `iframe`, `frame`, `object`, `embed`, `applet`, `form`, `base`, `link` and `meta` with the attribute that makes them load or post (`src`, `data`, `action`, `href`, `http-equiv`). A pack can arm the rule `alert_only`, or except it on the path of a page where an editor embeds a video or builds a form; it cannot be narrowed to one element.
 - `<script` is matched in any case (`<SCRIPT`, `<Script`). A content system where signed-in editors save HTML will hit `xss.script-tag-body` and the event attributes whenever a page embeds a script. This is the most likely false positive in the pack. Set the `xss.*-body` patterns to `alert_only` on such a site, or sign a rule part without them.
 - `␣onload=` needs the space, so `?onload=initMap` on a script URL does not hit.
+- `"><` and `'><` are a quote that ends an attribute followed by a new tag, whatever the tag is. Query only: posted markup has them between any two tags.
+- Markup in the query string: a closing tag (`</`) and the plain formatting and layout tags (`<b>`, `<i>`, `<h1`, `<div`, `<span`, `<table` and the like). Query only: a form that takes formatted text posts them in its body, and a link has no reason to carry them. A comparison typed into a search box (`a < b and b > c`) does not hit.
+- `&lt;script`, `&#60;script` and `&#x3c;script` are a script tag written as character references, which a parser on the server turns back into the tag. Query and body. A site where people post escaped HTML source will hit them in the body.
 
 **`scanner` — known scanner user agents.** `User-Agent` only. The default product token of common scanning tools.
 - These are trivially changed by whoever runs the tool. A hit says an unmodified tool was pointed at the site; no hit says nothing.
@@ -896,6 +1013,8 @@ False positives:
 - **A comment longer than 64 bytes, or one that never closes.** It stays in the copy as written, so `union/*` + 80 bytes + `*/select` passes the pattern. The operating-system signals in SPEC section 9 (a shell, a new file, a forbidden statement in an audit log) do not depend on spelling and still open the case.
 - **Other comment styles.** Only `/*...*/` is folded. `--` and `#` to the end of a line are not.
 - **Default admin paths** (section 18) are not in this file. They need their own indicators and their own corpus lines.
+- **A tag with attributes none of which has a value, for a pattern that names the tag alone.** `<b x>` is not found by `<b>`: the same shape is a comparison or a shift in code (`a<b c>d`).
+- **A tag pattern with an attribute, when the tag carries other attributes first and the pattern names two.** The markup view writes the tag name before each attribute; a pattern names one.
 - **Remote file inclusion by host name.** See the `rfi` note: a URL with a named host in an ordinarily named parameter is left to the egress rule.
 - **Serialized data the markers do not name**: Python pickle, a PHP object with ten or more properties, a Java or .NET stream that is compressed or encrypted before it is encoded, and any gadget class not on the list.
 - **An upload that is not multipart**, or whose script content is inside an archive or an image's metadata in a spelling the content patterns do not name. The file-system signals in SPEC section 9 are the control for a script that lands in a web directory.
@@ -949,8 +1068,9 @@ So the week is for reading the daily case. For each id that fired on your own tr
 
 - Keep indicators short (the test caps a pattern at 32 bytes) and inert. Do not add a request that works on its own.
 - Write the decoded form, in lower case unless the indicator has a usual spelling (`WEB-INF/`), with one space where whitespace goes. Do not add a second pattern for another case or spacing of the same bytes; the test fails on two patterns that fold to the same bytes in one place.
-- A pattern that is nothing but whitespace or a comment (`/**/`) is matched exactly only, not folded: folded it would be one space.
+- A pattern that is nothing but whitespace is matched exactly only, not folded: folded it would be one space. A pattern that is a comment (`/**/`) or opens one (`'/*`) is not in the folded copy, where a comment is a space; it is matched as sent and on the copy folded with its comments kept.
 - Add a row to the category table here; the test fails on a pattern with no row.
+- Make a pattern narrower only as far as `testdata/refused.txt` stays refused, and add the form the new pattern is for to that file. Add the ordinary value you were worried about to `testdata/ordinary.txt`. Both are checked by `go test ./internal/frontdoor -run 'Refused|Ordinary'`.
 - Add a line to `testdata/indicators.txt` for a new category, and add the ordinary request you were worried about to `testdata/benign.txt`. The corpus format is at the top of each file; a `BODYESC` field holds a body with line breaks or bytes outside text (a multipart upload, the first bytes of an image).
 - A pattern may hold bytes outside ASCII (`deser.java-stream-magic` does). They are matched as they are; only ASCII letters are folded.
 - A new or renamed id starts its own observe period on every host. An unchanged id does not.

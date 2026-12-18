@@ -1242,6 +1242,13 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 					}
 				}()
 				continue
+			case wire.RulesGet:
+				go func() {
+					if line := n.rulesGot(ctx, m); line != nil && ctx.Err() == nil {
+						writeLine(line)
+					}
+				}()
+				continue
 			}
 			select {
 			case queue <- queued{deliveredKey(string(line)), m}:

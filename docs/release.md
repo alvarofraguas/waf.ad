@@ -62,6 +62,17 @@ Two version tags on one commit are refused too: the go command stamps the higher
 
 `-trimpath` removes build-machine paths, `-ldflags "-X web-edge-agent/internal/build.Version=TAG -buildid="` sets the stamp and empties the build id, `CGO_ENABLED=0` leaves out the host C toolchain, and the Go toolchain is the one exact version pinned in `go.mod`. The commit and its time come from git. Nothing else enters a file. `scripts/release_test.go` builds the tree in two places with separate build caches and compares SHA-256; CI does it on two operating systems.
 
+## Publishing a rules update
+
+Between two releases the pattern list reaches hosts as a rules update (SPEC section 11.6). It is signed on the operator's machine with the release key and committed to `main`, where hosts read it once a day:
+
+```sh
+packsign sign-rules -key RELEASE.key -rule packs/rules/core.json -sequence N -out packs/rules/core.rules
+packsign verify-rules -pub release.pub -rules packs/rules/core.rules
+```
+
+`N` is one more than the sequence of the file it replaces (`verify-rules` prints it). The file holds the patterns of `core.json` and nothing else. A host takes it only when the number is higher than the one it has, the signature verifies with the `rules.pub` its installer placed, and its front door can load the patterns. A pattern that needs a front door newer than the host's is refused by that host as a whole, in one case, so a pattern place or a field a release adds goes out with that release, not before it.
+
 ## Verifying a release
 
 The release public key is `release.pub` (a PEM file from `packsign keygen`). Its SHA-256 is pinned in the install scripts (`deploy/linux/verify-release.sh`, `deploy/windows/wea-common.ps1`):

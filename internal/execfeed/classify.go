@@ -34,6 +34,10 @@ const (
 	// starts it.
 	ClassTransfer Class = "transfer"
 	ClassDBClient Class = "database_client"
+	// ClassSurvey is a tool that tells who the process is and what the host
+	// runs: the first thing asked of a service that was made to run a
+	// command. Like a transfer tool, it counts when a web worker starts it.
+	ClassSurvey Class = "host_survey"
 )
 
 // classes is keyed by image name as imageName returns it: lower case, no
@@ -48,6 +52,10 @@ var classes = map[string]Class{
 	"mysql": ClassDBClient, "mariadb": ClassDBClient, "psql": ClassDBClient, "sqlcmd": ClassDBClient,
 	"sqlite": ClassDBClient, "sqlplus": ClassDBClient, "mysqldump": ClassDBClient, "pg_dump": ClassDBClient,
 	"mongo": ClassDBClient, "mongosh": ClassDBClient,
+	"id": ClassSurvey, "whoami": ClassSurvey, "uname": ClassSurvey, "ps": ClassSurvey, "ss": ClassSurvey,
+	"netstat": ClassSurvey, "ifconfig": ClassSurvey, "getent": ClassSurvey, "last": ClassSurvey,
+	"lastlog": ClassSurvey, "systeminfo": ClassSurvey, "ipconfig": ClassSurvey, "tasklist": ClassSurvey,
+	"quser": ClassSurvey, "nltest": ClassSurvey, "net": ClassSurvey,
 }
 
 // ClassOf returns the class of an image for the shell rule, if it has one.
@@ -214,9 +222,10 @@ func (c *Classifier) Classify(ev Event) (Signal, bool) {
 		if !ok || c.OnBaseline(u.Product, ev.Exe) {
 			return Signal{}, false
 		}
-		// A transfer tool counts when a web worker starts it. A parent that
-		// can no longer be named is not taken to be harmless.
-		if class == ClassTransfer && ev.ParentExe != "" && !u.worker(ev.ParentExe) {
+		// A transfer tool or a host survey tool counts when a web worker
+		// starts it. A parent that can no longer be named is not taken to
+		// be harmless.
+		if (class == ClassTransfer || class == ClassSurvey) && ev.ParentExe != "" && !u.worker(ev.ParentExe) {
 			return Signal{}, false
 		}
 		sig.Kind, sig.Class = SignalShell, class

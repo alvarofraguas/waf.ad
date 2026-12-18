@@ -1006,6 +1006,9 @@ type txn struct {
 	// or judged this request; the reject log uses them.
 	lastRule   string
 	lastAction cases.Action
+	// reflect holds the markup this request carries, for the response to
+	// be searched for (reflect.go). Nil when it carries none.
+	reflect *reflection
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1117,22 +1120,53 @@ func fieldValue(fields []Field, names []string) string {
 
 // emptyPassword reports a sign-in that names an account and carries a
 // password field with nothing in it, or only white space. A form that has
-// another password field with a value is not one.
+// another password field with a value is not one. A password field sent
+// twice under one name, once empty and once with a value, is one: web
+// servers do not agree on which of the two the page is handed. Names are
+// compared without regard to case, as some servers read them.
 func emptyPassword(fields []Field, accounts []string) bool {
 	if fieldValue(fields, accounts) == "" {
 		return false
 	}
-	empty := false
+	type state struct{ empty, filled bool }
+	var names []string
+	seen := map[string]*state{}
 	for _, f := range fields {
 		if !passwordField(f.Name) {
 			continue
 		}
-		if len(bytes.TrimSpace(f.Value)) > 0 {
-			return false
+		name := strings.ToLower(f.Name)
+		st := seen[name]
+		if st == nil {
+			st = &state{}
+			seen[name] = st
+			names = append(names, name)
 		}
-		empty = true
+		switch {
+		case f.Key:
+			// The key of a JSON member: its value is the next entry.
+		case len(bytes.TrimSpace(f.Value)) == 0, f.Bare && string(f.Value) == "null":
+			st.empty = true
+		default:
+			st.filled = true
+		}
 	}
-	return empty
+	filled := false
+	for _, name := range names {
+		st := seen[name]
+		if st.empty && st.filled {
+			return true
+		}
+		filled = filled || st.filled
+	}
+	return len(names) > 0 && !filled
+}
+
+// patternAccount reports a sign-in whose account is a search pattern and
+// not a name: it holds a wildcard or a parenthesis, which a directory or a
+// database reads as "any account". No account name is written with one.
+func patternAccount(fields []Field, accounts []string) bool {
+	return strings.ContainsAny(fieldValue(fields, accounts), "*()")
 }
 
 // noPassword reports a sign-in that names an account and carries no
@@ -1153,8 +1187,15 @@ func noPassword(fields, query []Field, accounts []string) bool {
 
 // passwordField reports whether a field is named as a password. Only the
 // last part of a name a framework builds from several is read:
-// "ctl00$Main$Password" and "user[password]" are "password".
+// "ctl00$Main$Password" and "user[password]" are "password". The name is
+// read exactly as it was sent. One with white space at an end, a control
+// byte, or a percent escape still in it after decoding is another name to
+// the page behind the front door, which finds no password under it; it is
+// not a password field here either.
 func passwordField(name string) bool {
+	if oddFieldName(name) || escapeLeft(name) {
+		return false
+	}
 	name = strings.ToLower(strings.TrimRight(name, "]"))
 	if i := strings.LastIndexAny(name, "$.[:"); i >= 0 {
 		name = name[i+1:]
@@ -1209,6 +1250,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	attemptCounted := marks[MarkReset] || marks[MarkCreate]
 	authPath := failureCounted || attemptCounted
 	queryFields := formFields([]byte(req.RawQuery))
+	tx.reflect = tx.reflect.remember(queryFields, false)
 	// An attempt is what the login counters count and reject_auth refuses:
 	// a state-changing request, and also any other that carries
 	// credentials, in an Authorization header or an account field in the
@@ -1322,6 +1364,16 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 	}
 
+	// The shape of a field name (fieldname.go).
+	for _, f := range queryFields {
+		if oddFieldName(f.Name) {
+			if tx.judge(RuleFieldName, cases.Reject, cases.SourceFrontDoor, "query") {
+				refused = true
+			}
+			break
+		}
+	}
+
 	// The shape of a value (valueshape.go): the path and the query, decoded
 	// once and twice.
 	shapes := valueShapes(nil, decodeTwice([]byte(req.Path), false))
@@ -1363,6 +1415,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		if tx.judge(RuleLoginEmpty, cases.AlertOnly, cases.SourceFrontDoor, "") {
 			refused = true
 		}
+	}
+	if marks[MarkLogin] && patternAccount(queryFields, cfg.AccountFields) &&
+		tx.judge(RuleLoginPattern, cases.Reject, cases.SourceFrontDoor, "") {
+		refused = true
 	}
 
 	if changing {
@@ -1492,13 +1548,21 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	siteKey := s.siteKey.Load()
 	keyRejects := siteKey != nil && cfg.action(RuleSiteKey, cases.Reject, cases.SourceFrontDoor) == cases.Reject ||
 		cfg.action(RulePrivateKey, cases.AlertOnly, cases.SourceFrontDoor) == cases.Reject
-	opt := RewriteOptions{Identity: authPath && rt.failure != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
+	opt := RewriteOptions{Identity: authPath && rt.failure != nil || tx.reflect != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
 	if cfg.ForwardHeader {
 		opt.ForwardFor = tx.src.String()
 		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
 	}
 	scan := rt.matcher.NewBodyScan()
+	// A pattern judged by its place (place.go) is held back while the body
+	// may still be held, and reported at once from the moment it is not.
+	scan.Defer()
+	holding := true
+	streaming := false
 	bodyHits := func() bool {
+		if !holding {
+			scan.Release()
+		}
 		hit := false
 		for _, h := range scan.New() {
 			if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
@@ -1516,8 +1580,6 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		reserved = 0
 	}
 	defer release()
-	holding := true
-	streaming := false
 	const step = 16 << 10
 	// unheld is called when a body cannot be held. On a path that refuses
 	// such a body it returns true and the request is refused before the web
@@ -1666,6 +1728,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					}
 				}
 				if !holding {
+					// What was held back is judged before the web server
+					// is sent the first byte.
+					if bodyHits() {
+						if streaming {
+							return abort()
+						}
+						return refuse(403, "request refused")
+					}
 					if !streaming {
 						if err := startStream(); err != nil {
 							cs.dropBackend()
@@ -1729,6 +1799,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			}
 			tx.flags |= FlagStreamed
 			s.Stats.Streamed.Add(1)
+			scan.Release()
 			if bodyHits() || refused {
 				return refuse(403, "request refused")
 			}
@@ -1767,10 +1838,29 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					refused = true
 				}
 			}
+			// The name of a field of a form or of a multipart body. The
+			// key of a JSON member is data, and a body of any other
+			// type (text, XML, a file) has no field names: its lines
+			// are not names.
+			for _, f := range fields {
+				if f.Key || !namedFields(ct) {
+					break
+				}
+				if oddFieldName(f.Name) {
+					if tx.judge(RuleFieldName, cases.Reject, cases.SourceFrontDoor, "body") {
+						refused = true
+					}
+					break
+				}
+			}
+			// plain: the body is read in no copy but its own and its
+			// fields'.
+			plain := charset != charsetWide && req.Get("Content-Encoding") == ""
 			for _, f := range fields {
 				if cfg.Base64Fields.has(f.Name) {
 					if d, ok := decodeBase64(f.Value); ok {
 						scan.View(d)
+						plain = false
 					}
 				}
 				if tokenNoAlg(string(f.Value)) && !noAlg {
@@ -1789,17 +1879,27 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 			forbidden(fields)
+			if tx.reflect = tx.reflect.remember(fields, true); tx.reflect != nil {
+				opt.Identity = true
+			}
 			if marks[MarkLogin] && emptyPassword(fields, cfg.AccountFields) {
 				tx.account = fieldValue(fields, cfg.AccountFields)
 				if tx.judge(RuleLoginEmpty, cases.AlertOnly, cases.SourceFrontDoor, "") {
 					refused = true
 				}
 			}
+			if marks[MarkLogin] && patternAccount(fields, cfg.AccountFields) &&
+				tx.judge(RuleLoginPattern, cases.Reject, cases.SourceFrontDoor, "") {
+				refused = true
+			}
 			if marks[MarkLogin] && changing && noPassword(fields, queryFields, cfg.AccountFields) {
 				tx.account = fieldValue(fields, cfg.AccountFields)
 				if tx.judge(RuleLoginNoPassword, cases.AlertOnly, cases.SourceFrontDoor, "") {
 					refused = true
 				}
+			}
+			if !plain || !scan.Excuse(held, fields) {
+				scan.Release()
 			}
 			if bodyHits() || refused {
 				return refuse(403, "request refused")
@@ -1989,12 +2089,31 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if scanText && isHTML(resp.Get("Content-Type")) {
 		scripts = &scriptScanner{}
 	}
+	echo := tx.reflect
+	if !scanText || !isHTML(resp.Get("Content-Type")) {
+		echo = nil
+	}
 	var out []byte
 	for {
 		cs.backend.SetReadDeadline(time.Now().Add(s.opt.BackendTimeout))
 		n, err := body.Read(cs.buf)
 		if n > 0 {
 			window := cs.buf[:n]
+			if echo != nil {
+				if i := echo.scan(window); i >= 0 {
+					// Markup from the query is refused each time it
+					// is written back. Markup from a body is reported
+					// once for a path, and refused when the pack arms
+					// it: a page that shows an editor what they just
+					// saved does the same.
+					if !echo.body[i] {
+						cut = tx.judge(RuleReflected, cases.Reject, cases.SourceFrontDoor, "query") || cut
+					} else if tx.respRule(RuleReflectedBody, RuleReflectedBody+"\x00"+volumePath, "found", "body") {
+						cut = true
+					}
+					echo = nil
+				}
+			}
 			if scanFailure {
 				failState = rt.failure.scan(failState, window, func(int32) { failed = true })
 			}

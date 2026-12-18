@@ -41,6 +41,10 @@ var whereSuffix = map[string]string{"path": "-path", "query": "-query", "query-e
 
 var whitespaceRun = regexp.MustCompile(`[ \t\r\n\v\f]+`)
 
+// needsArgument is the folded form of a command pattern the matcher finds
+// only with an argument after it: a separator, "type" and a space.
+var needsArgument = regexp.MustCompile(`^[|&] ?type $`)
+
 // folded is the case and whitespace folding the matcher applies to a pattern.
 func folded(match []byte) string {
 	return whitespaceRun.ReplaceAllString(strings.ToLower(string(match)), " ")
@@ -418,8 +422,8 @@ func escapeAll(data []byte) string {
 
 // TestEveryPatternMatchesInAnyCase is the guard for the upper-case duplicates
 // this pack no longer carries: every pattern, written in upper case, in lower
-// case, and with each space widened to a run, still hits under its own id in
-// its own place.
+// case, with each space widened to a run, and inside an inline comment,
+// still hits under its own id in its own place.
 func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 	rule := loadCore(t)
 	m := frontdoor.NewMatcher(rule.Patterns)
@@ -427,8 +431,8 @@ func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 		if strings.Contains(p.ID, "-uc-") {
 			t.Errorf("pattern %s: an upper-case duplicate; the matcher folds case", p.ID)
 		}
-		if strings.TrimSpace(folded(p.Match)) == "" || bytes.Contains(p.Match, []byte("/*")) {
-			continue // matched exactly only (README, "Changing the pack")
+		if strings.TrimSpace(folded(p.Match)) == "" {
+			continue // nothing but white space: matched exactly only (README, "Changing the pack")
 		}
 		if p.Where == "method" {
 			// A method is matched as sent: methods are case-sensitive
@@ -443,10 +447,30 @@ func TestEveryPatternMatchesInAnyCase(t *testing.T) {
 			}
 			continue
 		}
+		text := p.Match
+		if category(p.ID) == "cmdi" && needsArgument.MatchString(folded(text)) {
+			// Found with the argument the command needs (README, "How
+			// a pattern is matched").
+			text = append(bytes.Clone(text), "notes"...)
+		}
 		spellings := map[string][]byte{
-			"upper case":    asciiCase(p.Match, true),
-			"lower case":    asciiCase(p.Match, false),
-			"spaces as run": bytes.ReplaceAll(asciiCase(p.Match, true), []byte(" "), []byte(" \t ")),
+			"upper case":    asciiCase(text, true),
+			"lower case":    asciiCase(text, false),
+			"spaces as run": bytes.ReplaceAll(asciiCase(text, true), []byte(" "), []byte(" \t ")),
+		}
+		if p.Where != "query-end" {
+			// Inside an inline comment, which the folded copy reads as one
+			// space. A pattern for the end of a value cannot stand there:
+			// the comment's own end follows it.
+			spellings["upper case in a comment"] = []byte("/*" + string(asciiCase(text, true)) + "*/")
+			spellings["upper case in a comment with text"] = []byte("/* a " + string(asciiCase(text, true)) + " b */")
+			spellings["upper case between comments"] = []byte("/* a */" + string(asciiCase(text, true)) + "/* b */")
+		}
+		if f := folded(text); p.Where == "query" && category(p.ID) == "xss" && (f == "javascript:" || f == "vbscript:") {
+			// A script scheme of the query is judged by its place: after
+			// a word and a space, with a space after its colon, it is a
+			// word of a sentence (README, "How a pattern is matched").
+			delete(spellings, "upper case in a comment with text")
 		}
 		for name, spelled := range spellings {
 			var raw string
@@ -531,4 +555,160 @@ func TestSiteShowsTheCountsOfCoreJSON(t *testing.T) {
 			t.Errorf("site/%s does not give the total of %d patterns", page, len(core.Patterns))
 		}
 	}
+}
+
+var tagPattern = regexp.MustCompile(`^<([a-z][a-z0-9:._-]*)( ?)([^ >][^>]*)?(>?)$`)
+
+// TestTagPatternsHoldForEverySpellingOfTheTag: HTML lets a tag be written
+// in more ways than a pattern lists. After the name a "/" stands where a
+// space would, as do a tab, a line break and a form feed, alone or several;
+// the name is in any case; the attributes come in any order. Every pattern
+// that names a tag hits under its own id for each of them.
+func TestTagPatternsHoldForEverySpellingOfTheTag(t *testing.T) {
+	rule := loadCore(t)
+	m := frontdoor.NewMatcher(rule.Patterns)
+	tags := 0
+	for _, p := range rule.Patterns {
+		parts := tagPattern.FindStringSubmatch(string(p.Match))
+		if parts == nil || p.Where != "query" && p.Where != "body" {
+			continue
+		}
+		tags++
+		name, rest, closed := parts[1], parts[3], parts[4] == ">"
+		mixed := strings.ToUpper(name[:1]) + name[1:]
+		var spellings []string
+		switch {
+		case closed:
+			// A tag with no attribute.
+			for _, sep := range []string{"/", " ", "\t", "\f", " / "} {
+				spellings = append(spellings, "<"+name+sep+">", "<"+strings.ToUpper(name)+sep+">")
+			}
+			// With attributes, one of them with a value.
+			spellings = append(spellings, "<"+name+` class="a">`, "<"+strings.ToUpper(name)+"/ID=a data-b>", "<"+name+" data-b\tstyle = 'c > d'>")
+		default:
+			if rest == "" {
+				rest = "z=1"
+			}
+			for _, sep := range []string{"/", "\t", "\n", "\f", "//", "/\t/", "\n\f \t"} {
+				spellings = append(spellings, "<"+name+sep+rest, "<"+strings.ToUpper(name)+sep+strings.ToUpper(rest), "<"+mixed+sep+rest)
+			}
+			if parts[3] != "" {
+				// An attribute the pattern names, after another one.
+				spellings = append(spellings, "<"+name+" y=1 "+rest, "<"+name+"/y=\"1\"/"+rest, "<"+strings.ToUpper(name)+"\ty='1'\n"+strings.ToUpper(rest),
+					"<"+name+" y "+rest, "<"+name+" x=1 y=\"a > b\" "+rest)
+			}
+		}
+		for _, spelled := range spellings {
+			var raw string
+			switch p.Where {
+			case "query":
+				raw = "GET /a?v=" + escapeAll([]byte(spelled)) + " HTTP/1.1\r\nHost: " + fixtureHost + "\r\n\r\n"
+				if strings.ContainsAny(spelled, "\r\n") {
+					continue // a line break in a query is refused before any pattern
+				}
+			case "body":
+				body := "v=" + escapeAll([]byte(spelled))
+				raw = "POST /a HTTP/1.1\r\nHost: " + fixtureHost + "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+					strconv.Itoa(len(body)) + "\r\n\r\n" + body
+			}
+			for _, window := range []int{1 << 16, 5} {
+				hit := false
+				for _, h := range match(t, m, recorded{label: p.ID, raw: []byte(raw)}, window) {
+					hit = hit || h.ID == p.ID
+				}
+				if !hit {
+					t.Errorf("pattern %s, written %q, window %d: no hit", p.ID, spelled, window)
+				}
+			}
+		}
+	}
+	if tags < 40 {
+		t.Fatalf("only %d tag patterns found in core.json", tags)
+	}
+
+	// An event handler attribute after a "/" or with white space around
+	// its "=", and text that is not a tag.
+	for value, want := range map[string]string{
+		`<q a="1"/onerror=z>`:  "xss.event-onerror",
+		"<q/onload = z>":       "xss.event-onload",
+		"<q a=1 onfocus\t=z>":  "xss.event-onfocus",
+		"<q/ONMOUSEOVER=z>":    "xss.event-onmouseover",
+		"a x<y/z b":            "",
+		"1 < 2 / 3":            "",
+		"<3 and a/onerror=1":   "",
+		"if a<b and c>d then":  "",
+		"see /docs/onload=yes": "",
+		"z = x<<s | y>>t":      "",
+		"<I WITH GRAVE> 8A.53": "",
+		"T<S extends string>":  "",
+		"if a<b and c>d or e":  "",
+	} {
+		for _, place := range []string{"query", "body"} {
+			raw := "GET /a?v=" + escapeAll([]byte(value)) + " HTTP/1.1\r\nHost: " + fixtureHost + "\r\n\r\n"
+			if place == "body" {
+				body := "v=" + escapeAll([]byte(value))
+				raw = "POST /a HTTP/1.1\r\nHost: " + fixtureHost + "\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+					strconv.Itoa(len(body)) + "\r\n\r\n" + body
+			}
+			got := ids(match(t, m, recorded{raw: []byte(raw)}, 1<<16))
+			if want == "" && len(got) != 0 {
+				t.Errorf("%q in the %s: hit %v", value, place, got)
+			}
+			if want != "" && !strings.Contains(strings.Join(got, " "), want+"-"+place) {
+				t.Errorf("%q in the %s: no %s hit, got %v", value, place, want, got)
+			}
+		}
+	}
+}
+
+// BenchmarkMatch measures the match of one request against core.json: the
+// head of a GET with a query, and a form body of four kilobytes, without and
+// with an inline comment in it. It is a measurement, not a gate.
+func BenchmarkMatch(b *testing.B) {
+	data, err := os.ReadFile("rules/core.json")
+	if err != nil {
+		b.Fatal(err)
+	}
+	var rule pack.RulePart
+	if err := json.Unmarshal(data, &rule); err != nil {
+		b.Fatal(err)
+	}
+	m := frontdoor.NewMatcher(rule.Patterns)
+	head := &frontdoor.Request{Method: "GET", Host: fixtureHost, Path: "/shop/items", RawQuery: "category=shoes&sort=price&page=2&q=red+running+shoes+size+42"}
+	text := strings.Repeat("title=Quarterly+report&note=The+figures+for+the+third+quarter+are+attached%2C+see+page+4.&", 46)
+	for name, body := range map[string][]byte{
+		"body-4k":         []byte(text),
+		"body-4k-comment": []byte(text[:2000] + "a=/*+draft+*/&" + text[2000:]),
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.SetBytes(int64(len(body)))
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				scan := m.NewBodyScan()
+				scan.Write(body)
+				scan.Finish()
+				if len(scan.Hits()) != 0 {
+					b.Fatalf("hits %v", scan.Hits())
+				}
+			}
+		})
+	}
+	b.Run("head", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if hits := m.MatchHead(head); len(hits) != 0 {
+				b.Fatalf("hits %v", hits)
+			}
+		}
+	})
+	commented := *head
+	commented.RawQuery += "&note=a+/*+draft+*/+b"
+	b.Run("head-comment", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if hits := m.MatchHead(&commented); len(hits) != 0 {
+				b.Fatalf("hits %v", hits)
+			}
+		}
+	})
 }

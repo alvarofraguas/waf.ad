@@ -113,6 +113,7 @@ func selfItems(ctx context.Context, env *Env, cfg *Config, dir string) map[strin
 		}
 	}
 	add("key:"+FilePublicKey, filepath.Join(dir, FilePublicKey))
+	add("key:"+FileRulesKey, filepath.Join(dir, FileRulesKey))
 	switch env.GOOS {
 	case "linux":
 		units := filepath.Join(env.root(), filepath.FromSlash(strings.TrimPrefix(egress.SystemdDir, "/")))

@@ -566,6 +566,8 @@ func DecodeFromAgent(line []byte) (any, error) {
 		return decodeBig[Advise](line, MaxBig)
 	case TypeCVELookup:
 		return decodeBig[CVELookup](line, MaxBig)
+	case TypeRulesGet:
+		return decodeBig[RulesGet](line, MaxLine)
 	}
 	return nil, drop("not a message from the agent")
 }
@@ -603,6 +605,8 @@ func DecodeFromNotifier(line []byte) (any, error) {
 		return decodeBig[Advised](line, MaxBig)
 	case TypeCVELooked:
 		return decodeBig[CVELooked](line, MaxBig)
+	case TypeRulesGot:
+		return decodeBig[RulesGot](line, MaxBig)
 	}
 	return nil, drop("not a message from the notifier")
 }

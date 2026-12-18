@@ -496,3 +496,24 @@ func TestTransferToolNeedsAWebWorkerParent(t *testing.T) {
 		}
 	}
 }
+
+func TestSurveyToolNeedsAWebWorkerParent(t *testing.T) {
+	c := classifier()
+	for _, exe := range []string{"/usr/bin/id", "/usr/bin/whoami", "/usr/bin/ps", "/usr/bin/ss", `C:\Windows\System32\net1.exe`} {
+		ev := Event{Kind: KindExec, Unit: "apache2.service", Exe: exe, ParentExe: "/usr/lib/jvm/java-17/bin/java", PID: 10, PPID: 9}
+		if sig, ok := c.Classify(ev); !ok || sig.Class != ClassSurvey || sig.Kind != SignalShell {
+			t.Fatalf("%s from a web worker: %+v ok=%v", exe, sig, ok)
+		}
+		// Started by a shell, the shell is what the rule is about.
+		ev.ParentExe = "/usr/bin/dash"
+		if _, ok := c.Classify(ev); ok {
+			t.Fatalf("%s from a program that is not a web worker is not the shell rule", exe)
+		}
+	}
+	for _, exe := range []string{"/usr/bin/cat", "/usr/bin/ls", "/usr/bin/hostname", "/usr/bin/identify"} {
+		ev := Event{Kind: KindExec, Unit: "apache2.service", Exe: exe, ParentExe: "/usr/sbin/apache2", PID: 10, PPID: 9}
+		if _, ok := c.Classify(ev); ok {
+			t.Fatalf("%s has no class", exe)
+		}
+	}
+}

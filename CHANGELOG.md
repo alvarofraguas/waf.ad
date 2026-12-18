@@ -1,5 +1,190 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A redirect is read as a browser reads it.** The redirect check
+  (`response.location`) now finds the host in every form a browser takes
+  one from: two or more slashes or backslashes in any mix at the start
+  (`//host`, `////host`, `/\host`), a scheme of the web followed by any
+  number of slashes or by none (`https:host`), in any case, with a tab or
+  a line break inside the value, with spaces or control bytes around it,
+  with a name before an `@`, and with percent-encoded bytes in the host.
+  An address whose host cannot be read is reported and, when the rule is
+  armed, refused. The address of a `Refresh` header is judged as a
+  `Location` is, and the host of a script (`response.script-host`) is read
+  the same way. A path of the site (`/path//double`, `/a?next=//x`, `?q`)
+  is a path as before.
+- **Tag patterns hold for every spelling of a tag.** The patterns of the
+  `xss` category, and any pattern that holds a tag, are matched on one more
+  normalized copy, the markup view, read as an HTML parser reads a start
+  tag: after the name a `/` is the space before an attribute, as a tab, a
+  line break and a form feed are; white space around the `=` of an
+  attribute is dropped; and the attribute a pattern names is found in any
+  order (`<meta content=… http-equiv=…>`). An inline comment is text in
+  this view. The rule part needs no pattern per spelling
+  (`packs/README.md`, "How a pattern is matched").
+- **A pattern holds in any case inside an inline comment.** The
+  normalized copy is folded a second time with its comments kept and
+  matched with the same patterns, in the head and in a body whole or in
+  windows: text that the folded copy reads as the one space of a comment
+  is found in any case, as is a pattern that ends where a comment opens.
+  A request with no `/*` pays one search for it.
+- **A pattern for a tag alone holds for the tag with attributes.** `<p>`
+  and the other patterns that name a tag with no attribute are found when
+  the tag carries attributes and one of them has a value
+  (`<p class="note">`). A name followed by words and no `=`, as in a shift
+  expression, is left alone.
+- **Rule `xss.active-markup`.** Markup that runs a script or loads or posts
+  elsewhere is refused in the query and in every kind of held body,
+  whatever the element is called: a script element, an event handler on
+  any element (`on` and letters, with a value), a `javascript:`,
+  `vbscript:` or `data:text/html` URL in any attribute (also written with
+  white space, control bytes or character references), and `iframe`,
+  `frame`, `object`, `embed`, `applet`, `form`, `base`, `link` and `meta`
+  with the attribute that makes them load or post. The formatting an
+  editor posts in a body (paragraphs, emphasis, headings, lists, tables,
+  links, images, code) is forwarded, as are the same elements with no such
+  attribute (`List<Object>` in posted code). Refused by default; a pack
+  can arm it, observe it or except it on a path.
+- **A command that needs an argument is found with one.** The `cmdi`
+  patterns for `type` after a separator (`| type `, `& type `) are found
+  when an argument follows, in every spelling, and at the end of a value.
+  Followed by the `|` that ends the command they are not: a table whose
+  column is called Type (`| Type | Default |`) is forwarded.
+- **Two patterns are judged by their place.** `javascript:` in the query
+  is forwarded when it stands there as a word of a sentence and nowhere
+  else (`I use JavaScript: it is everywhere`): after a word and a space,
+  with a space or the end of the value after its colon. At the start of a
+  value, after a quote, `=` or `(`, or followed by anything else, it is
+  refused as before. A drive path in a held body is forwarded when it is
+  the path a browser gives for a chosen file (`C:\fakepath\letter.docx`)
+  or the path of a document in a person's own folders
+  (`C:\Users\Mary\Documents\letter.docx`); every other drive path, one
+  with `..`, a stream, a variable, a shared profile or a file that is not
+  a document, and any drive path in the query or in a body that is not
+  held, is refused as before.
+- **Two recorded sets under the rule part.** `packs/testdata/refused.txt`
+  holds 639 requests the rule part goes on refusing, each read with its
+  body in windows of every size and in four other spellings;
+  `packs/testdata/ordinary.txt` holds 546 values a person types or an API
+  client sends, none of which is refused in the query or in a body. A
+  change to a pattern is checked against both.
+- **Rule `ssrf.local-host`.** A URL whose host is the machine itself or a
+  link-local address is refused however the address is written: `127.1`, a
+  decimal, octal or hexadecimal number, an IPv4 address carried in an IPv6
+  one, `localhost.` and `name.localhost`, full-width digits, a name and a
+  password before the host, any number of slashes after the scheme, and
+  the same URL without its scheme. A URL of another host, a private
+  network among them, is not that shape.
+- **Rule `traversal.unc-local`.** A value that is a UNC path to the machine
+  itself (`\\127.0.0.1\…`, `\\localhost\…`, in any spelling of the
+  address), to a device (`\\?\`, `\\.\`), or to an administrative
+  share of any host (a drive letter and `$`, `admin$`, `ipc$`) is refused,
+  in the query and in every kind of held body. A UNC path to another host
+  and an ordinary share is not that shape. Both rules are refused by
+  default and can be armed, excepted on a path or observed like a pattern.
+- **24 more front-door patterns** (1321 in all), in the `ssti` family: what
+  a Java expression reads of the server it runs on. `System.getenv(`,
+  `System.getProperty(` and `System.getProperties(`; the implicit objects
+  of a JSP expression with a member (`pageContext.`, `requestScope.`,
+  `sessionScope.`, `applicationScope.`) and `header['` in the query;
+  `.getRealPath(`; a name put together with `'.concat('`; and
+  `Character.toString(`. In the query and in the body.
+- **8 more front-door patterns** (1297 in all): the names a cloud gives its
+  metadata service besides the address (`://instance-data`,
+  `://metadata/`), and the `jar:` and `netdoc:` schemes of a URL, in the
+  query and in the body.
+- **Rule `request.field-name`.** A field name of the query, of a form or of
+  a multipart body that begins or ends with white space, or holds a
+  control byte, is refused; a pack may arm the rule `alert_only` or except
+  it on a path. Web servers do not agree on such a name, so the front door and the page
+  behind it may read the request differently. A space inside a name, a
+  bracket or framework name and the key of a JSON document are not that,
+  and a body of another type (plain text, XML, CSV, a file) has no field
+  names.
+- **Sign-in checks read the password field under its name as sent.**
+  `login.empty-password` and `login.no-password` no longer take a field
+  for the password field when its name has white space at an end, a
+  control byte, or a percent escape left after decoding: a sign-in that
+  carries the password only under such a name has no password field. A
+  password field sent twice under one name, once empty and once with a
+  value, and a JSON password of `null`, are a sign-in with an empty
+  password.
+
+- **37 more front-door patterns** (1218 in all). Java reflection and type
+  references written as a call (`forName('`, `getMethod('`, `loadClass('`,
+  `.getClass()`, `getRuntime()`, `T(java.` and others) in the query and the
+  body; one `..` segment between two separators in a query value; one quoted
+  value compared with another, and a quote followed by a subquery; a quote
+  that ends an attribute followed by a new tag. Each is written so that a
+  search for the same words, a relative link and a posted stack trace do
+  not match. The notes in `packs/README.md` say what each one leaves alone.
+
+- **Rules updates.** Between two packs a host now takes the project's
+  current pattern list by itself. Once a day the agent asks the notifier
+  for the published file (`packs/rules/core.rules` of this repository); the
+  agent verifies its signature with `rules.pub`, the release key the
+  installer places, and each front door verifies it again and lays its
+  patterns over those of the pack. An update carries patterns only: every
+  action, threshold and allowlist stays in the operator's signed pack. A
+  pattern an update brings acts at once. Each update that takes force, and
+  each file that is refused, is one `alert_only` case of rule
+  `rules.update`. `rule-updates` 0, in the pack or as a host setting, turns
+  it off; `agent rules -dir DIR [FILE]` shows the update in force or takes
+  a file by hand; `packsign sign-rules` and `verify-rules` write and check
+  one (SPEC section 11.6, `docs/release.md`).
+- **24 more front-door patterns** (1289 in all): a `..` segment with a space
+  after it, and a document type whose `SYSTEM` identifier is a local
+  path.
+- **47 more front-door patterns.** A quote followed by a
+  condition that is always true or always false (`' or true`, `" and false`);
+  a template statement block (`{%`) in the query and its print statement in
+  the body; a script tag written as character references (`&lt;script`,
+  `&#60;script`, `&#x3c;script`); and markup in the query string: a closing
+  tag and the plain formatting and layout tags. The notes in
+  `packs/README.md` say what each one leaves alone.
+- **Markup written back by a page.** When a request value holds an element
+  with text in it and the HTML that answers holds the same element byte for
+  byte, the page wrote it out without encoding it. From the query this is
+  `xss.reflected-markup` and the response is not sent; from a body it is
+  `xss.reflected-markup-body`, reported once for a path and refused when
+  armed. A value written as character references is read both ways. A page
+  that encodes what it writes is not affected. Both rules make the page a
+  candidate for the `escape-output` fix.
+- **`login.pattern-account`.** A sign-in on a marked login path whose
+  account field holds a `*` or a parenthesis is refused: that is a search
+  pattern, not a name.
+- **Shell rule: host survey tools.** A web worker of a site unit that
+  starts `id`, `whoami`, `uname`, `ps`, `ss`, `netstat` and the like (on
+  Windows `systeminfo`, `ipconfig`, `tasklist`, `net` and others) off its
+  baseline is now the shell rule, as a transfer tool is.
+
+- **Code fix: a new kind, `guard-expression`.** A page that evaluates a
+  request value as an expression or as code (an expression language, a
+  script engine, the language's own `eval`, a template built from a value)
+  is now a candidate when a rule of the `ssti` family matches a request for
+  it. The fix adds a strict test of the value before the evaluation and
+  refuses the request that does not pass, removing nothing. It can be armed
+  in `codefix-templates` like the other kinds.
+- **Code fix: the file behind a routed or handed-on request.** A request
+  path that names no file (a route of an application) now leads to the one
+  baseline file that declares that route as a quoted string. A request one
+  site hands on to an application of another site of the host leads to the
+  page below that site, by its `url_base`. Until now only a path that named
+  a file below the site that took the request led to a candidate.
+
+### Fixed
+
+- **Code fix: a page is known by the name it is stored under.** On a file
+  system that does not tell upper case from lower, a request that spelled a
+  page's path in another case led the agent to look the page up under that
+  spelling, find no baseline entry, and open a "file not approved" case for
+  a page that had not changed. The page is now named the way its directory
+  stores it, so the baseline, an approved deploy and a fix in force all
+  know it by one name.
+
 ## 1.0.0-beta.10 (2026-12-16)
 
 ### Added

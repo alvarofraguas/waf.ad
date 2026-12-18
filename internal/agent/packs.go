@@ -29,7 +29,12 @@ import (
 // one or more PEM "PUBLIC KEY" blocks, as "packsign keygen" writes them. A
 // missing file gives no keys.
 func readPublicKeys(dir string) ([]ed25519.PublicKey, error) {
-	path := filepath.Join(dir, FilePublicKey)
+	return readKeyFile(filepath.Join(dir, FilePublicKey))
+}
+
+// readKeyFile reads the PEM public keys of one file. A missing file gives
+// no keys.
+func readKeyFile(path string) ([]ed25519.PublicKey, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

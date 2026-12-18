@@ -52,18 +52,24 @@ const (
 	// RuleLoginNoPassword: a sign-in sent as a body that names an account
 	// and has no password field.
 	RuleLoginNoPassword = "login.no-password"
-	RuleSecondStep      = "login.second-step"
-	RuleSessionSource   = "session.second-source"
-	RuleSessionFixed    = "session.fixation"
-	RuleSessionNeeded   = "session.required"
-	RuleBinding         = "session.binding"
-	RuleAdmin           = "session.admin"
-	RuleField           = "request.forbidden-field"
+	// RuleLoginPattern: a sign-in whose account field holds a wildcard or
+	// a parenthesis: a search pattern in place of a name.
+	RuleLoginPattern  = "login.pattern-account"
+	RuleSecondStep    = "login.second-step"
+	RuleSessionSource = "session.second-source"
+	RuleSessionFixed  = "session.fixation"
+	RuleSessionNeeded = "session.required"
+	RuleBinding       = "session.binding"
+	RuleAdmin         = "session.admin"
+	RuleField         = "request.forbidden-field"
 	// RuleCharset: a body in a character set the front door does not read
 	// (EBCDIC, UTF-7, an unknown name), or a UTF-16 or UTF-32 body too large
 	// to hold and so to decode (review S-09).
 	RuleCharset      = "request.charset"
 	RuleSingleFlight = "request.single-flight"
+	// RuleFieldName: a field name with white space at an end or a control
+	// byte in it (fieldname.go).
+	RuleFieldName = "request.field-name"
 	// The shape of the request path (pathshape.go).
 	RulePathDots       = "request.path-dots"
 	RulePathCookieless = "request.path-cookieless"
@@ -78,6 +84,12 @@ const (
 	RuleHSTS           = "response.hsts"
 	RuleScriptHost     = "response.script-host"
 	RuleDisclosure     = "response.disclosure"
+	// RuleReflected and RuleReflectedBody: an element the request carried,
+	// in its query or in its body, is in the HTML that answers it, written
+	// as markup (reflect.go). Their family is the one a fix that encodes
+	// what a page writes answers.
+	RuleReflected     = "xss.reflected-markup"
+	RuleReflectedBody = "xss.reflected-markup-body"
 	// RuleErrorDetail: the web server sent a detailed error page (IIS,
 	// ASP.NET) through the front door; the detail is the kind.
 	RuleErrorDetail  = "response.error-detail"
@@ -351,8 +363,11 @@ type Config struct {
 	// neither is armed.
 	CSP      string
 	Promoted map[string]bool
-	Arming   map[string]cases.Action
-	Patterns []pack.Pattern
+	// RulesSequence is the sequence of the rules update laid over the
+	// pack's patterns, or 0 for none (SPEC.md section 11.6).
+	RulesSequence uint64
+	Arming        map[string]cases.Action
+	Patterns      []pack.Pattern
 
 	// HTTPS is true when the public listener serves TLS. ForwardHeader is
 	// true where the web server cannot be given the client address as the
@@ -1012,6 +1027,15 @@ func (c *Config) pathRules(cands [][]string) []*PathRule {
 // the signal's exit status says nothing of whether the front door took the
 // pack. These two files do.
 const (
+	// FileRules is the rules update the agent placed in the state
+	// directory, and FileRulesKey the public key it is signed with. Both
+	// are written by the agent, which verified the update before.
+	FileRules    = "rules.update"
+	FileRulesKey = "rules.pub"
+	// FileRulesArrived lists the ids of the patterns that reached this
+	// front door by a rules update before its pack carried them. They
+	// keep acting at once when a later pack carries them too.
+	FileRulesArrived = "rules-arrived.json"
 	// FileInForce is the record the front door writes after each pack it
 	// put in force: the sequence number and the hash of the pack file. The
 	// agent reads it to learn what the front door enforces, and the front
