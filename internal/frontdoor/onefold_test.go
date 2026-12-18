@@ -18,8 +18,9 @@ import (
 )
 
 // There is one fold: rulematch.FoldPattern and the Folder behind it. The
-// check of how much an automated pattern looks for (pack), the sum a hold
-// is kept by (pack and probation.go) and the matcher read a pattern's bytes
+// check of how much an automated pattern looks for and the sum a hold is
+// kept by (rulematch/autorules, which pack and probation.go answer with)
+// and the matcher read a pattern's bytes
 // with it, so a pattern is never accepted, held or matched by two readings.
 
 // foldNames are the names the fold has had in this module.
@@ -27,7 +28,8 @@ var foldNames = map[string]bool{"fold": true, "foldbytes": true, "foldpattern": 
 
 // TestOneFoldInTheSource holds the source to it: outside package rulematch
 // a function with one of the fold's names only hands its arguments to
-// rulematch, and package pack calls no fold but rulematch's.
+// rulematch, and the packages that check and sum an automated pattern
+// (rulematch/autorules and pack) call no fold but rulematch's.
 func TestOneFoldInTheSource(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -84,7 +86,7 @@ func TestOneFoldInTheSource(t *testing.T) {
 				t.Errorf("%s: %s folds by itself; the fold is rulematch's", rel, fn.Name.Name)
 			}
 		}
-		if dir == "internal/pack" {
+		if dir == "internal/pack" || dir == "rulematch/autorules" {
 			ast.Inspect(file, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok {
@@ -113,7 +115,7 @@ func TestOneFoldInTheSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	if checked < 50 || defined < 3 || packCalls < 2 {
-		t.Fatalf("%d files, %d folds in rulematch, %d calls in pack: the walk is looking in the wrong place", checked, defined, packCalls)
+		t.Fatalf("%d files, %d folds in rulematch, %d calls where a pattern is checked and summed: the walk is looking in the wrong place", checked, defined, packCalls)
 	}
 }
 
