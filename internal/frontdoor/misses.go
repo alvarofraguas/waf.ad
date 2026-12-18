@@ -324,7 +324,7 @@ func (t *missDayTable) rule(id string, published bool) *RuleCount {
 		t.own = append(t.own, id)
 	} else {
 		for len(t.rules) >= MaxRuleCounts {
-			if !t.fold() {
+			if !t.giveUp() {
 				return nil
 			}
 		}
@@ -340,16 +340,16 @@ func (t *missDayTable) together() *RuleCount {
 	for t.rules[batch.Own] == nil {
 		if len(t.rules) < MaxRuleCounts {
 			t.rules[batch.Own] = &RuleCount{Rule: batch.Own}
-		} else if !t.fold() {
+		} else if !t.giveUp() {
 			return nil
 		}
 	}
 	return t.rules[batch.Own]
 }
 
-// fold counts the own rule that came last with the others under batch.Own
+// giveUp counts the own rule that came last with the others under batch.Own
 // and frees its place. It reports whether there was one.
-func (t *missDayTable) fold() bool {
+func (t *missDayTable) giveUp() bool {
 	if len(t.own) == 0 {
 		return false
 	}
@@ -1474,16 +1474,11 @@ func matchWindow(value string, match func(string) bool) (window []byte, ok bool)
 	return window, true
 }
 
-// hitCounted reports whether a match of an automated pattern at place adds
-// to the pattern's count of the day, the number that leaves the host in a
-// "hits" record. It does not when the match is somewhere this section never
-// reads: on a path that takes credentials, in a header that is never read
-// (neverShaped), or in a field that is not to be read (fieldUnread). A match
-// in a header counts when a header that is read holds it by itself; one in
-// the query or the body counts when a value that is read holds it by
-// itself, or when the place has no field that is not to be read. A body
-// that was not held whole and split into fields gives no count. What the
-// pattern does as a rule is the same either way.
+// hitCounted reports whether a match of a rule at place is counted: for the
+// count of the day of the rule, for the state of an automated pattern and
+// for everything else of this section that follows a match. It is when it
+// is known that what is read holds the match (counted.go), and never on a
+// path that takes credentials. What the rule does is the same either way.
 func (tx *txn) hitCounted(rule, place string) bool {
 	if tx.flags&FlagAuthPath != 0 {
 		return false
@@ -1504,8 +1499,9 @@ type placedMatch struct {
 
 // matchAt reads where the match of rule at place stands, once for the
 // request: the count of the day, the shape of a refused value and the start
-// of a near record all ask, and the values are matched one time. A match in
-// the body is asked for once the body was read.
+// of a near record all ask, and the place is matched one time. It is asked
+// when the rule is judged, so a match in a body that is still arriving
+// stands where nothing is known, and stays there.
 func (tx *txn) matchAt(rule, place string) placedMatch {
 	for i := range tx.placed {
 		if tx.placed[i].rule == rule && tx.placed[i].place == place {
@@ -1513,6 +1509,22 @@ func (tx *txn) matchAt(rule, place string) placedMatch {
 		}
 	}
 	m := placedMatch{rule: rule, place: place}
+	// held is the first value that is read and holds the match by itself.
+	held := func(where string, fields []Field, up []int32) {
+		looked := 0
+		for i, f := range fields {
+			if m.where != "" || looked >= maxMissFields {
+				return
+			}
+			if f.Key || len(f.Value) == 0 || len(f.Value) > maxMissValue || fieldUnread(fields, up, i) {
+				continue
+			}
+			looked++
+			if tx.rt.valueRefused(rule, where, f.Value) {
+				m.where, m.value = where, f.Value
+			}
+		}
+	}
 	switch place {
 	case "path", "method", "host":
 		m.counted = true
@@ -1528,134 +1540,51 @@ func (tx *txn) matchAt(rule, place string) placedMatch {
 				break
 			}
 		}
-	default:
-		// The first value that is read and holds the match by itself, and
-		// whether the place has a field that is not to be read.
-		in := func(where string, fields []Field, up []int32) (unread bool) {
-			looked := 0
+	case "query":
+		if query, ok := emptiedForm([]byte(tx.req.RawQuery)); ok {
+			held("query", tx.query, nil)
+			m.counted = m.where != "" || tx.rt.queryMatches(rule, string(query))
+		}
+	case "body":
+		if body, contentType, ok := tx.wholeBody(); ok {
+			if emptied, ok := emptiedBody(body, contentType); ok {
+				var up []int32
+				fields := bodyFieldsUp(body, contentType, &up)
+				held("body", fields, up)
+				m.counted = m.where != "" || tx.rt.bodyMatches(tx.cfg, rule, emptied, contentType)
+			}
+		}
+	case "token":
+		// A token that names no algorithm, in a field that is read.
+		read := func(fields []Field, up []int32) bool {
 			for i, f := range fields {
-				if fieldUnread(fields, up, i) {
-					unread = true
-					continue
-				}
-				if m.where != "" || len(f.Value) == 0 || len(f.Value) > maxMissValue || looked >= maxMissFields {
-					continue
-				}
-				looked++
-				if tx.rt.valueRefused(rule, where, f.Value) {
-					m.where, m.value = where, f.Value
+				if !f.Key && !fieldUnread(fields, up, i) && tokenNoAlg(string(f.Value)) {
+					return true
 				}
 			}
-			return unread
+			return false
 		}
-		unread := false
-		if place != "body" {
-			unread = in("query", tx.query, nil)
-		}
-		switch {
-		case place == "query":
-			m.counted = m.where != "" || !unread
-		case tx.body == nil || tx.flags&FlagStreamed != 0:
-			// Not split into fields, or streamed: what holds the match is
-			// not known.
-			m.counted = m.where != ""
-		default:
-			fields, up := tx.body()
-			if in("body", fields, up) {
-				unread = true
-			}
-			m.counted = m.where != "" || !unread
+		if len(tx.query) < maxFields && read(tx.query, nil) {
+			m.counted = true
+		} else if body, contentType, ok := tx.wholeBody(); ok {
+			var up []int32
+			fields := bodyFieldsUp(body, contentType, &up)
+			m.counted = len(fields) < maxFields && read(fields, up)
 		}
 	}
 	tx.placed = append(tx.placed, m)
 	return m
 }
 
-// hitWithheld reports whether a match of an automated pattern at place is
-// one the pattern does not act on: a match on a path that takes credentials,
-// and one that a value which is never read holds by itself while no value
-// that is read does. Such a value is a header that is never read
-// (neverShaped), a cookie that is never read, and a field that is not to be
-// read (fieldUnread). Everywhere else the pattern acts: in a value too long
-// or too late to be counted, in a body that was not split into fields, and
-// in a match no one value holds by itself. Whether the match is counted is
-// another question (hitCounted).
-func (tx *txn) hitWithheld(rule, place string) bool {
-	if tx.flags&FlagAuthPath != 0 {
-		return true
+// wholeBody returns the body of the request when all of it is here as it
+// was sent: read to its end and held, in no coding and no character set of
+// its own. ok is false for every other body, and nothing is known of what
+// holds a match in one.
+func (tx *txn) wholeBody() (body []byte, contentType string, ok bool) {
+	if tx.whole == nil {
+		return nil, "", false
 	}
-	switch place {
-	case "path", "method", "host":
-		return false
-	case "header":
-		holds := func(name, value string) bool {
-			head := tx.rt.matcher.Head()
-			head.Header(name, value)
-			return hasRule(head.Hits(), rule)
-		}
-		unread := false
-		for _, h := range tx.req.Headers {
-			if len(h.Value) > maxHeaderWindow {
-				continue
-			}
-			key := headerKey(h.Name)
-			if key != "cookie" {
-				if !holds(h.Name, h.Value) {
-					continue
-				}
-				if !neverShaped(h.Name) {
-					return false
-				}
-				unread = true
-				continue
-			}
-			for _, c := range cookies([]string{h.Value}) {
-				if len(c.Value) == 0 || !holds(h.Name, string(c.Value)) {
-					continue
-				}
-				if !slices.Contains(tx.cfg.SessionCookies, c.Name) && !secretName([]byte(c.Name)) {
-					return false
-				}
-				unread = true
-			}
-		}
-		return unread
-	}
-	// A field that is never read holds the match by itself, and no field
-	// that is read does, whatever its length and wherever it stands.
-	in := func(where string, fields []Field, up []int32) (read, unread bool) {
-		for i, f := range fields {
-			if len(f.Value) == 0 || !fieldUnread(fields, up, i) {
-				continue
-			}
-			if tx.rt.valueRefused(rule, where, f.Value) {
-				unread = true
-				break
-			}
-		}
-		if !unread {
-			return false, false
-		}
-		for i, f := range fields {
-			if len(f.Value) == 0 || fieldUnread(fields, up, i) {
-				continue
-			}
-			if tx.rt.valueRefused(rule, where, f.Value) {
-				return true, true
-			}
-		}
-		return false, true
-	}
-	read, unread := false, false
-	if place != "body" {
-		read, unread = in("query", tx.query, nil)
-	}
-	if place != "query" && !read && tx.body != nil && tx.flags&FlagStreamed == 0 {
-		fields, up := tx.body()
-		r, u := in("body", fields, up)
-		read, unread = read || r, unread || u
-	}
-	return unread && !read
+	return tx.whole()
 }
 
 // refusalRead reports whether the refusal by another rule at place is one

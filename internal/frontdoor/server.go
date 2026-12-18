@@ -1121,7 +1121,7 @@ type txn struct {
 	// (misses.go); body is nil until the body is being read.
 	missRule string
 	query    []Field
-	body     func() ([]Field, []int32)
+	whole    func() (body []byte, contentType string, ok bool)
 	// missPath is true when the match of missRule stood in the path.
 	// refusedWhere and refusedShape are the place and the shape of the
 	// value the first pattern rule refused, and sessions the sessions the
@@ -1135,6 +1135,10 @@ type txn struct {
 	// refuser is the rule that refused the request: the last one whose
 	// judgement was to refuse, and no rule that only reported it.
 	refuser string
+	// refuserQuiet is true when that refusal says nothing of the visitor
+	// that may be counted: a pattern refused what a value that is never
+	// read may hold, or the front door had no room to hold the body.
+	refuserQuiet bool
 	// ruleCounted are the rules this request was counted for in the count
 	// of the day.
 	ruleCounted []string
@@ -1164,33 +1168,41 @@ func (tx *txn) judgeHit(h Hit) bool {
 func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, autoSum string) bool {
 	act := tx.cfg.action(rule, def, from)
 	observed := false
+	// at is where the rule matched; detail may be given more to say.
+	at := detail
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
 	auto := autoSum != ""
-	if auto && tx.hitWithheld(rule, detail) {
-		// An automated pattern does not act where section 6.11 never
-		// reads: on a path that takes credentials, and where a header, a
-		// cookie or a field that is never read holds the match by itself.
-		// What it finds there is no match: it is not counted, it refuses
-		// nothing, and so nothing a count of the day says can follow from
-		// it. Everywhere else it acts as any pattern does.
-		return false
-	}
-	if auto && tx.s.told.active.Load() && tx.hitCounted(rule, detail) {
-		// A match that is counted for telemetry is given to the tracker
-		// of what telemetry tells, which began when the level left 0; a
-		// match the pattern acts on and that is not counted (a value too
-		// long or too late, a body that was streamed) is not.
-		tx.s.told.Match(rule, autoSum, tx.src, tx.now)
-		tx.autoTold = append(tx.autoTold, rule)
-	}
-	if auto && !tx.s.probation.Match(rule, autoSum, tx.src, tx.now) {
-		// A pattern on probation that does not refuse yet is counted in
-		// the probation record and nowhere else: its match is no record
-		// of the hit queue, no line of the event log and not the rule
-		// the reject log names for this request.
-		tx.autoSeen = append(tx.autoSeen, rule)
-		return false
+	if auto {
+		// An automated pattern acts wherever it matches, as a pattern of
+		// the pack does: what it does never depends on where the match
+		// stands. What depends on it is whether the match is counted
+		// (hitCounted): only a counted match moves the state of the
+		// pattern, on this host and in what telemetry tells, so no state
+		// and no count follows from a value that is never read.
+		counted := tx.hitCounted(rule, detail)
+		if counted && tx.s.told.active.Load() {
+			// The tracker of what telemetry tells began when the level
+			// left 0.
+			tx.s.told.Match(rule, autoSum, tx.src, tx.now)
+			tx.autoTold = append(tx.autoTold, rule)
+		}
+		refuses := false
+		if counted {
+			refuses = tx.s.probation.Match(rule, autoSum, tx.src, tx.now)
+		} else {
+			refuses = tx.s.probation.Refuses(rule, autoSum)
+		}
+		if !refuses {
+			// A pattern on probation that does not refuse yet is counted
+			// in the probation record and nowhere else: its match is no
+			// record of the hit queue, no line of the event log and not
+			// the rule the reject log names for this request.
+			if counted {
+				tx.autoSeen = append(tx.autoSeen, rule)
+			}
+			return false
+		}
 	}
 	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
 		observed = true
@@ -1245,16 +1257,21 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	if act != cases.Reject || observed {
 		return false
 	}
-	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) {
+	// A refusal for what a value that is never read may hold is given to
+	// nothing that counts: it is no second opinion on an automated pattern,
+	// and it says nothing of the visitor for the refusals counted as likely
+	// wrong.
+	read := from != cases.SourcePackPattern || tx.hitCounted(rule, at)
+	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) && tx.refusalRead(rule, from, at) {
 		tx.s.probation.Refused(tx.src, tx.now)
-		if tx.s.told.active.Load() && tx.refusalRead(rule, from, detail) {
+		if tx.s.told.active.Load() {
 			tx.s.told.Refused(tx.src, tx.now)
 		}
 	}
 	if auto {
 		tx.autoRefused = true
 	}
-	tx.refuser = rule
+	tx.refuser, tx.refuserQuiet = rule, !read
 	return true
 }
 
@@ -1547,7 +1564,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		// whatever the status it was answered with, and only one of a
 		// pattern, for a shape, can be counted for them. The rule is the
 		// one that refused, not one that reported the request after it.
-		if code != 502 && !answered && rt.vocab != nil && tx.refuser != "" {
+		if code != 502 && !answered && rt.vocab != nil && tx.refuser != "" && !tx.refuserQuiet {
 			if !tx.sessionsRead {
 				// Refused before the sessions of the request were
 				// looked up: they are now, and nothing is noted of
@@ -1888,12 +1905,17 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	var passedFields []Field
 	var passedUp []int32
 	var arriving []byte
-	tx.body = func() (fields []Field, up []int32) {
-		if passedFields != nil || streaming || charset != charsetASCII {
-			return passedFields, passedUp
+	// ended is true once the body was read to its end.
+	ended := false
+	tx.whole = func() ([]byte, string, bool) {
+		if !req.HasBody || streaming || tx.flags&FlagStreamed != 0 || charset != charsetASCII || req.Get("Content-Encoding") != "" {
+			return nil, "", false
 		}
-		fields = bodyFieldsUp(append(held[:len(held):len(held)], arriving...), req.Get("Content-Type"), &up)
-		return fields, up
+		if !ended && (cs.h2 != nil || req.Chunked || req.ContentLength < 0 || int64(len(held)+len(arriving)) != req.ContentLength) {
+			// More of the body may follow.
+			return nil, "", false
+		}
+		return append(held[:len(held):len(held)], arriving...), req.Get("Content-Type"), true
 	}
 	if req.HasBody {
 		charset, charsetLabel = bodyCharset(req.Get("Content-Type"))
@@ -1981,6 +2003,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		for {
 			cs.c.SetReadDeadline(time.Now().Add(s.opt.IdleTimeout))
 			n, err := body.Read(cs.buf)
+			ended = err == io.EOF
 			if n > 0 {
 				window := cs.buf[:n]
 				scan.Write(window)
@@ -1988,9 +2011,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					capped = append(capped, window[:min(n, cfg.CappedBytes-len(capped))]...)
 				}
 				arriving = window
-				hit := bodyHits()
-				arriving = nil
-				if hit {
+				if bodyHits() {
 					if streaming {
 						return abort()
 					}
@@ -2014,6 +2035,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					}
 					if fits {
 						held = append(held, window...)
+						arriving = nil
 					} else {
 						holding = false
 						why := "hold-full"
@@ -2051,6 +2073,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 						return refuse(502, "the web server closed the connection")
 					}
 				}
+				arriving = nil
 			}
 			if err == io.EOF {
 				break

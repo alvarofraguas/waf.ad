@@ -472,9 +472,6 @@ func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
 	}
 	for _, pt := range [][2]string{{packQ, packH}, {autoQ, autoH}} {
 		q, h := url.QueryEscape(mark(pt[0])), mark(pt[1])
-		if pt[0] == autoQ {
-			status = 200
-		}
 		step(pt[1]+" in the session cookie", get("/search?q=1", "Cookie: sid="+h), false)
 		step(pt[1]+" in the authorization header", get("/search?q=1", "Authorization: Bearer "+h), false)
 		step(pt[1]+" in a header named as a secret", get("/search?q=1", "X-Api-Key: "+h), false)
@@ -521,14 +518,11 @@ func TestToldTakesNoOpinionFromASecretField(t *testing.T) {
 		return ok
 	}
 	want(t, s.do(srcA, get("/search?password=a/.../b")), 403)
-	if !opinion(s.srv.probation, srcA) {
-		t.Fatal("the rules take no second opinion from the refusal")
-	}
-	if opinion(s.srv.told, srcA) {
-		t.Fatal("dots in a field named as a secret are a second opinion for what telemetry tells")
+	if opinion(s.srv.probation, srcA) || opinion(s.srv.told, srcA) {
+		t.Fatal("dots in a field named as a secret are a second opinion")
 	}
 	want(t, s.do(srcB, get("/search?file=a/.../b")), 403)
-	if !opinion(s.srv.told, srcB) {
+	if !opinion(s.srv.probation, srcB) || !opinion(s.srv.told, srcB) {
 		t.Fatal("dots in a field that is read are no second opinion")
 	}
 }
@@ -681,14 +675,13 @@ func TestForgetTold(t *testing.T) {
 	}
 }
 
-// The count of one automated pattern does not follow from what another
-// automated pattern finds in a place that is never read. Two front doors
-// get the same requests that the first pattern matches in a value that is
-// read; one of them also gets, from the same source, the second pattern in
-// the authorization header, with those requests and in more requests than a
-// source may have refused. Both patterns refuse. The first pattern has the
-// same count of the day on both: the second refused nothing there, ended no
-// request before its body was read and shut no source out.
+// Two automated patterns that refuse: the first matches in the body, where
+// it is read, the second in a header that is never read. A request the
+// second refuses is refused as a pattern of the pack would refuse it, at
+// its head, and is counted for nothing: the second pattern has no count of
+// the day and its state does not move, and such a request is in no count of
+// the first either, as a request that was never sent is in none. The state
+// of the first is the same with and without those requests.
 func TestAutomatedCountDoesNotFollowFromAPlaceNeverRead(t *testing.T) {
 	const (
 		firstID  = "auto.sqli-fixture-first"
@@ -732,7 +725,7 @@ func TestAutomatedCountDoesNotFollowFromAPlaceNeverRead(t *testing.T) {
 		if withSecond {
 			// More such requests than a source may have refused.
 			for i := 0; i < 4*5; i++ {
-				want(t, s.do(srcB, get("/search?q=1", "Authorization: Bearer "+second)), 200)
+				want(t, s.do(srcB, get("/search?q=1", "Authorization: Bearer "+second)), 403)
 			}
 		}
 		for i := 0; i < requests; i++ {
@@ -752,8 +745,11 @@ func TestAutomatedCountDoesNotFollowFromAPlaceNeverRead(t *testing.T) {
 			t.Fatalf("the probation record: %v", err)
 		}
 		if withSecond {
-			if e := rec.Told.Patterns[secondID]; e.Days[day] != 0 {
-				t.Fatalf("the second pattern has a count of the day for a place that is never read: %+v", e)
+			if e := rec.Told.Patterns[secondID]; e.Days[day] != 0 || e.Matched != 1 {
+				t.Fatalf("the second pattern has a count for a place that is never read: %+v", e)
+			}
+			if e := rec.Patterns[secondID]; e.Matched != 1 || e.State != ProbationRefuse {
+				t.Fatalf("the second pattern moved on this host for a place that is never read: %+v", e)
 			}
 		}
 		e := rec.Told.Patterns[firstID]
@@ -764,7 +760,7 @@ func TestAutomatedCountDoesNotFollowFromAPlaceNeverRead(t *testing.T) {
 	if plain != requests {
 		t.Fatalf("the first pattern was counted %d times, want %d", plain, requests)
 	}
-	if with != plain || withState != plainState {
-		t.Fatalf("the count of the first pattern is %d (%s) beside the second in a place never read, and %d (%s) without it", with, withState, plain, plainState)
+	if with != 0 || withState != plainState {
+		t.Fatalf("beside the second pattern in a place never read the first has count %d and state %s; without it %d and %s", with, withState, plain, plainState)
 	}
 }

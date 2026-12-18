@@ -958,6 +958,20 @@ func (p *probation) Match(id, sum string, src netip.Addr, now time.Time) (refuse
 	return false
 }
 
+// Refuses reports whether the automated pattern id, with the sum the
+// request's configuration has for it, refuses now. It notes nothing: it is
+// asked for a match that is not counted, which the pattern acts on as on
+// any other and which moves no state.
+func (p *probation) Refuses(id, sum string) bool {
+	if !p.active.Load() {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.live[id]
+	return e != nil && e.Sum == sum && e.State == ProbationRefuse
+}
+
 // Refused notes that another rule refused a request of src: the matches of
 // that source inside the window are answered.
 func (p *probation) Refused(src netip.Addr, now time.Time) {

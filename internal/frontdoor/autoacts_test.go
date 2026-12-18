@@ -10,11 +10,10 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// An automated pattern that refuses acts wherever its match may stand in
-// what is read: beside a field that is never read, in a value too long to be
-// counted and in one past the last value that is counted. It is withheld
-// only where a value that is never read holds the match by itself; a
-// pattern of the pack refuses there too.
+// An automated pattern that refuses acts wherever its match stands, as a
+// pattern of the pack does: beside a field that is never read, in a value
+// too long to be counted, in one past the last value that is counted, and
+// in a field that is never read.
 func TestAutomatedPatternActsWhereItIsNotCounted(t *testing.T) {
 	const (
 		autoID, packID = "auto.sqli-fixture-acts", "fixture.acts"
@@ -57,8 +56,7 @@ func TestAutomatedPatternActsWhereItIsNotCounted(t *testing.T) {
 		do("in a long value beside a field never read", "note="+strings.Repeat("a", 4100)+a+"&password=x", 403)
 		do("past the values that are counted, beside a field never read", strings.Repeat("a=1&", 64)+"note="+a+"&password=x", 403)
 		do("in a long value", "note="+strings.Repeat("a", 4100)+a, 403)
-		// Withheld: the field that is never read holds the match by itself.
-		do("in a field never read", "note=1&password="+a, 200)
+		do("in a field never read", "note=1&password="+a, 403)
 		do("a pattern of the pack in a field never read", "note=1&password="+k, 403)
 		// In a field never read and in one that is read: it acts.
 		do("in both", "note="+a+"&password="+a, 403)

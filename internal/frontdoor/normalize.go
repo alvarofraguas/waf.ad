@@ -64,10 +64,69 @@ func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 	if boundary == "" || len(boundary) > 200 {
 		return nil
 	}
-	delim := []byte("--" + boundary)
 	var out []Field
+	multipartWalk(body, boundary, func(p multipartPart, content []byte) bool {
+		if len(out) >= maxFields {
+			return false
+		}
+		out = append(out, Field{Name: p.name, Value: content})
+		if up != nil {
+			if p.filename != "" {
+				*up = append(*up, upUnread)
+			} else {
+				*up = append(*up, upRoot)
+			}
+		}
+		if p.filename != "" {
+			out = append(out, Field{Name: "filename", Value: []byte(p.filename)})
+			if up != nil {
+				if secretName([]byte(p.name)) {
+					*up = append(*up, upUnread)
+				} else {
+					*up = append(*up, upRoot)
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// multipartPart is one part of a multipart body: its name and file name,
+// and where the part (all that stands between two delimiters) and its
+// content stand in the body.
+type multipartPart struct {
+	name, filename string
+	part, content  [2]int
+}
+
+// multipartParts returns the parts of a multipart body. whole is false when
+// the body has more parts than are split, or no usable boundary.
+func multipartParts(body []byte, boundary string) (parts []multipartPart, whole bool) {
+	if boundary == "" || len(boundary) > 200 {
+		return nil, false
+	}
+	fields := 0
+	whole = multipartWalk(body, boundary, func(p multipartPart, _ []byte) bool {
+		if fields >= maxFields {
+			return false
+		}
+		if fields++; p.filename != "" {
+			fields++
+		}
+		parts = append(parts, p)
+		return true
+	})
+	return parts, whole && fields < maxFields
+}
+
+// multipartWalk calls fn for each part of a multipart body, with its
+// content. fn returns false to stop; the walk reports whether it reached the
+// end of the body.
+func multipartWalk(body []byte, boundary string, fn func(p multipartPart, content []byte) bool) bool {
+	delim := []byte("--" + boundary)
 	start := bytes.Index(body, delim)
-	for start >= 0 && len(out) < maxFields {
+	for start >= 0 {
 		rest := body[start+len(delim):]
 		if bytes.HasPrefix(rest, []byte("--")) {
 			break
@@ -77,17 +136,26 @@ func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 		if next >= 0 {
 			part = rest[:next]
 		}
-		part = bytes.TrimLeft(part, " \t")
-		part = bytes.TrimPrefix(part, []byte("\r"))
-		part = bytes.TrimPrefix(part, []byte("\n"))
+		at := start + len(delim)
+		var p multipartPart
+		p.part = [2]int{at, at + len(part)}
+		trimmed := bytes.TrimLeft(part, " \t")
+		trimmed = bytes.TrimPrefix(trimmed, []byte("\r"))
+		trimmed = bytes.TrimPrefix(trimmed, []byte("\n"))
+		at += len(part) - len(trimmed)
+		part = trimmed
 		head, content := part, []byte(nil)
+		p.content = [2]int{at + len(part), at + len(part)}
 		if i := bytes.Index(part, []byte("\r\n\r\n")); i >= 0 {
 			head, content = part[:i], part[i+4:]
+			p.content[0] = at + i + 4
 		} else if i := bytes.Index(part, []byte("\n\n")); i >= 0 {
 			head, content = part[:i], part[i+2:]
+			p.content[0] = at + i + 2
 		}
 		content = bytes.TrimSuffix(content, []byte("\n"))
 		content = bytes.TrimSuffix(content, []byte("\r"))
+		p.content[1] = p.content[0] + len(content)
 		name, filename := "", ""
 		// The head is read line by line in place: no copy of it is made, so
 		// a part with no blank line costs nothing beyond the held body.
@@ -101,30 +169,16 @@ func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 			disposition := string(v)
 			name, filename = contentParam(disposition, "name"), contentParam(disposition, "filename")
 		}
-		out = append(out, Field{Name: name, Value: content})
-		if up != nil {
-			if filename != "" {
-				*up = append(*up, upUnread)
-			} else {
-				*up = append(*up, upRoot)
-			}
-		}
-		if filename != "" {
-			out = append(out, Field{Name: "filename", Value: []byte(filename)})
-			if up != nil {
-				if secretName([]byte(name)) {
-					*up = append(*up, upUnread)
-				} else {
-					*up = append(*up, upRoot)
-				}
-			}
+		p.name, p.filename = name, filename
+		if !fn(p, content) {
+			return false
 		}
 		if next < 0 {
 			break
 		}
 		start += len(delim) + next
 	}
-	return out
+	return true
 }
 
 // jsonFields walks a JSON document without requiring it to be valid. Every
@@ -135,8 +189,18 @@ func jsonFields(data []byte) []Field { return jsonFieldsUp(data, nil) }
 // jsonFieldsUp is jsonFields. With up not nil it also says, for each field,
 // which field is the key of the object or list it is in, so that every key
 // around a value can be asked for.
-func jsonFieldsUp(data []byte, up *[]int32) []Field {
+func jsonFieldsUp(data []byte, up *[]int32) []Field { return jsonWalk(data, up, nil) }
+
+// jsonWalk is jsonFieldsUp. With spans not nil it also says where each
+// field stands in data: the text of a string between its quotes, and a
+// bare value as it is written.
+func jsonWalk(data []byte, up *[]int32, spans *[][2]int) []Field {
 	var out []Field
+	span := func(from, to int) {
+		if spans != nil {
+			*spans = append(*spans, [2]int{from, to})
+		}
+	}
 	key := ""
 	// last is the index of the key read last, in is the key of the object
 	// or list being read and stack the keys of those around it. deeper
@@ -185,6 +249,7 @@ func jsonFieldsUp(data []byte, up *[]int32) []Field {
 				j = len(data)
 			}
 			s, _ := jsonUnescape(nil, data[i+1:j], true)
+			span(i+1, j)
 			i = j + 1
 			k := i
 			for k < len(data) && (data[k] == ' ' || data[k] == '\t' || data[k] == '\r' || data[k] == '\n') {
@@ -206,6 +271,7 @@ func jsonFieldsUp(data []byte, up *[]int32) []Field {
 				j++
 			}
 			out = append(out, Field{Name: key, Value: data[i:j], Bare: true})
+			span(i, j)
 			note()
 			i = j
 		default:

@@ -64,9 +64,9 @@ func TestExcusedPatternIsNotCounted(t *testing.T) {
 }
 
 // A pattern held back while the body is read is counted once, when it is
-// judged, as long as the front door still holds all it has read of the
-// body: in a held body, and in a body too large to hold when the pattern is
-// judged at the moment the hold is given up, before a byte is passed on.
+// judged, when all of the body is there: in a held body, and in a body too
+// large to hold that arrived whole before a byte was passed on. One judged
+// while more of the body is still to come is refused and not counted.
 func TestPatternHeldBackIsCountedOnce(t *testing.T) {
 	const drive = "traversal.value-drive-c-backslash-body"
 	form := "application/x-www-form-urlencoded"
@@ -93,8 +93,8 @@ func TestPatternHeldBackIsCountedOnce(t *testing.T) {
 	s = placedSite(t, func(p *pack.Pack) { p.Site.Thresholds["hold-source-bytes"] = 20 << 10 })
 	pad := "&pad=" + strings.Repeat("a", 60000)
 	want(t, s.do(srcA, post("/form", form, []byte(personal+pad))), 403)
-	if c := s.ruleCount(drive); c != (RuleCount{drive, 1, 1}) || s.srv.Stats.Streamed.Load() != 0 {
-		t.Fatalf("hold given up part of the way, judged before a byte is passed on: %+v", c)
+	if c := s.ruleCount(drive); c != (RuleCount{}) || s.srv.Stats.Streamed.Load() != 0 {
+		t.Fatalf("hold given up part of the way, with more of the body to come: %+v", c)
 	}
 }
 
