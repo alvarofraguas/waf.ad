@@ -7,6 +7,8 @@
 # Output (default DIR is dist/<tag>, which .gitignore already covers):
 #   DIR/linux-amd64/<program>        DIR/linux-arm64/<program>
 #   DIR/windows-amd64/<program>.exe
+#   DIR/<target>/telemetry.pub  the key telemetry is sealed to, in each of them
+#   DIR/rules-auto.pub the key automated rules updates are verified with
 #   DIR/RELEASE        tag, commit, toolchain, targets, programs
 #   DIR/sbom.cdx.json  CycloneDX list of the toolchain, the modules and the files
 #   DIR/SHA256SUMS     SHA-256 of every file above
@@ -25,6 +27,7 @@
 #     command cannot run exactly the pinned one;
 #   - the Go environment would change the output (GOFLAGS, GOEXPERIMENT, ...);
 #   - a target does not have the same programs as the others;
+#   - one of the two public keys of a release is not in deploy/keys;
 #   - a built file does not carry the pinned toolchain, this commit, the tag
 #     as its version, or prints anything but the tag for -version;
 #   - DIR already holds a build of another commit (a release is one commit for
@@ -98,6 +101,20 @@ if [[ -n "$dirty" ]]; then
   printf '%s\n' "$dirty" | head -n 20 >&2
   die "the working tree is not clean (modified, staged or untracked files above)"
 fi
+
+# --- the keys of a release -------------------------------------------------------
+
+# Every release ships the two public keys of deploy/keys: the installers
+# place them from the bundle, and a host without them sends no telemetry and
+# takes no automated rules update. There is no release without them.
+KEY_TELEMETRY="deploy/keys/telemetry.pub"
+KEY_RULES_AUTO="deploy/keys/rules-auto.pub"
+for key in "$KEY_TELEMETRY" "$KEY_RULES_AUTO"; do
+  [[ -f "$key" && ! -L "$key" && -s "$key" ]] \
+    || die "$key is not in the tree: a release ships both public keys of deploy/keys (the key telemetry is sealed to and the key automated rules updates are verified with)"
+  git ls-files --error-unmatch -- "$key" >/dev/null 2>&1 \
+    || die "$key is not a file of this commit"
+done
 
 # --- the output directory ------------------------------------------------------
 
@@ -376,10 +393,28 @@ done
 
 deploy_files="$(cd "$stage" && find deploy -type f | LC_ALL=C sort)"
 
+# --- the public keys ---------------------------------------------------------------
+
+# The key telemetry is sealed to goes beside the programs of every target,
+# where the agent's installer looks for it, and the automation key beside
+# the manifest. Both are listed in the manifest by the names the installers
+# check them under: "<target>/telemetry.pub" and "rules-auto.pub".
+key_files=""
+for target in $TARGETS; do
+  os="${target%/*}"
+  arch="${target#*/}"
+  cp "$root/$KEY_TELEMETRY" "$stage/$os-$arch/telemetry.pub"
+  chmod 644 "$stage/$os-$arch/telemetry.pub"
+  key_files="$key_files $os-$arch/telemetry.pub"
+done
+cp "$root/$KEY_RULES_AUTO" "$stage/rules-auto.pub"
+chmod 644 "$stage/rules-auto.pub"
+key_files="$key_files rules-auto.pub"
+
 (
   cd "$stage"
   # shellcheck disable=SC2086
-  sha256 $binaries $deploy_files RELEASE sbom.cdx.json | sed 's/ \*/  /'
+  sha256 $binaries $key_files $deploy_files RELEASE sbom.cdx.json | sed 's/ \*/  /'
 ) > "$stage/SHA256SUMS.tmp"
 mv "$stage/SHA256SUMS.tmp" "$stage/SHA256SUMS"
 
