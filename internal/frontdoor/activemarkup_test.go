@@ -114,19 +114,22 @@ func TestActiveMarkup(t *testing.T) {
 
 // A megabyte of tags that never close is read in time that grows with its
 // length and no faster: what reading it costs is held to a number of bytes
-// for each byte of the value (readBudget). The time is compared with that
-// of a sixteenth of the value, measured in the same run on the same
-// machine, so a slow or busy machine changes both: reading every tag to the
-// end of the value would take 256 times as long, and the bound is 3 times
-// the 16 that the length explains.
+// for each byte of the value (readBudget). One 1 MiB scan is compared with
+// 64 scans of 16 KiB (the same 1 MiB of input, measured in the same run so
+// clock granularity and runner load affect both): linear work gives ~1x
+// (plus cache effects), whereas scanning every tag to the end gives ~64x.
+// The bound of 8x sits at the geometric midpoint between the two.
 func TestActiveMarkupIsBounded(t *testing.T) {
-	const whole, part = 1 << 20, 1 << 16
-	// best is the shortest of some readings of n bytes of unit repeated.
-	best := func(unit string, n, readings int) (d time.Duration, got bool) {
+	const whole, part = 1 << 20, 1 << 14
+	const reps = whole / part // 64
+	const bound = 8           // sqrt(64)
+	best := func(unit string, n, calls, readings int) (d time.Duration, got bool) {
 		value := []byte(strings.Repeat(unit, n/len(unit)))
 		for i := 0; i < readings; i++ {
 			start := time.Now()
-			got = activeMarkup(value)
+			for j := 0; j < calls; j++ {
+				got = activeMarkup(value)
+			}
 			if took := time.Since(start); i == 0 || took < d {
 				d = took
 			}
@@ -134,14 +137,13 @@ func TestActiveMarkupIsBounded(t *testing.T) {
 		return d, got
 	}
 	for _, unit := range []string{"<a ", "<a b='", "<a b=\"c\" ", "<a>"} {
-		small, _ := best(unit, part, 5)
-		// A reading too short to time is taken as this long.
-		small = max(small, 100*time.Microsecond)
-		large, got := best(unit, whole, 2)
-		if limit := 3 * (whole / part) * small; large > limit {
-			t.Errorf("%q repeated: %v for %d bytes and %v for %d, more than the %v the length explains", unit, large, whole, small, part, limit)
+		small, _ := best(unit, part, reps, 3)
+		small = max(small, time.Millisecond)
+		large, got := best(unit, whole, 1, 3)
+		if limit := bound * small; large > limit {
+			t.Errorf("%q repeated: %v for 1x%d bytes vs %v for %dx%d, more than the bound of %v", unit, large, whole, small, reps, part, limit)
 		}
-		t.Logf("%q repeated: %v for %d bytes, %v for %d: %.1f times", unit, large, whole, small, part, float64(large)/float64(small))
+		t.Logf("%q repeated: %v for 1x%d bytes, %v for %dx%d: %.2fx", unit, large, whole, small, reps, part, float64(large)/float64(small))
 		if unit == "<a>" && got {
 			t.Errorf("%q repeated is read as active markup", unit)
 		}
