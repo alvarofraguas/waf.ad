@@ -193,7 +193,7 @@ func jsonFieldsUp(data []byte, up *[]int32) []Field {
 			if k < len(data) && data[k] == ':' {
 				key = string(s)
 				last = int32(len(out))
-				out = append(out, Field{Name: key})
+				out = append(out, Field{Name: key, Key: true})
 				note()
 				i = k + 1
 			} else {
@@ -205,7 +205,7 @@ func jsonFieldsUp(data []byte, up *[]int32) []Field {
 			for j < len(data) && strings.IndexByte(",]} \t\r\n\"", data[j]) < 0 {
 				j++
 			}
-			out = append(out, Field{Name: key, Value: data[i:j]})
+			out = append(out, Field{Name: key, Value: data[i:j], Bare: true})
 			note()
 			i = j
 		default:

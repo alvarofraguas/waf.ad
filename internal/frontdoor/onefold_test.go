@@ -188,7 +188,10 @@ func TestOneFoldInWhatItDecides(t *testing.T) {
 				continue
 			}
 			value := "x " + b + " y"
-			wantHit := bytes.Contains(rulematch.FoldBytes(nil, []byte(value)), folded) || strings.Contains(value, a)
+			// The matcher also reads the value with its comments kept, as a
+			// program that is not a database reads it.
+			wantHit := bytes.Contains(rulematch.FoldBytes(nil, []byte(value)), folded) || strings.Contains(value, a) ||
+				bytes.Contains(rulematch.FoldKept(nil, []byte(value)), rulematch.FoldKept(nil, []byte(a)))
 			hit := false
 			for _, h := range NewMatcher([]pack.Pattern{pa}).MatchHead(&Request{Method: "GET", Path: "/", RawQuery: "q=" + percentAll(value)}) {
 				hit = hit || h.ID == id

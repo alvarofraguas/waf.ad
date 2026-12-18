@@ -84,7 +84,7 @@
     and it is valid exactly when reducing it changes nothing, so a reader
     can check that it holds nothing the reducer would not have kept.
   - **One vocabulary for a version.** The keywords
-    (`telemetry/shape/keywords.go`) and 16 names of functions from the
+    (`telemetry/shape/keywords.go`) and 20 names of functions from the
     published rule part (`telemetry/shape/words.txt`, generated, with the
     reviewed list of what it leaves out in `excluded.txt`) are the same on
     every host of a version, and SPEC section 6.11 prints them. A pattern
@@ -112,8 +112,8 @@
     was seen in (`1-9`, `10-99`, `100+`) and the range of its refusals
     counted as wrong that day; the rules of the operator's own pack are
     one record together, named `own`; a rule that matched nothing has no
-    record. Every rule of a release matching in one day is 1300 records
-    in 8 messages of 16 KiB, within the 12 batches of a day. For each
+    record. Every rule of a release matching in one day is 1332 records
+    in 9 messages of 16 KiB, within the 12 batches of a day. For each
     pattern of the automated rules update in force there is a record
     each day, also with the range `0`, and with a state. All counts are
     of matches where shapes are read. The state is the one the
@@ -189,6 +189,114 @@
     part a value matches, with the front door's own matcher, the public
     package `rulematch`, which also holds the one fold of a pattern's
     bytes and the one reading of a family from an id.
+- **A redirect is read as a browser reads it.** The redirect check
+  (`response.location`) now finds the host in every form a browser takes
+  one from: two or more slashes or backslashes in any mix at the start
+  (`//host`, `////host`, `/\host`), a scheme of the web followed by any
+  number of slashes or by none (`https:host`), in any case, with a tab or
+  a line break inside the value, with spaces or control bytes around it,
+  with a name before an `@`, and with percent-encoded bytes in the host.
+  An address whose host cannot be read is reported and, when the rule is
+  armed, refused. The address of a `Refresh` header is judged as a
+  `Location` is, and the host of a script (`response.script-host`) is read
+  the same way. A path of the site (`/path//double`, `/a?next=//x`, `?q`)
+  is a path as before.
+- **Tag patterns hold for every spelling of a tag.** The patterns of the
+  `xss` category, and any pattern that holds a tag, are matched on one more
+  normalized copy, the markup view, read as an HTML parser reads a start
+  tag: after the name a `/` is the space before an attribute, as a tab, a
+  line break and a form feed are; white space around the `=` of an
+  attribute is dropped; and the attribute a pattern names is found in any
+  order (`<meta content=… http-equiv=…>`). An inline comment is text in
+  this view. The rule part needs no pattern per spelling
+  (`packs/README.md`, "How a pattern is matched").
+- **A pattern holds in any case inside an inline comment.** The
+  normalized copy is folded a second time with its comments kept and
+  matched with the same patterns, in the head and in a body whole or in
+  windows: text that the folded copy reads as the one space of a comment
+  is found in any case, as is a pattern that ends where a comment opens.
+  A request with no `/*` pays one search for it.
+- **A pattern for a tag alone holds for the tag with attributes.** `<p>`
+  and the other patterns that name a tag with no attribute are found when
+  the tag carries attributes and one of them has a value
+  (`<p class="note">`). A name followed by words and no `=`, as in a shift
+  expression, is left alone.
+- **Rule `xss.active-markup`.** Markup that runs a script or loads or posts
+  elsewhere is refused in the query and in every kind of held body,
+  whatever the element is called: a script element, an event handler on
+  any element (`on` and letters, with a value), a `javascript:`,
+  `vbscript:` or `data:text/html` URL in any attribute (also written with
+  white space, control bytes or character references), and `iframe`,
+  `frame`, `object`, `embed`, `applet`, `form`, `base`, `link` and `meta`
+  with the attribute that makes them load or post. The formatting an
+  editor posts in a body (paragraphs, emphasis, headings, lists, tables,
+  links, images, code) is forwarded, as are the same elements with no such
+  attribute (`List<Object>` in posted code). Refused by default; a pack
+  can arm it, observe it or except it on a path.
+- **A command that needs an argument is found with one.** The `cmdi`
+  patterns for `type` after a separator (`| type `, `& type `) are found
+  when an argument follows, in every spelling, and at the end of a value.
+  Followed by the `|` that ends the command they are not: a table whose
+  column is called Type (`| Type | Default |`) is forwarded.
+- **Two patterns are judged by their place.** `javascript:` in the query
+  is forwarded when it stands there as a word of a sentence and nowhere
+  else (`I use JavaScript: it is everywhere`): after a word and a space,
+  with a space or the end of the value after its colon. At the start of a
+  value, after a quote, `=` or `(`, or followed by anything else, it is
+  refused as before. A drive path in a held body is forwarded when it is
+  the path a browser gives for a chosen file (`C:\fakepath\letter.docx`)
+  or the path of a document in a person's own folders
+  (`C:\Users\Mary\Documents\letter.docx`); every other drive path, one
+  with `..`, a stream, a variable, a shared profile or a file that is not
+  a document, and any drive path in the query or in a body that is not
+  held, is refused as before.
+- **Two recorded sets under the rule part.** `packs/testdata/refused.txt`
+  holds 639 requests the rule part goes on refusing, each read with its
+  body in windows of every size and in four other spellings;
+  `packs/testdata/ordinary.txt` holds 546 values a person types or an API
+  client sends, none of which is refused in the query or in a body. A
+  change to a pattern is checked against both.
+- **Rule `ssrf.local-host`.** A URL whose host is the machine itself or a
+  link-local address is refused however the address is written: `127.1`, a
+  decimal, octal or hexadecimal number, an IPv4 address carried in an IPv6
+  one, `localhost.` and `name.localhost`, full-width digits, a name and a
+  password before the host, any number of slashes after the scheme, and
+  the same URL without its scheme. A URL of another host, a private
+  network among them, is not that shape.
+- **Rule `traversal.unc-local`.** A value that is a UNC path to the machine
+  itself (`\\127.0.0.1\…`, `\\localhost\…`, in any spelling of the
+  address), to a device (`\\?\`, `\\.\`), or to an administrative
+  share of any host (a drive letter and `$`, `admin$`, `ipc$`) is refused,
+  in the query and in every kind of held body. A UNC path to another host
+  and an ordinary share is not that shape. Both rules are refused by
+  default and can be armed, excepted on a path or observed like a pattern.
+- **24 more front-door patterns** (1321 in all), in the `ssti` family: what
+  a Java expression reads of the server it runs on. `System.getenv(`,
+  `System.getProperty(` and `System.getProperties(`; the implicit objects
+  of a JSP expression with a member (`pageContext.`, `requestScope.`,
+  `sessionScope.`, `applicationScope.`) and `header['` in the query;
+  `.getRealPath(`; a name put together with `'.concat('`; and
+  `Character.toString(`. In the query and in the body.
+- **8 more front-door patterns** (1297 in all): the names a cloud gives its
+  metadata service besides the address (`://instance-data`,
+  `://metadata/`), and the `jar:` and `netdoc:` schemes of a URL, in the
+  query and in the body.
+- **Rule `request.field-name`.** A field name of the query, of a form or of
+  a multipart body that begins or ends with white space, or holds a
+  control byte, is refused; a pack may arm the rule `alert_only` or except
+  it on a path. Web servers do not agree on such a name, so the front door and the page
+  behind it may read the request differently. A space inside a name, a
+  bracket or framework name and the key of a JSON document are not that,
+  and a body of another type (plain text, XML, CSV, a file) has no field
+  names.
+- **Sign-in checks read the password field under its name as sent.**
+  `login.empty-password` and `login.no-password` no longer take a field
+  for the password field when its name has white space at an end, a
+  control byte, or a percent escape left after decoding: a sign-in that
+  carries the password only under such a name has no password field. A
+  password field sent twice under one name, once empty and once with a
+  value, and a JSON password of `null`, are a sign-in with an empty
+  password.
 
 - **37 more front-door patterns** (1218 in all). Java reflection and type
   references written as a call (`forName('`, `getMethod('`, `loadClass('`,

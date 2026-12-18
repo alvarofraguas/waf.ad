@@ -217,8 +217,10 @@ func TestFieldUnread(t *testing.T) {
 	for _, body := range []string{`{"a":{"b":["x",1,true]},"c":"d"}`, `{"password":{"a":"v1"`, `[[[`} {
 		var up []int32
 		with, without := jsonFieldsUp([]byte(body), &up), jsonFields([]byte(body))
-		if !slices.EqualFunc(with, without, func(a, b Field) bool { return a.Name == b.Name && string(a.Value) == string(b.Value) }) {
-			t.Errorf("%s: %q and %q", body, with, without)
+		if !slices.EqualFunc(with, without, func(a, b Field) bool {
+			return a.Name == b.Name && string(a.Value) == string(b.Value) && a.Key == b.Key && a.Bare == b.Bare
+		}) {
+			t.Errorf("%s: %+v and %+v", body, with, without)
 		}
 	}
 }

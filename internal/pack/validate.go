@@ -85,7 +85,8 @@ var frontDoorRules = map[string]bool{
 	"session.binding": true, "session.admin": true,
 	"body.unheld": true, "edge.deny-path": true, "source.concentration": true,
 	"request.forbidden-field": true, "request.single-flight": true, "request.charset": true,
-	"request.path-dots": true, "request.path-cookieless": true, "request.path-separator": true,
+	"request.field-name": true,
+	"request.path-dots":  true, "request.path-cookieless": true, "request.path-separator": true,
 	"request.path-long": true, "request.path-quote": true,
 	"origin.foreign":    true,
 	"response.location": true, "response.cors": true, "response.frame": true, "response.hsts": true,
@@ -97,7 +98,8 @@ var frontDoorRules = map[string]bool{
 
 // builtinPatternRules are front-door rules judged as a signed pattern match:
 // their source is pack_pattern, like the ids of the rule part's patterns.
-var builtinPatternRules = map[string]bool{"token.no-alg": true, "traversal.short-name": true, "traversal.rooted-file": true, "cmdi.address-chain": true, "sqli.quote-operator": true, "xxe.external-entity": true}
+var builtinPatternRules = map[string]bool{"token.no-alg": true, "traversal.short-name": true, "traversal.rooted-file": true, "cmdi.address-chain": true, "sqli.quote-operator": true, "xxe.external-entity": true,
+	"ssrf.local-host": true, "traversal.unc-local": true, "xss.active-markup": true}
 
 // osRules are the rule ids of what the agent reads from the operating system
 // (internal/agent, internal/checks, internal/dbaudit, internal/egress and the

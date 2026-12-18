@@ -179,6 +179,11 @@ func JSONUnescape(dst, src []byte, final bool) ([]byte, int) {
 type Field struct {
 	Name  string
 	Value []byte
+	// Key marks the entry made for the key of a JSON member: it has no
+	// value of its own, the member's values follow as entries of the same
+	// name. Bare marks a JSON value written without quotes: a number,
+	// true, false or null.
+	Key, Bare bool
 }
 
 const MaxFields = 1024

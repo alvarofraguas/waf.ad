@@ -256,3 +256,16 @@ web
 webshell
 win
 xp
+
+# Names of a template language that are not functions that are called, an
+# ordinary word before a call, and a scheme and a host name with no list
+# of their own place yet.
+applicationscope
+character
+header
+instance
+netdoc
+pagecontext
+requestscope
+sessionscope
+tostring

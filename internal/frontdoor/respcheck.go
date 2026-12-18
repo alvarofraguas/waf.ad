@@ -112,23 +112,21 @@ func foreignOrigin(cfg *Config, req *Request) string {
 	return ""
 }
 
-// redirectHost returns the host a Location header points at when that host
-// is outside the site and outside the redirect allowlist.
+// redirectHost returns the host an address the response sends the browser
+// to points at, when that host is outside the site and outside the redirect
+// allowlist. The address is read as a browser reads it (urlhost.go): what
+// names a host for the browser is judged as that host, and a host that
+// cannot be read is not the site.
 func redirectHost(cfg *Config, req *Request, location string) string {
-	// A browser reads a backslash as a slash.
-	loc := strings.ReplaceAll(strings.TrimSpace(location), `\`, "/")
-	u, err := url.Parse(loc)
-	if err != nil {
+	kind, authority, _ := browserAddress(location)
+	if kind != addrHost {
 		return ""
 	}
-	if u.Host == "" {
-		return ""
-	}
-	host, ok := hostName(u.Host)
+	host, ok := hostName(authority)
 	if !ok {
-		return u.Host
+		return unreadHost(authority)
 	}
-	port := hostPort(u.Host)
+	port := hostPort(authority)
 	if ownOrigin(cfg, req, host, port) || cfg.RedirectHosts[hostKey(host, port)] {
 		return ""
 	}
@@ -147,10 +145,15 @@ func isText(contentType string) bool {
 // checkResponseHeaders returns the header conditions of one response.
 func checkResponseHeaders(cfg *Config, req *Request, resp *Response) []finding {
 	var out []finding
-	if loc := resp.Get("Location"); loc != "" {
-		if host := redirectHost(cfg, req, loc); host != "" {
-			out = append(out, finding{RuleLocation, host})
+	// A Refresh header sends the browser on as a Location does.
+	redirect := ""
+	for _, loc := range []string{resp.Get("Location"), refreshAddress(resp.Get("Refresh"))} {
+		if redirect == "" && loc != "" {
+			redirect = redirectHost(cfg, req, loc)
 		}
+	}
+	if redirect != "" {
+		out = append(out, finding{RuleLocation, redirect})
 	}
 	if acao := strings.TrimSpace(resp.Get("Access-Control-Allow-Origin")); acao != "" {
 		credentials := strings.EqualFold(strings.TrimSpace(resp.Get("Access-Control-Allow-Credentials")), "true")
@@ -284,27 +287,13 @@ func scriptSrcHost(tag []byte) string {
 		} else {
 			value = rest
 		}
-		v := strings.ReplaceAll(strings.TrimSpace(string(value)), `\`, "/")
-		lv := strings.ToLower(v)
-		switch {
-		case strings.HasPrefix(lv, "http://"):
-			v = v[7:]
-		case strings.HasPrefix(lv, "https://"):
-			v = v[8:]
-		case strings.HasPrefix(lv, "//"):
-			v = v[2:]
-		default:
+		kind, v, _ := browserAddress(string(value))
+		if kind != addrHost {
 			return ""
-		}
-		if end := strings.IndexAny(v, "/?#"); end >= 0 {
-			v = v[:end]
-		}
-		if at := strings.LastIndexByte(v, '@'); at >= 0 {
-			v = v[at+1:]
 		}
 		if host, ok := hostName(v); ok {
 			return host
 		}
-		return strings.ToLower(v)
+		return unreadHost(strings.ToLower(v))
 	}
 }

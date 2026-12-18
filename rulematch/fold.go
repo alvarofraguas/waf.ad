@@ -27,10 +27,19 @@ func foldSpace(c byte) bool {
 // of fewer than foldCommentMax bytes unconsumed for the next window, so the
 // result does not depend on where the windows are cut. It reads each byte a
 // bounded number of times and never writes more bytes than it consumed.
+//
+// With keep set, a comment is not collapsed: it is folded like any other
+// text. To a program that is not a database the comment is text, and a
+// pattern has to be found in it as anywhere else. Up to the first "/*" the
+// two foldings of a stream are the same bytes.
 type folder struct {
 	space bool // the last byte written was the space of a collapsed run
 	slash bool // the last byte written was a "/"
+	keep  bool // comments are kept
 }
+
+// commentOpen is what the two foldings differ on.
+var commentOpen = []byte("/*")
 
 // fold appends the folding of src to dst and returns the bytes consumed. When
 // final is false, a comment that could still close within the bound is left
@@ -67,7 +76,18 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 				continue
 			}
 		}
-		if c == '/' {
+		if c == '/' && f.keep {
+			if i+1 >= len(src) && !final {
+				// Held back as the other folding holds it, so the
+				// two write a "/" in the same window.
+				return dst, i
+			}
+			if f.slash {
+				// "//" names the same file as "/".
+				i++
+				continue
+			}
+		} else if c == '/' {
 			if i+1 >= len(src) && !final {
 				return dst, i
 			}
@@ -127,6 +147,25 @@ func FoldBytes(dst, src []byte) []byte {
 	var f folder
 	dst, _ = f.fold(dst, src, true)
 	return dst
+}
+
+// FoldKept folds a complete value with its comments kept.
+func FoldKept(dst, src []byte) []byte {
+	f := folder{keep: true}
+	dst, _ = f.fold(dst, src, true)
+	return dst
+}
+
+// keptPattern is FoldPattern for the copy that keeps comments: a pattern
+// that holds "/*" is found there in any case.
+func keptPattern(match []byte) []byte {
+	out := FoldKept(make([]byte, 0, len(match)), match)
+	for _, c := range out {
+		if c != ' ' {
+			return out
+		}
+	}
+	return nil
 }
 
 // FoldPattern folds the bytes of a pattern the way the copy is folded, for

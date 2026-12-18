@@ -3,6 +3,10 @@ constructor
 count
 decode
 getdeclaredmethod
+getenv
+getproperties
+getproperty
+getrealpath
 getruntime
 gzinflate
 length
