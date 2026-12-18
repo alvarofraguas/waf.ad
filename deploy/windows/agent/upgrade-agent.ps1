@@ -133,6 +133,7 @@ function Save-Keys {
     foreach ($key in @(@('rules.pub', $script:rulesPlaced), @('telemetry.pub', $script:telemetryPlaced), @('rules-auto.pub', $script:autoPlaced))) {
         if ($key[1] -eq '') { continue }
         & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only "key:$($key[0])" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "integrity -accept -only key:$($key[0]) exited $LASTEXITCODE" }
     }
 }
 

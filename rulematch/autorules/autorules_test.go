@@ -177,3 +177,10 @@ func TestMessage(t *testing.T) {
 		t.Fatalf("message %q", got)
 	}
 }
+
+func TestCheckPatternRejectsInvalidID(t *testing.T) {
+	p := rulematch.Pattern{ID: "auto.BAD ID", Where: "query", Match: []byte("union select")}
+	if err := CheckPattern(p); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CheckPattern(%q): got %v, want ErrInvalid", p.ID, err)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/pack"
 )
 
@@ -317,5 +318,73 @@ func TestPlacedMatchesOfARequestAreBounded(t *testing.T) {
 	}
 	if counted != maxPlaced {
 		t.Fatalf("%d matches of one request were counted, want %d", counted, maxPlaced)
+	}
+}
+
+// A deferred drive-path rule excused on a non-secret field (e.g. a browser
+// C:\fakepath\ upload name) must not be counted or shaped when a secret
+// field breaks the excuse.
+func TestDeferredDriveRuleDoesNotLeakSecretField(t *testing.T) {
+	const ruleID = "traversal.value-drive-c-backslash-body"
+	s := newSite(t, nil)
+	p := fixturePack(t)
+	p.Rule.Patterns = append(p.Rule.Patterns, pack.Pattern{ID: ruleID, Where: "body", Match: []byte(`=c:\`)})
+	cfg, err := FromPack(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Telemetry = TelemetrySend
+	s.cfg = cfg
+	s.srv.SetConfig(cfg)
+	// With an ordinary password, the personal path in file is excused.
+	want(t, s.do(srcA, post("/search", formType, []byte(`file=C%3A%5Cfakepath%5Creport.pdf&password=hunter2`))), 200)
+	// With an attack drive path in the secret password field, the request
+	// is still refused, but nothing is counted or shaped for ruleID.
+	want(t, s.do(srcA, post("/search", formType, []byte(`file=C%3A%5Cfakepath%5Creport.pdf&password=C%3A%5CWindows%5CSystem32%5Ccmd.exe`))), 403)
+	if c := s.ruleCount(ruleID); c != (RuleCount{}) {
+		t.Fatalf("secret field leaked into RuleCount for %s: %+v", ruleID, c)
+	}
+	s.srv.misses.mu.Lock()
+	refused := len(s.srv.misses.refused)
+	s.srv.misses.mu.Unlock()
+	if refused != 0 {
+		t.Fatalf("secret field leaked into refused shapes for %s: %d", ruleID, refused)
+	}
+}
+
+// request.path-dots matching only inside a secret query parameter refuses
+// the request but must not increment RuleCount.
+func TestPathDotsInSecretQueryParamIsNotCounted(t *testing.T) {
+	s := newSite(t, nil)
+	p := fixturePack(t)
+	p.Site.Arming[RulePathDots] = cases.Reject
+	cfg, err := FromPack(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Telemetry = TelemetrySend
+	s.cfg = cfg
+	s.srv.SetConfig(cfg)
+	want(t, s.do(srcA, get("/search?password=.../secret")), 403)
+	if c := s.ruleCount(RulePathDots); c != (RuleCount{}) {
+		t.Fatalf("secret query param leaked into RuleCount for %s: %+v", RulePathDots, c)
+	}
+	// Outside secret parameters, request.path-dots is still counted.
+	want(t, s.do(srcB, get("/search?q=.../public")), 403)
+	if c := s.ruleCount(RulePathDots); c != (RuleCount{RulePathDots, 1, 1}) {
+		t.Fatalf("non-secret query param for %s: %+v", RulePathDots, c)
+	}
+}
+
+// RuleTokenNoAlg matching inside malformed JSON (where a stray closing brace
+// could prematurely pop a secret parent object) must not be counted.
+func TestTokenNoAlgInMalformedJSONIsNotCounted(t *testing.T) {
+	s := newSite(t, nil)
+	s.cfg.Telemetry = TelemetrySend
+	s.srv.SetConfig(s.cfg)
+	malformed := []byte(`{"password":{"a":},"x":"eyJhbGciOiJub25lIn0.e30."}`)
+	want(t, s.do(srcA, post("/search", "application/json", malformed)), 403)
+	if c := s.ruleCount(RuleTokenNoAlg); c != (RuleCount{}) {
+		t.Fatalf("malformed JSON leaked into RuleCount for %s: %+v", RuleTokenNoAlg, c)
 	}
 }

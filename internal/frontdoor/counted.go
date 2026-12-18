@@ -107,9 +107,10 @@ func (tx *txn) settle() {
 // read, worked out once for every rule that asks.
 type placeRead struct {
 	where string // "query" or "body"
-	// size and whole say which body this was read from.
-	size  int
-	whole bool
+	// size, whole and noExcuse say which body this was read from.
+	size     int
+	whole    bool
+	noExcuse bool
 	// fields are the fields of the place, and up what the splitter said of
 	// them. looked counts the read values that were matched, and held is
 	// each rule with the first of them that holds its match by itself.
@@ -152,7 +153,7 @@ func (pr *placeRead) holds(rt *inForce, rule string) ([]byte, bool) {
 			}
 			pr.looked++
 			found := false
-			for _, id := range rt.valueRules(pr.where, f.Value) {
+			for _, id := range rt.valueRules(pr.where, f.Value, !pr.noExcuse) {
 				if !slices.ContainsFunc(pr.held, func(h heldValue) bool { return h.rule == id }) {
 					pr.held = append(pr.held, heldValue{id, f.Value})
 					found = found || id == rule
@@ -217,16 +218,17 @@ func (tx *txn) readQueryOnce() *placeRead {
 // the part of a form that has arrived before its end: only its values are
 // known then, and nothing of the body as one text.
 func (tx *txn) readBodyOnce(body []byte, contentType string, whole bool) *placeRead {
-	if pr := tx.bodyRead; pr != nil && pr.size == len(body) && pr.whole == whole {
+	if pr := tx.bodyRead; pr != nil && pr.size == len(body) && pr.whole == whole && pr.noExcuse == tx.bodyUnexcused {
 		return pr
 	}
-	pr := &placeRead{where: "body", size: len(body), whole: whole}
+	pr := &placeRead{where: "body", size: len(body), whole: whole, noExcuse: tx.bodyUnexcused}
 	if whole {
 		if _, ok := emptiedBody(body, contentType, nil); ok {
 			pr.fields = bodyFieldsUp(body, contentType, &pr.up)
+			excuse := !pr.noExcuse
 			pr.again = func() []string {
 				return both(func(fill []byte) ([]byte, bool) { return emptiedBody(body, contentType, fill) },
-					func(text []byte) []string { return tx.rt.bodyRules(tx.cfg, text, contentType) })
+					func(text []byte) []string { return tx.rt.bodyRules(tx.cfg, text, contentType, excuse) })
 			}
 		}
 	} else if end := bytes.LastIndexAny(body, "&;"); end >= 0 && formBody(body, contentType) && bytes.Count(body[:end], []byte("&"))+bytes.Count(body[:end], []byte(";")) < maxFields-1 {
@@ -416,16 +418,18 @@ func (rt *inForce) queryMatches(rule, rawQuery string) bool {
 
 // bodyMatches reports whether rule matches a body.
 func (rt *inForce) bodyMatches(cfg *Config, rule string, body []byte, contentType string) bool {
-	return slices.Contains(rt.bodyRules(cfg, body, contentType), rule)
+	return slices.Contains(rt.bodyRules(cfg, body, contentType, true), rule)
 }
 
 // bodyRules returns the rules that match a whole body in no coding of its
 // own, as the front door matches a body it holds: the patterns in the
 // body, in its values and in the fields the pack names as base64, and the
 // shapes of a value.
-func (rt *inForce) bodyRules(cfg *Config, body []byte, contentType string) []string {
+func (rt *inForce) bodyRules(cfg *Config, body []byte, contentType string, excuse bool) []string {
 	scan := rt.matcher.NewBodyScan()
-	scan.Defer()
+	if excuse {
+		scan.Defer()
+	}
 	scan.Write(body)
 	scan.Finish()
 	fields := bodyFields(body, contentType)
@@ -445,7 +449,7 @@ func (rt *inForce) bodyRules(cfg *Config, body []byte, contentType string) []str
 			}
 		}
 	}
-	if !plain || !scan.Excuse(body, fields) {
+	if excuse && (!plain || !scan.Excuse(body, fields)) {
 		scan.Release()
 	}
 	return hitRules(shapes, scan.Hits())

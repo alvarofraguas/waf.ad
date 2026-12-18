@@ -418,6 +418,11 @@ function Assert-Release([string] $Dir) {
             -Packsign $Packsign -SignerThumbprint $SignerThumbprint -BinDir $Dir `
             -Files @((Join-Path $Dir 'frontdoor.exe'), (Join-Path $Dir 'attach.exe'), (Join-Path $Dir 'agent.exe'))
         Write-Info $line
+        # Every key of the release is checked here, before anything on the host
+        # changes: the key telemetry is sealed to (SPEC section 6.11) and the
+        # automation key of a release that has one (SPEC section 11.6).
+        Get-WeaTelemetryKey $Manifest $Dir | Out-Null
+        Get-WeaRulesAutoKey $Manifest | Out-Null
     } elseif ($Unverified) {
         if ($ReleasePub -ne '') { throw '-ReleasePub requires -Manifest' }
         Write-Warning "-Unverified: the programs in $Dir are installed without a signed release manifest"

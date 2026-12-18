@@ -1111,8 +1111,9 @@ type txn struct {
 	// autoTold are the automated patterns whose match in this request is
 	// counted for telemetry, and autoRefused is true when such a pattern
 	// refused the request.
-	autoTold    []string
-	autoRefused bool
+	autoTold      []string
+	autoRefused   bool
+	bodyUnexcused bool
 	// reflect holds the markup this request carries, for the response to
 	// be searched for (reflect.go). Nil when it carries none.
 	reflect *reflection
@@ -1234,7 +1235,7 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 		}
 		if from == cases.SourcePackPattern {
 			tx.whenCounted(rule, detail, passes, count)
-		} else if tx.flags&FlagAuthPath == 0 && pathShapeRule(rule) {
+		} else if pathShapeRule(rule) && tx.refusalRead(rule, from, detail) {
 			count()
 		}
 	}
@@ -1962,6 +1963,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// "hold-full" (the hold or the source's share of it is full) or "slow"
 	// (the body took longer than hold-seconds).
 	unheld := func(why string) (refuseIt bool, code int, text string) {
+		tx.bodyUnexcused = true
 		if charset == charsetWide {
 			refuseIt = tx.judge(RuleCharset, cases.Reject, cases.SourceFrontDoor, "unheld")
 			if refuseIt && why == "hold-full" {

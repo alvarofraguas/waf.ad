@@ -1391,12 +1391,12 @@ func hasRule(hits []Hit, rule string) bool {
 // one field at where ("query" or "body"), matched as the front door matches
 // a request.
 func (rt *inForce) valueRefused(rule, where string, value []byte) bool {
-	return slices.Contains(rt.valueRules(where, value), rule)
+	return slices.Contains(rt.valueRules(where, value, true), rule)
 }
 
 // valueRules returns the rules that refuse value when it is the value of
 // one field at where.
-func (rt *inForce) valueRules(where string, value []byte) []string {
+func (rt *inForce) valueRules(where string, value []byte, excuse bool) []string {
 	shapes := fieldShapes(nil, value)
 	form := formValue([]byte("v="), value)
 	if where == "query" {
@@ -1405,10 +1405,17 @@ func (rt *inForce) valueRules(where string, value []byte) []string {
 		return hitRules(shapes, head.Hits())
 	}
 	scan := rt.matcher.NewBodyScan()
+	if excuse {
+		scan.Defer()
+	}
 	scan.Write(form)
 	scan.Finish()
-	scan.Ends(form, []Field{{Name: "v", Value: value}})
+	fields := []Field{{Name: "v", Value: value}}
+	scan.Ends(form, fields)
 	scan.Value(value)
+	if excuse && !scan.Excuse(form, fields) {
+		scan.Release()
+	}
 	return hitRules(shapes, scan.Hits())
 }
 
@@ -1587,9 +1594,8 @@ func (tx *txn) matchAtMost(rule, place string, room int) placedMatch {
 		if len(tx.query) < maxFields && read(tx.query, nil) {
 			m.counted = true
 		} else if body, contentType, state := tx.body(); state == bodyWhole {
-			var up []int32
-			fields := bodyFieldsUp(body, contentType, &up)
-			m.counted = len(fields) < maxFields && read(fields, up)
+			pr := tx.readBodyOnce(body, contentType, true)
+			m.counted = len(pr.fields) < maxFields && read(pr.fields, pr.up)
 		}
 	}
 	if at >= 0 {

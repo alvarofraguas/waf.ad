@@ -148,6 +148,9 @@ func CheckPlace(p rulematch.Pattern) error {
 // with Prefix, its place is one a pattern may have (CheckPlace), and it
 // looks for at least MinFolded bytes as the matcher folds them.
 func CheckPattern(p rulematch.Pattern) error {
+	if !IDOK(p.ID) {
+		return invalid("pattern %s: invalid id", p.ID)
+	}
 	if !Automated(p.ID) {
 		return invalid("pattern %s: the id of an automated pattern starts with %q", p.ID, Prefix)
 	}
