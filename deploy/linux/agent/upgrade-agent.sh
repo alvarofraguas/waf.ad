@@ -111,6 +111,8 @@ manifest="" release_pub="" release_pub_sha256="" packsign=""
 # path and another data directory.
 target=/usr/local/bin/wea-agent dir=/var/lib/wea-agent
 rules_placed=0 telemetry_pub="" telemetry_placed=0 auto_placed=0
+# How each key this run put in place got there: "placed" or "replaced".
+rules_how="" telemetry_how="" auto_how=""
 # shellcheck disable=SC2034 # release_pub_sha256 and packsign are read by verify_release
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -183,10 +185,32 @@ healthy() {
 record_integrity() {
   [ -f "$dir/integrity.json" ] || return 0
   "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only binary:agent >/dev/null || return 1
-  # The rules key this run placed is recorded too, and only then.
+  record_keys
+}
+
+# record_keys: a key this run placed is recorded too, and only then.
+record_keys() {
+  [ -f "$dir/integrity.json" ] || return 0
   [ "$rules_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules.pub >/dev/null || return 1
   [ "$telemetry_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:telemetry.pub >/dev/null || return 1
   [ "$auto_placed" -eq 0 ] || "$target" integrity -dir "$dir" -config "${WEA_AGENT_CONFIG:-/etc/wea-agent/agent.json}" -accept -only key:rules-auto.pub >/dev/null
+}
+
+# say_keys: the keys this run placed on the host or replaced there. A key
+# that was left as it was is not named; "status" says which keys the host
+# has, and what follows from one that is missing.
+say_keys() {
+  [ "$rules_placed" -eq 0 ] || say "$rules_how the release key, which rules updates are verified with: $dir/rules.pub"
+  [ "$telemetry_placed" -eq 0 ] || say "$telemetry_how the key telemetry is sealed to: $dir/telemetry.pub"
+  [ "$auto_placed" -eq 0 ] || say "$auto_how the automation key, which automated rules updates are verified with: $dir/rules-auto.pub"
+}
+
+# place_key FROM NAME: put a key of the release in the agent's directory
+# under NAME, and set key_how to how it got there.
+place_key() {
+  key_how=placed
+  [ ! -f "$dir/$2" ] || key_how=replaced
+  install -m 0644 -o root -g root "$1" "$dir/$2"
 }
 
 # restart_both: the agent first, because the notifier connects to its socket.
@@ -276,18 +300,18 @@ if [ -n "$manifest" ]; then
   # The release key that was just verified against its pin is the key
   # rules updates are verified with (SPEC section 11.6).
   if [ -d "$dir" ] && ! same_file "$release_pub" "$dir/rules.pub"; then
-    install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
-    rules_placed=1
+    place_key "$release_pub" rules.pub
+    rules_placed=1 rules_how="$key_how"
   fi
   # The same for the key telemetry is sealed to: without it nothing is sent.
   if [ -n "$telemetry_pub" ] && [ -d "$dir" ] && ! same_file "$telemetry_pub" "$dir/telemetry.pub"; then
-    install -m 0644 -o root -g root "$telemetry_pub" "$dir/telemetry.pub"
-    telemetry_placed=1
+    place_key "$telemetry_pub" telemetry.pub
+    telemetry_placed=1 telemetry_how="$key_how"
   fi
   # A release without an automation key leaves the host's file as it is.
   if [ -n "$rules_auto_pub" ] && [ -d "$dir" ] && ! same_file "$rules_auto_pub" "$dir/rules-auto.pub"; then
-    install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
-    auto_placed=1
+    place_key "$rules_auto_pub" rules-auto.pub
+    auto_placed=1 auto_how="$key_how"
   fi
 elif [ -n "$release_pub" ]; then
   die "--release-pub requires --manifest"
@@ -303,7 +327,14 @@ got="$(hash_of "$new")"
 old="$(hash_of "$target")"
 if [ "$old" = "$want" ]; then
   if [ "$restart" -eq 0 ]; then
-    say "$target already has that SHA-256. Nothing was changed."
+    if [ "$((rules_placed + telemetry_placed + auto_placed))" -eq 0 ]; then
+      say "$target already has that SHA-256. Nothing was changed."
+      exit 0
+    fi
+    # The program is the release's already; its keys were not all here.
+    record_keys || die "the keys that were placed could not be recorded in the integrity record"
+    say "$target already has that SHA-256 and was left as it is."
+    say_keys
     exit 0
   fi
   # A package upgrade replaced the file; the services still run the program
@@ -312,6 +343,7 @@ if [ "$old" = "$want" ]; then
   if restart_both && healthy; then
     reload_audit
     say "restarted"
+    say_keys
     exit 0
   fi
   say "the services do not pass the check after the restart: journalctl -u wea-agent -u wea-notify"
@@ -339,6 +371,7 @@ if restart_both && healthy; then
   rm -f "$prev.old"
   show_status "$target"
   say "upgraded. The previous program is kept as $prev (upgrade-agent.sh --rollback puts it back)."
+  say_keys
   exit 0
 fi
 

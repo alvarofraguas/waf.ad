@@ -318,3 +318,58 @@ func TestUpgradeComparesKeysOnAHostWithoutCmp(t *testing.T) {
 		t.Fatalf("an unchanged key was recorded again:\n%s", h.agentLog())
 	}
 }
+
+// An upgrade says which keys it placed on the host and which it replaced,
+// and says nothing of a key it left as it was. The keys it placed are
+// recorded also when the program was the release's already.
+func TestUpgradeSaysWhichKeysItPlaced(t *testing.T) {
+	bash(t)
+	key := map[string]string{"telemetry.pub": fixtureKey}
+	listed := map[string]string{"linux-amd64/telemetry.pub": fixtureKey}
+	h := newUpgradeHost(t)
+	if err := os.WriteFile(filepath.Join(h.dir, "data", "integrity.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(h.dir, "data")
+	out, code := h.upgrade(h.signedRelease("v2", key, listed)...)
+	if code != 0 {
+		t.Fatalf("upgrade: exit %d: %s", code, out)
+	}
+	for _, want := range []string{
+		"placed the release key, which rules updates are verified with: " + filepath.Join(data, "rules.pub"),
+		"placed the key telemetry is sealed to: " + filepath.Join(data, "telemetry.pub"),
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the first upgrade does not say %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "automation key") {
+		t.Errorf("a release without an automation key is said to place one:\n%s", out)
+	}
+	// Another release key, the same telemetry key.
+	out, code = h.upgrade(h.signedRelease("v3", key, listed)...)
+	if code != 0 {
+		t.Fatalf("second upgrade: exit %d: %s", code, out)
+	}
+	if !strings.Contains(out, "replaced the release key, which rules updates are verified with: "+filepath.Join(data, "rules.pub")) {
+		t.Errorf("the second upgrade does not say it replaced the release key:\n%s", out)
+	}
+	if strings.Contains(out, "the key telemetry is sealed to: ") {
+		t.Errorf("a key that was left as it was is named:\n%s", out)
+	}
+	// The same program from a release that brings another telemetry key:
+	// the key is placed and recorded, and the upgrade does not say that
+	// nothing was changed.
+	os.Remove(filepath.Join(h.dir, "agent.log"))
+	args := h.signedRelease("v3", map[string]string{"telemetry.pub": fixtureKey + "another\n"}, map[string]string{"linux-amd64/telemetry.pub": fixtureKey + "another\n"})
+	out, code = h.upgrade(args...)
+	if code != 0 {
+		t.Fatalf("the same program with another key: exit %d: %s", code, out)
+	}
+	if !strings.Contains(out, "replaced the key telemetry is sealed to: ") || strings.Contains(out, "Nothing was changed") {
+		t.Errorf("the same program with another key:\n%s", out)
+	}
+	if !strings.Contains(h.agentLog(), "key:telemetry.pub") {
+		t.Errorf("the key that was placed is not recorded:\n%s", h.agentLog())
+	}
+}
