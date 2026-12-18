@@ -25,7 +25,7 @@ func TestTelemetryNoticeOnce(t *testing.T) {
 	if len(got) != 1 || got[0].Action != cases.AlertOnly || got[0].State != cases.Open {
 		t.Fatalf("%d notices: %+v", len(got), got)
 	}
-	for _, want := range []string{"Telemetry is on (level 2)", "sealed", "shapes of request values", "no request, no address; of a value only its punctuation and words of a fixed public list of language keywords", "usage record",
+	for _, want := range []string{"Telemetry is on (level 2)", "sealed", "shapes of request values", "no request, no address; of a value only its punctuation and words of a fixed public list of the keywords and names the published rules look for", "usage record",
 		"At least once a day, and in up to 12 batches on a day with much to send",
 		"The first messages leave on 2026-12-08 (UTC)", "no miss and no count recorded before 2026-12-07 is sent",
 		"a refusal you mark as wrong (agent report -wrong) is your own word to send it",

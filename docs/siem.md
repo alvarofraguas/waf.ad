@@ -93,7 +93,8 @@ The shape of a value that passed the front door after its source was refused on 
 | --- | --- |
 | `wafad.miss.tier` | `near`: the source had just been refused on that path. `proven`: an operating-system event of the site was tied to the page |
 | `wafad.miss.family` | The family of the rule that had refused the source: `sqli`, `xss`, `cmdi`, ... |
-| `wafad.miss.where` | `query` or `body` |
+| `wafad.miss.where` | `query`, `body`, `path` or `header` |
+| `wafad.miss.in` | For `body` the type of the body (`form`, `json`, `xml`, `multipart`, `text`, `other`); for `header` the kind of header (`cookie`, `user-agent`, `referer`, `other`). Not on a line of the query or the path |
 | `wafad.miss.shape` | The shape: the punctuation of the value, every word as `W` and every number as `9`, and a keyword of the rules' languages where it stands in its place (SPEC section 6.11) |
 | `wafad.miss.count` | How often the shape was seen that day |
 

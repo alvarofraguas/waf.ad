@@ -26,7 +26,11 @@
   - **When a shape is recorded.** In two cases. *Near:* a source was
     refused by a pattern on a path, with the match in a place that is
     read, and within 10 minutes the same source gets a request through to
-    the same path with a value whose shape is dense. *Proven:* a shell or a new file of the site is tied to a page,
+    the same path with a value whose shape is dense: a value of the query
+    or of the body, or, when a word of the published lists stands in it,
+    the path or the value of a header that is read. After a refusal for
+    what stood in a path, the path of what that source gets through next
+    is recorded wherever it goes. *Proven:* a shell or a new file of the site is tied to a page,
     and the source that sent that page a command pattern had requests
     forwarded to it in the 5 minutes before. The same shape in the same
     place is one record with a count. One source gives at most 32 new
@@ -41,8 +45,14 @@
     beside a part that is not an ordinary companion of one, so `ssh_key`
     is not read and `sort_key` is; `code` beside the word that says what
     it is for), and every value under such a key of a JSON body; the
-    content of an uploaded file; the value of `Cookie`, `Set-Cookie`, `Authorization`,
-    `Proxy-Authorization` and of a header named as a secret. Of a refused
+    content of an uploaded file; the value of `Set-Cookie`, `Authorization`,
+    `Proxy-Authorization` and of a header named as a secret. A `Cookie`
+    header is read cookie by cookie: a session cookie the pack names and
+    a cookie named as a secret are never read, and of any other only the
+    value is, never the name. A pattern of an automated rules update does
+    not look in any of these places: what it would find there is no match
+    of it, is not counted and refuses nothing, so a count of one such
+    pattern cannot follow from what another finds where nothing is read. Of a refused
     path or header value the shape covers what the rule matched and 16
     bytes on each side. The record of a request in the ring is redacted
     by a wider reading of a name: the values it hides include those of
@@ -61,7 +71,7 @@
     `'W' or 'W'`, `Else is not Null` is `W W W W`, and a value that
     breaks out of a quote keeps its words (`x' or 'a'='a`). Of the
     letters of a value a shape holds only words of a fixed public list of
-    language keywords, printed in SPEC section 6.11; a word somebody
+    the keywords and names the published rules look for, printed in SPEC section 6.11; a word somebody
     typed that is on that list stays where such a language has it. A keyword that is also an
     ordinary word, a field of a form or the name of a product has a
     narrower place: `version()` and `count(*)` are kept and `Version(2)`
@@ -78,13 +88,35 @@
     published rule part (`telemetry/shape/words.txt`, generated, with the
     reviewed list of what it leaves out in `excluded.txt`) are the same on
     every host of a version, and SPEC section 6.11 prints them. A pattern
-    of the operator's own pack adds no word.
-  - **The records.** `miss`: tier, rule family, place, shape and count.
-    `wrong`: a refusal the operator marked as wrong, as the id of the
-    pattern, the place and the shape of the refused value. `hits`: for
-    each pattern of the automated rules update in force and each day, its
-    id, a state and the range it was seen in (`0`, `1-9`, `10-99`,
-    `100+`), counted only where shapes are read. The state is the one the
+    of the operator's own pack adds no word. With them, 160 words of the
+    published patterns in 14 lists, one for each kind of word
+    (`telemetry/shape/lists/`): commands, system directories, files and
+    extensions, variables of a shell, schemes, hosts, classes of
+    serialized objects, operators of a document query and names of
+    tools. Each is kept only in the place of its kind (a command after
+    `;` or `|`, a file as a segment of a path, an operator as a key
+    that starts with `$`, a tool before `/` and a version), so the
+    families `cmdi`, `traversal`, `rfi`, `ssrf`, `deser`, `nosql`,
+    `secretfile` and `scanner` have shapes that say what was sent, and
+    the same word in a sentence or a name stays `W`.
+  - **The records.** The format of a message is version 2. `miss`: tier,
+    rule family, place (`query`, `body`, `path` or `header`), shape and
+    count; a miss in a body says the type of the body (`form`, `json`,
+    `xml`, `multipart`, `text`, `other`) and one in a header the kind of
+    header (`cookie`, `user-agent`, `referer`, `other`), and the name of
+    a header or of a cookie is in no message. `wrong`: a refusal that was
+    wrong, with who says so (`marked` by the operator, or `likely`,
+    below), the id of the pattern or `own`, the place and the shape of
+    the refused value. `hits`: for each published rule that matched in a
+    day, its id, what the host did (`refuse` or `observe`), the range it
+    was seen in (`1-9`, `10-99`, `100+`) and the range of its refusals
+    counted as wrong that day; the rules of the operator's own pack are
+    one record together, named `own`; a rule that matched nothing has no
+    record. Every rule of a release matching in one day is 1300 records
+    in 8 messages of 16 KiB, within the 12 batches of a day. For each
+    pattern of the automated rules update in force there is a record
+    each day, also with the range `0`, and with a state. All counts are
+    of matches where shapes are read. The state is the one the
     counted matches alone give the pattern, kept by each front door apart
     from the state the pattern has as a rule: a pattern that matched only
     where nothing is read is told as one that matched nothing. A reader
@@ -119,6 +151,16 @@
     after 5 to 60 minutes. A message that was not taken waits in a
     bounded spool for at most 3 days, and a record leaves once: a restart
     between taking, sealing and keeping loses none and repeats none.
+  - **A refusal counted as likely wrong.** With nobody marking it, a
+    front door counts a refusal as likely wrong when a session it saw a
+    login issue, and has forwarded 5 requests of over 5 minutes or more,
+    is refused twice by one rule for one shape in the query or the body
+    of one path, 2 seconds to 10 minutes apart, and no other rule refused
+    that session or its source that day; a second rule that does so later
+    takes the record back. One session gives one a day, one rule 3 and a
+    host 20. The record is the rule or `own`, the place and the shape; it
+    leaves with the misses. SPEC section 6.11 says what it costs to make
+    one on purpose, and that no record is proof by itself.
   - **A refusal that was wrong.** `agent report -dir DIR CASE` prints a
     refusal as a report (the rule, the place, the versions and the shape
     of the refused value) with a link to the issue form "A request was

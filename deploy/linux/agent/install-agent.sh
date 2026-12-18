@@ -98,13 +98,17 @@ install-agent.sh: telemetry is on (level 2). The agent says so in a case, and
   that. No miss and no count recorded before that case's day ended is sent;
   a refusal you mark as wrong is sent as marked. At least once a day, more
   often when there is much to send, this host then sends the project three
-  things, sealed: the shapes of request values (no request, no address; of
-  a value only its punctuation and words of a fixed public list of language
-  keywords; of a path, how deep it goes and the system directories of that
-  list it names), the range each pattern of
-  an automated rules update was seen in that day (its id, the state its
-  counted matches give it, and one of four ranges), and once a day a usage
-  record of five words (operating system, version,
+  things, sealed: the shapes of request values, of paths and of header
+  values that passed after a refusal, and of refusals counted as wrong (no
+  request, no address; of a value
+  only its punctuation and words of a fixed public list of the keywords and
+  names the published rules look for; of a path, how deep it goes and the
+  system directories of that list it names; of a header, one of four kinds
+  and never its name), for each published rule that matched in a day what
+  the host did, the range it was seen in and the range of its refusals
+  counted as wrong (one of four ranges; your own rules together are one
+  record with no name), and once a day a usage record of five words
+  (operating system, version,
   whether a rules update is in force, kind of web server, age range of the
   install).
     what would be sent:     $1 misses -dir $dir

@@ -190,7 +190,7 @@ func TestSpecificationPrintsTheWords(t *testing.T) {
 // it is printed, and no place says that a shape holds no name: a name that
 // is a word of the list is kept where the list has it.
 func TestStatementOfWhatAShapeHolds(t *testing.T) {
-	const short = "no request, no address; of a value only its punctuation and words of a fixed public list of language keywords"
+	const short = "no request, no address; of a value only its punctuation and words of a fixed public list of the keywords and names the published rules look for"
 	space := regexp.MustCompile(`'?\s+'?\s*`)
 	root := filepath.Join("..", "..")
 	for _, name := range []string{
@@ -216,8 +216,8 @@ func TestStatementOfWhatAShapeHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"A shape holds no letter of a value except words of a fixed list of words of query, markup and command languages",
-		"a word a person typed that is on that list stays when it stands where such a language has it",
+		"A shape holds no letter of a value except words of a fixed list, printed above (\"The list of words\"): words of query, markup and command languages, and the names of files, directories, commands, classes and tools that the published patterns look for",
+		"a word a person typed that is on that list stays when it stands where the list has it",
 	} {
 		if !strings.Contains(string(spec), want) {
 			t.Errorf("SPEC.md does not say: %s", want)
