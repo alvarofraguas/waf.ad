@@ -465,3 +465,53 @@ func TestShapesOfThePackCorpora(t *testing.T) {
 		}
 	}
 }
+
+// A miss in a header names the kind of header and never its name.
+// MatchHeaderKind answers for a kind as the front door matches the value it
+// made the shape from: one cookie's value for "cookie", the value of the
+// header for "user-agent" and "referer", and for "other" every header name
+// the patterns give but those three and the ones that are never read.
+func TestMatchHeaderKind(t *testing.T) {
+	r, err := New([]rulematch.Pattern{
+		{ID: "fixture.any", Where: Header, Header: rulematch.AnyHeader, Match: []byte("${fixture:any}")},
+		{ID: "fixture.cookie", Where: Header, Header: "Cookie", Match: []byte("${fixture:cookie}")},
+		{ID: "fixture.agent", Where: Header, Header: "User-Agent", Match: []byte("${fixture:agent}")},
+		{ID: "fixture.referer", Where: Header, Header: "Referer", Match: []byte("${fixture:referer}")},
+		{ID: "fixture.note", Where: Header, Header: "X-Note", Match: []byte("${fixture:note}")},
+		{ID: "fixture.forwarded", Where: Header, Header: "X-Forwarded-For", Match: []byte("${fixture:forwarded}")},
+		{ID: "fixture.authorization", Where: Header, Header: "Authorization", Match: []byte("${fixture:authorization}")},
+		{ID: "fixture.query", Where: Query, Match: []byte("${fixture:any}")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const all = "${fixture:any} ${fixture:cookie} ${fixture:agent} ${fixture:referer} ${fixture:note} ${fixture:forwarded} ${fixture:authorization}"
+	for kind, want := range map[string][]string{
+		"cookie":     {"fixture.any", "fixture.cookie"},
+		"user-agent": {"fixture.agent", "fixture.any"},
+		"referer":    {"fixture.any", "fixture.referer"},
+		"other":      {"fixture.any", "fixture.forwarded", "fixture.note"},
+	} {
+		got, err := r.MatchHeaderKind(kind, []byte(all))
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("MatchHeaderKind(%q) = %v, %v; want %v", kind, got, err, want)
+		}
+		if got, err := r.MatchHeaderKind(kind, []byte("a plain value")); err != nil || len(got) != 0 {
+			t.Errorf("MatchHeaderKind(%q) of a plain value = %v, %v", kind, got, err)
+		}
+	}
+	// With no pattern for a header of its own, "other" still asks the
+	// patterns for every header.
+	only, err := New([]rulematch.Pattern{{ID: "fixture.any", Where: Header, Header: rulematch.AnyHeader, Match: []byte("${fixture:any}")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := only.MatchHeaderKind("other", []byte(all)); err != nil || !reflect.DeepEqual(got, []string{"fixture.any"}) {
+		t.Errorf("MatchHeaderKind(other) with patterns for every header only = %v, %v", got, err)
+	}
+	for _, kind := range []string{"", "Cookie", "x-note", "header"} {
+		if got, err := r.MatchHeaderKind(kind, []byte(all)); err == nil {
+			t.Errorf("MatchHeaderKind(%q) = %v and no error", kind, got)
+		}
+	}
+}

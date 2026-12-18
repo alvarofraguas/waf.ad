@@ -233,7 +233,8 @@ func (r *Rules) body(body []byte, fields []rulematch.Field, values ...[]byte) []
 //	body     the body: as sent, decoded twice, with JSON escapes read, those
 //	         folded, and the "query-end" patterns at its end read as a form
 //	header   the value of a header, under every header name the patterns
-//	         give and as a cookie; MatchHeader takes one name
+//	         give and as a cookie; MatchHeader takes one name and
+//	         MatchHeaderKind the kind of header a miss carries
 //
 // The ids are sorted and each is there once. A "query-end" pattern is
 // reported for the query or the body it ended. An unknown place is an error.
@@ -266,6 +267,48 @@ func (r *Rules) MatchHeader(name string, value []byte) []string {
 	head := r.matcher.Head()
 	head.Header(name, string(value))
 	return ids(head.Hits())
+}
+
+// MatchHeaderKind returns the ids of the patterns the value of a header of
+// a kind matches. The kind is what a miss in a header carries in place of
+// the header's name (batch.HeaderKinds), and the value is matched as the
+// front door matched the value the shape of such a miss was made from:
+//
+//	cookie      the value of one cookie, without its name: the patterns
+//	            for the Cookie header and those for every header
+//	user-agent  the value of the header: the patterns for User-Agent and
+//	            those for every header
+//	referer     the same for Referer
+//	other       the value of any other header. Its name is not known, so
+//	            the answer is every pattern that some other header could
+//	            match: the patterns for every header, and those for each
+//	            header name the patterns give but the three above and the
+//	            headers the front door never reads (Set-Cookie,
+//	            Authorization, Proxy-Authorization). A header whose name
+//	            says it holds a secret is not read either; which names
+//	            those are is the front door's to say, so a pattern for
+//	            such a name may be in the answer.
+//
+// The ids are sorted and each is there once. An unknown kind is an error.
+func (r *Rules) MatchHeaderKind(kind string, value []byte) ([]string, error) {
+	head := r.matcher.Head()
+	switch kind {
+	case "cookie", "user-agent", "referer":
+		head.Header(kind, string(value))
+	case "other":
+		// A name no pattern gives asks the patterns for every header.
+		head.Header("x-other", string(value))
+		for _, name := range r.headers {
+			switch name {
+			case "cookie", "user-agent", "referer", "set-cookie", "authorization", "proxy-authorization":
+			default:
+				head.Header(name, string(value))
+			}
+		}
+	default:
+		return nil, fmt.Errorf("check: unknown kind of header %q", kind)
+	}
+	return ids(head.Hits()), nil
 }
 
 // escape writes value as the value of a form: every byte but letters and
