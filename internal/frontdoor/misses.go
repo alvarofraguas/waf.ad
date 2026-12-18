@@ -963,6 +963,7 @@ func (m *misses) enable() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.off, m.remove = false, false
+	m.visitors.enable()
 }
 
 // file returns what FileMisses holds now, and whether it changed since the

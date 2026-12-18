@@ -81,10 +81,13 @@ type visitors struct {
 	// it is no longer known, so the day counts no further refusal as
 	// likely wrong.
 	lost bool
+	// off is true while the level is 0: nothing is kept, also of a request
+	// that began before the level changed.
+	off bool
 }
 
 func newVisitors() *visitors {
-	v := &visitors{}
+	v := &visitors{off: true}
 	v.clear("")
 	return v
 }
@@ -96,10 +99,19 @@ func (v *visitors) clear(day string) {
 	v.sources = newRecent[netip.Addr, *refusedBy](maxVisitors)
 }
 
+// forget empties the tables and keeps them empty: the level is 0.
 func (v *visitors) forget() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.clear("")
+	v.off = true
+}
+
+// enable lets the tables fill: the level is above 0.
+func (v *visitors) enable() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.off = false
 }
 
 func (v *visitors) roll(now time.Time) {
@@ -124,6 +136,9 @@ func (v *visitors) passed(sessions [][32]byte, now time.Time) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.off {
+		return
+	}
 	v.roll(now)
 	for _, key := range sessions {
 		s := v.session(key)
@@ -151,6 +166,9 @@ type refusal struct {
 func (v *visitors) refused(r refusal, now time.Time) (likely bool, by [32]byte, spoiled [][32]byte, source netip.Addr) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.off {
+		return false, by, nil, source
+	}
 	v.roll(now)
 	clean := !v.lost
 	if r.src.IsValid() {
