@@ -23,13 +23,13 @@ func TestMissNothingAddedAfterLevelZero(t *testing.T) {
 	// its source and its fields.
 	vocab := s.srv.rt.Load().vocab
 	q := []Field{{Name: "q", Value: []byte(passedValue)}}
-	m.noteRefusal(mustAddr(srcA), "/search", "other", now)
+	m.noteRefusal(mustAddr(srcA), "/search", "other", false, now)
 	m.noteSent(mustAddr(srcA), "/search", now)
 	s.level(TelemetryOff)
-	m.forwarded(vocab, mustAddr(srcA), "/search", q, nil, nil, now)
-	m.noteRefusal(mustAddr(srcB), "/search", "other", now)
+	m.forwarded(vocab, &Config{}, mustAddr(srcA), "/search", passed{query: q, body: nil, bodyType: "form"}, now)
+	m.noteRefusal(mustAddr(srcB), "/search", "other", false, now)
 	m.noteSent(mustAddr(srcB), "/search", now)
-	m.forwarded(vocab, mustAddr(srcB), "/search", q, nil, nil, now)
+	m.forwarded(vocab, &Config{}, mustAddr(srcB), "/search", passed{query: q, body: nil, bodyType: "form"}, now)
 	if id := m.keepRefused("fixture.r", "query", "W<>"); id != "" {
 		t.Fatalf("a refused shape was kept at level 0: %s", id)
 	}
@@ -64,7 +64,7 @@ func TestMissFileFitsWithTheLongestEntries(t *testing.T) {
 			if i < MissPerDay-missProvenReserve {
 				tier = TierNear
 			}
-			if !m.add(missTableKey{tier, family, "query", long(i)}, MaxMissCount, now) {
+			if !m.add(missTableKey{tier, family, "query", "", long(i)}, MaxMissCount, now) {
 				t.Fatalf("record %d was not kept", i)
 			}
 		}
@@ -74,7 +74,7 @@ func TestMissFileFitsWithTheLongestEntries(t *testing.T) {
 		now = s.srv.opt.Now()
 		m.mu.Lock()
 		for i := 0; i < MissPerDay; i++ {
-			m.add(missTableKey{TierProven, family, "query", long(i)}, MaxMissCount, now)
+			m.add(missTableKey{TierProven, family, "query", "", long(i)}, MaxMissCount, now)
 		}
 		m.mu.Unlock()
 		rule := strings.Repeat("r", maxRecRule)
@@ -103,7 +103,7 @@ func TestMissFileFitsWithTheLongestEntries(t *testing.T) {
 	for i := 0; i < 3*maxRefusedShapes; i++ {
 		f.Refused = append(f.Refused, RefusedShape{ID: strconv.Itoa(i), Rule: strings.Repeat("\x01", maxRecRule), Where: "header", Shape: strings.Repeat("\x01", shape.Max)})
 	}
-	f.Records = []MissRecord{{TierNear, "other", "query", "W<>", 1}}
+	f.Records = []MissRecord{{TierNear, "other", "query", "", "W<>", 1}}
 	data, err := f.encode()
 	if err != nil || len(data) > MaxMissFile || len(f.Refused) == 0 || f.Refused[len(f.Refused)-1].ID != strconv.Itoa(3*maxRefusedShapes-1) || len(f.Records) != 1 {
 		t.Fatalf("%d bytes, %d refused left, %v", len(data), len(f.Refused), err)
@@ -128,7 +128,7 @@ func TestMissDayBeforeIsKept(t *testing.T) {
 	s.srv.Tick()
 	f, ok, err := ReadMisses(dir)
 	if err != nil || !ok || f.Day != "2026-12-07" || len(f.Records) != 0 || f.Before != "2026-12-06" ||
-		len(f.BeforeRecords) != 1 || f.BeforeRecords[0] != (MissRecord{TierNear, "other", "query", valueShape, 2}) {
+		len(f.BeforeRecords) != 1 || f.BeforeRecords[0] != (MissRecord{TierNear, "other", "query", "", valueShape, 2}) {
 		t.Fatalf("miss file = %+v, %v, %v", f, ok, err)
 	}
 	// A front door that starts on that day finds them and writes them on.
@@ -137,7 +137,7 @@ func TestMissDayBeforeIsKept(t *testing.T) {
 	now := s.srv.opt.Now()
 	m.restore(f, now)
 	m.mu.Lock()
-	m.add(missTableKey{TierNear, "other", "query", "W<>"}, 1, now)
+	m.add(missTableKey{TierNear, "other", "query", "", "W<>"}, 1, now)
 	m.mu.Unlock()
 	again, _, _ := m.file(now)
 	if again.Before != "2026-12-06" || len(again.BeforeRecords) != 1 || again.BeforeRecords[0].N != 2 || len(again.Records) != 1 {
@@ -157,7 +157,7 @@ func TestMissDayBeforeIsKept(t *testing.T) {
 		t.Fatalf("two days later: %+v, %v, %v", f, ok, err)
 	}
 	// A file whose day before is another day is not one a front door writes.
-	bad := &MissFile{Schema: missSchema, Day: "2026-12-07", Before: "2026-12-01", BeforeRecords: []MissRecord{{TierNear, "other", "query", "W<>", 1}}}
+	bad := &MissFile{Schema: missSchema, Day: "2026-12-07", Before: "2026-12-01", BeforeRecords: []MissRecord{{TierNear, "other", "query", "", "W<>", 1}}}
 	if bad.check() == nil {
 		t.Fatal("a day before that is not the day before was taken")
 	}
@@ -227,8 +227,8 @@ func TestMissCountAboveTheLimitIsTheLimit(t *testing.T) {
 		t.Fatalf("a front door counts to %d and a record holds %d", MaxMissCount, batch.MaxCount)
 	}
 	dir := t.TempDir()
-	file := `{"schema":1,"day":"2026-12-07","records":[{"tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":1073741824}],` +
-		`"before":"2026-12-06","before_records":[{"tier":"proven","family":"cmdi","where":"body","shape":"W;whoami","n":4000000000}]}`
+	file := `{"schema":2,"day":"2026-12-07","records":[{"tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":1073741824}],` +
+		`"before":"2026-12-06","before_records":[{"tier":"proven","family":"cmdi","where":"body","in":"form","shape":"W;whoami","n":4000000000}]}`
 	if err := os.WriteFile(filepath.Join(dir, FileMisses), []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}

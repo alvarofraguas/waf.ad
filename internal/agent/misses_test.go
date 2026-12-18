@@ -65,7 +65,7 @@ func (f *fixture) stateDir() string { return filepath.Dir(f.cfg.Sites[0].HitQueu
 // doorWrites puts a miss file where the front door writes it.
 func (f *fixture) doorWrites(file *frontdoor.MissFile) {
 	f.t.Helper()
-	file.Schema = 1
+	file.Schema = 2
 	data, err := json.Marshal(file)
 	if err != nil {
 		f.t.Fatal(err)
@@ -268,7 +268,7 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 	f, a := newMissAgent(t, 1, eventLogOn)
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(t0), Records: []frontdoor.MissRecord{
 		nearMiss(fixtureShape, 3),
-		{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: "W;uname -W /W/W", N: 1},
+		{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: "W;uname -W /W/W", N: 1},
 	}})
 	a.pollMisses(ctxb, t0, false)
 	a.events.Close()
@@ -287,7 +287,7 @@ func TestMissesAreTakenAndPrinted(t *testing.T) {
 	if err != nil || len(b.Records) != 2 || b.Pack != "u0" || b.Product == "" {
 		t.Fatalf("printed batch %q: %+v, %v", text, b, err)
 	}
-	if b.Records[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) || b.Records[1] != batch.Miss("proven", "cmdi", "body", "W;uname -W /W/W", 1) {
+	if b.Records[0] != batch.Miss("near", "sqli", "query", fixtureShape, 3) || b.Records[1] != batch.MissIn("proven", "cmdi", "body", "form", "W;uname -W /W/W", 1) {
 		t.Fatalf("records = %+v", b.Records)
 	}
 	// Nothing printed, kept or logged names the host, the site, a source
@@ -379,12 +379,12 @@ func TestMissesNotTakenAtLevelZero(t *testing.T) {
 func TestMissFileIsChecked(t *testing.T) {
 	f, a := newMissAgent(t, 1)
 	for _, text := range []string{
-		`{"schema":1,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"W' OR","n":1,"path":"/search"}]}`,
-		`{"schema":1,"day":"2026-12-06","records":[{"tier":"sure","family":"sqli","where":"query","shape":"W' OR","n":1}]}`,
-		`{"schema":1,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"caf\u00e9' OR","n":1}]}`,
-		`{"schema":1,"day":"2026-12-06","records":[{"tier":"near","family":"sqli.x","where":"query","shape":"W' OR","n":1}]}`,
-		`{"schema":1,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"` + strings.Repeat("W'", 200) + `","n":1}]}`,
-		`{"schema":1,"day":"today","records":[]}`,
+		`{"schema":2,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"W' OR","n":1,"path":"/search"}]}`,
+		`{"schema":2,"day":"2026-12-06","records":[{"tier":"sure","family":"sqli","where":"query","shape":"W' OR","n":1}]}`,
+		`{"schema":2,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"caf\u00e9' OR","n":1}]}`,
+		`{"schema":2,"day":"2026-12-06","records":[{"tier":"near","family":"sqli.x","where":"query","shape":"W' OR","n":1}]}`,
+		`{"schema":2,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"` + strings.Repeat("W'", 200) + `","n":1}]}`,
+		`{"schema":2,"day":"today","records":[]}`,
 	} {
 		if err := os.WriteFile(filepath.Join(f.stateDir(), frontdoor.FileMisses), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -406,7 +406,7 @@ func TestMissFileIsChecked(t *testing.T) {
 	}
 	// A link in the file's place is not followed.
 	other := filepath.Join(t.TempDir(), "elsewhere.json")
-	data, _ := json.Marshal(frontdoor.MissFile{Schema: 1, Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 1)}})
+	data, _ := json.Marshal(frontdoor.MissFile{Schema: 2, Day: dayOf(t0), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 1)}})
 	os.WriteFile(other, data, 0o600)
 	os.Remove(filepath.Join(f.stateDir(), frontdoor.FileMisses))
 	if err := os.Symlink(other, filepath.Join(f.stateDir(), frontdoor.FileMisses)); err == nil {
@@ -427,7 +427,7 @@ func shapeNo(i int) string {
 func TestMissStoreCapPerDay(t *testing.T) {
 	st, _ := loadMisses(t.TempDir())
 	file := func(from, to int) *frontdoor.MissFile {
-		f := &frontdoor.MissFile{Schema: 1, Day: dayOf(t0)}
+		f := &frontdoor.MissFile{Schema: 2, Day: dayOf(t0)}
 		for i := from; i < to; i++ {
 			f.Records = append(f.Records, nearMiss(shapeNo(i), 1))
 		}
@@ -525,7 +525,7 @@ func TestMissStoreKeepsSevenDays(t *testing.T) {
 func TestMissesPrintedAsSeveralBatches(t *testing.T) {
 	dir := t.TempDir()
 	st, _ := loadMisses(dir)
-	f := &frontdoor.MissFile{Schema: 1, Day: dayOf(t0)}
+	f := &frontdoor.MissFile{Schema: 2, Day: dayOf(t0)}
 	for i := 0; i < MissPerDay; i++ {
 		r := nearMiss(strings.Repeat("<|", 60)+shapeNo(i), 1+i%3)
 		if i%4 == 0 {
@@ -720,7 +720,7 @@ func TestReportOfAWrongRefusal(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 	out.Reset()
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"W 9 <W|W> W W"}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"wrong","tier":"marked","rule":"sqli.union-select-query","where":"query","shape":"W 9 <W|W> W W"}`) {
 		t.Fatalf("printed %q, %v", out.String(), err)
 	}
 	if got := takeAll(a, t0, TakeWrong); len(got) != 1 || got[0] != recs[0] || len(takeAll(a, t0, TakeWrong)) != 0 || len(takeAll(a, t0, TakeMiss)) != 0 {

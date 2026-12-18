@@ -6,14 +6,18 @@
 //
 // A batch is one JSON object:
 //
-//	{"v":1,"product":"1.0.0","pack":"u12","records":[
+//	{"v":2,"product":"1.0.0","pack":"u12","records":[
 //	 {"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3},
-//	 {"k":"wrong","rule":"sqli.union-select-query","where":"query","shape":"9 UNION SELECT W"},
-//	 {"k":"hits","rule":"auto.sqli-fixture-query","state":"observe","seen":"10-99"}]}
+//	 {"k":"miss","tier":"near","family":"nosql","where":"body","body":"json","shape":"[$ne]=W","n":1},
+//	 {"k":"miss","tier":"near","family":"scanner","where":"header","header":"user-agent","shape":"sqlmap/9.9","n":2},
+//	 {"k":"wrong","tier":"marked","rule":"sqli.union-select-query","where":"query","shape":"9 UNION SELECT W"},
+//	 {"k":"wrong","tier":"likely","rule":"own","where":"body","shape":"W' OR W='W"},
+//	 {"k":"hits","rule":"sqli.union-select-query","state":"refuse","seen":"10-99","wrong":"1-9"},
+//	 {"k":"hits","rule":"auto.sqli-fixture-query","state":"observe","seen":"10-99","wrong":"0"}]}
 //
 // and a usage record is another:
 //
-//	{"v":1,"k":"usage","os":"linux","product":"1.0.0","rules":"update","server":"nginx","age":"30"}
+//	{"v":2,"k":"usage","os":"linux","product":"1.0.0","rules":"update","server":"nginx","age":"30"}
 //
 // "product" is the version of the program, and so names the vocabulary the
 // shapes were made with (shape.Product). "pack", in a batch, is the letter
@@ -46,7 +50,11 @@ import (
 )
 
 // Version is the format version, the "v" of a message.
-const Version = 1
+// Version 1 was never sent by a released host: version 2 added the place
+// of a miss in the path and in a header, the type of a body and the kind of
+// a header, the tier of a wrong refusal, and the day's record of every
+// published rule.
+const Version = 2
 
 // The sizes a plain text is padded to, in bytes.
 const (
@@ -54,6 +62,13 @@ const (
 	Medium = 4 << 10
 	Large  = 16 << 10
 )
+
+// RuleBatches is how many messages the day's records of every published
+// rule fit in at most: one record for each pattern of the published rule
+// part, for each shape rule and for "own" (a test counts them). A day on
+// which every rule matched sends that many messages of such records and no
+// more; a day on which few matched sends few.
+const RuleBatches = 9
 
 // MaxCount is the largest count a record holds. A front door and the
 // agent's store stop counting there, so no count is above it.
@@ -116,56 +131,141 @@ func SeenFloor(seen string) int {
 	return -1
 }
 
+// The tiers of a wrong refusal: one the operator marked, and one the host
+// counted as likely wrong from what the visitor did (SPEC.md section 6.11).
+const (
+	TierMarked = "marked"
+	TierLikely = "likely"
+)
+
+// The places of a miss and of a wrong refusal.
+const (
+	WhereQuery  = "query"
+	WhereBody   = "body"
+	WherePath   = "path"
+	WhereHeader = "header"
+)
+
+// BodyTypes are the types of a body a miss in a body names, and HeaderKinds
+// the kinds of header a miss in a header names. Nothing else of a content
+// type or of the name of a header is in a message.
+var (
+	BodyTypes   = []string{"form", "json", "xml", "multipart", "text", "other"}
+	HeaderKinds = []string{"cookie", "user-agent", "referer", "other"}
+)
+
+// BodyType is the type a miss names for the media type of a body, as it is
+// written in a Content-Type without its parameters, in lower case.
+func BodyType(media string) string {
+	switch {
+	case media == "application/x-www-form-urlencoded":
+		return "form"
+	case media == "application/json", strings.HasSuffix(media, "+json"):
+		return "json"
+	case media == "application/xml", media == "text/xml", strings.HasSuffix(media, "+xml"):
+		return "xml"
+	case strings.HasPrefix(media, "multipart/"):
+		return "multipart"
+	case media == "text/plain":
+		return "text"
+	}
+	return "other"
+}
+
+// HeaderKind is the kind a miss names for a header, by its name in lower
+// case: one of three headers a visitor's program sets, or "other" for every
+// other header. The name itself is in no message.
+func HeaderKind(name string) string {
+	switch name {
+	case "cookie", "user-agent", "referer":
+		return name
+	}
+	return "other"
+}
+
 // ErrTooLarge is the error for a plain text of more than Large bytes.
 var ErrTooLarge = errors.New("telemetry batch: larger than 16 KiB")
 
 // Record is one record of a batch. Kind says which of the other fields it
 // has; a field its kind does not have is empty.
 //
-//	miss   Tier, Family, Where, Shape, N
-//	wrong  Rule, Where, Shape
-//	hits   Rule, State, Seen
+//	miss   Tier, Family, Where, Shape, N; Body when Where is "body", Header when it is "header"
+//	wrong  Tier, Rule, Where, Shape
+//	hits   Rule, State, Seen, Wrong
 type Record struct {
 	Kind string
-	// Tier is how sure a miss is: "near" or "proven".
+	// Tier is how sure a miss is, "near" or "proven", and who says a
+	// refusal was wrong: TierMarked or TierLikely.
 	Tier string
 	// Family is the first part of the id of the rule that had refused the
 	// source: "sqli", "xss" and so on.
 	Family string
 	// Rule is a pattern id.
 	Rule string
-	// Where is the part of the request: "query" or "body" for a miss;
-	// those, "path" or "header" for a wrong refusal.
+	// Where is the part of the request: "query", "body", "path" or
+	// "header".
 	Where string
-	// State is what the host does on the hits of a pattern an automated
-	// rules update brought, at the time its day is counted: "observe",
-	// "waiting", "refuse" or "held" (SPEC.md section 11.6).
+	// Body is the type of the body of a miss in a body (BodyTypes), and
+	// Header the kind of header of a miss in a header (HeaderKinds).
+	Body   string
+	Header string
+	// State is what the host does on the hits of a rule: "refuse" or
+	// "observe", and for a pattern an automated rules update brought, at
+	// the time its day is counted, also "waiting" or "held" (SPEC.md
+	// section 11.6).
 	State string
 	// Shape is the shape of a value (telemetry/shape). Never the value.
 	Shape string
 	// N is a count: of times the shape of a miss was seen.
 	N int
-	// Seen is the range the day's count of a pattern lies in: SeenNone,
+	// Seen is the range the day's count of a rule lies in: SeenNone,
 	// SeenFew, SeenTens or SeenHundreds.
 	Seen string
+	// Wrong is the range, of the same four, of how many wrong records of
+	// either tier the host made for the rule in that day.
+	Wrong string
 }
 
-// Miss is the record of a shape that passed the front door N times.
+// Miss is the record of a shape that passed the front door N times, in the
+// query or in the path.
 func Miss(tier, family, where, shape string, n int) Record {
 	return Record{Kind: KindMiss, Tier: tier, Family: family, Where: where, Shape: shape, N: n}
 }
 
-// Wrong is the record of a refusal the operator marked as wrong.
-func Wrong(rule, where, shape string) Record {
-	return Record{Kind: KindWrong, Rule: rule, Where: where, Shape: shape}
+// MissIn is Miss with what a place has beside its name: for a miss in a
+// body the type of the body, for one in a header the kind of header, and
+// for any other place nothing.
+func MissIn(tier, family, where, sub, shape string, n int) Record {
+	r := Miss(tier, family, where, shape, n)
+	switch where {
+	case WhereBody:
+		r.Body = sub
+	case WhereHeader:
+		r.Header = sub
+	}
+	return r
 }
 
-// Hits is the day's count of one pattern an automated rules update brought,
-// as the range it lies in (Seen), with what the host does on its hits. A
-// pattern that matched nothing in the day has a record too, with the range
-// SeenNone.
-func Hits(rule, state string, n uint64) Record {
-	return Record{Kind: KindHits, Rule: rule, State: state, Seen: Seen(n)}
+// Sub is what a miss has beside the name of its place (see MissIn).
+func (r Record) Sub() string { return r.Body + r.Header }
+
+// Wrong is the record of a refusal the operator marked as wrong.
+func Wrong(rule, where, shape string) Record {
+	return Record{Kind: KindWrong, Tier: TierMarked, Rule: rule, Where: where, Shape: shape}
+}
+
+// Likely is the record of a refusal the host counted as likely wrong.
+func Likely(rule, where, shape string) Record {
+	return Record{Kind: KindWrong, Tier: TierLikely, Rule: rule, Where: where, Shape: shape}
+}
+
+// Hits is the day's record of one rule: the range its count lies in (Seen),
+// what the host does on its hits, and the range of the wrong records made
+// for it in the day. A pattern an automated rules update brought has a
+// record also when it matched nothing; any other rule has one only when it
+// matched.
+func Hits(rule, state string, n, wrong uint64) Record {
+	return Record{Kind: KindHits, Rule: rule, State: state, Seen: Seen(n), Wrong: Seen(wrong)}
 }
 
 // Batch is one message of records. Product is the version of the product
@@ -288,6 +388,13 @@ func denseOK(s string, vocab *shape.Vocabulary) bool {
 	return dense
 }
 
+// wordedOK reports whether a shape holds a kept word that makes it dense:
+// what a miss in the path or in a header must hold. With no vocabulary it
+// cannot be told.
+func wordedOK(s string, vocab *shape.Vocabulary) bool {
+	return vocab == nil || shape.Worded([]byte(s), vocab)
+}
+
 // Check reports what is wrong with the record, or nil. With a vocabulary the
 // shape must be valid with it (shape.Valid), and that of a miss dense; with
 // none it must still be in the alphabet of a shape (shape.InAlphabet). A family is one of the
@@ -302,40 +409,57 @@ func (r Record) CheckNames(vocab *shape.Vocabulary, names *Published) error {
 	var unused bool
 	switch r.Kind {
 	case KindMiss:
-		unused = r.Rule != "" || r.State != "" || r.Seen != ""
+		unused = r.Rule != "" || r.State != "" || r.Seen != "" || r.Wrong != ""
 		switch {
 		case !oneOf(r.Tier, "near", "proven"):
 			return invalid("miss: tier %q", r.Tier)
 		case !familyOK(r.Family):
 			return invalid("miss: family %q", r.Family)
-		case !oneOf(r.Where, "query", "body"):
+		case !oneOf(r.Where, WhereQuery, WhereBody, WherePath, WhereHeader):
 			return invalid("miss: where %q", r.Where)
+		case r.Where == WhereBody && !oneOf(r.Body, BodyTypes...), r.Where != WhereBody && r.Body != "":
+			return invalid("miss: body %q", r.Body)
+		case r.Where == WhereHeader && !oneOf(r.Header, HeaderKinds...), r.Where != WhereHeader && r.Header != "":
+			return invalid("miss: header %q", r.Header)
 		case !shapeOK(r.Shape, vocab):
 			return invalid("miss: the shape is not valid")
 		case !denseOK(r.Shape, vocab):
 			return invalid("miss: the shape is not dense")
+		case (r.Where == WherePath || r.Where == WhereHeader) && !wordedOK(r.Shape, vocab):
+			return invalid("miss: the shape of a %s holds no kept word", r.Where)
 		case r.N < 1 || r.N > MaxCount:
 			return invalid("miss: count %d", r.N)
 		}
 	case KindWrong:
-		unused = r.Tier != "" || r.Family != "" || r.State != "" || r.N != 0 || r.Seen != ""
+		unused = r.Family != "" || r.State != "" || r.N != 0 || r.Seen != "" || r.Wrong != "" || r.Body != "" || r.Header != ""
 		switch {
+		case !oneOf(r.Tier, TierMarked, TierLikely):
+			return invalid("wrong: tier %q", r.Tier)
 		case r.Rule != Own && !names.Has(r.Rule):
 			return invalid("wrong: rule %q is not a published pattern", r.Rule)
-		case !oneOf(r.Where, "query", "body", "path", "header"):
+		case !oneOf(r.Where, WhereQuery, WhereBody, WherePath, WhereHeader):
 			return invalid("wrong: where %q", r.Where)
+		case r.Tier == TierLikely && !oneOf(r.Where, WhereQuery, WhereBody):
+			return invalid("wrong: a refusal is not counted as likely wrong in the %s", r.Where)
 		case !shapeOK(r.Shape, vocab):
 			return invalid("wrong: the shape is not valid")
 		}
 	case KindHits:
-		unused = r.Tier != "" || r.Family != "" || r.Where != "" || r.Shape != "" || r.N != 0
+		unused = r.Tier != "" || r.Family != "" || r.Where != "" || r.Shape != "" || r.N != 0 || r.Body != "" || r.Header != ""
+		auto := AutoID(r.Rule)
 		switch {
-		case !AutoID(r.Rule):
-			return invalid("hits: rule %q is not an automated pattern", r.Rule)
-		case !oneOf(r.State, StateObserve, StateWaiting, StateRefuse, StateHeld):
+		// A well-formed id of an automated pattern is no id of a pack: the
+		// count of a day is told also after the update that brought the
+		// pattern went.
+		case !auto && r.Rule != Own && !names.Has(r.Rule):
+			return invalid("hits: rule %q is not a published rule", r.Rule)
+		case auto && !oneOf(r.State, StateObserve, StateWaiting, StateRefuse, StateHeld), !auto && !oneOf(r.State, StateObserve, StateRefuse):
 			return invalid("hits: state %q", r.State)
-		case SeenFloor(r.Seen) < 0:
+		case SeenFloor(r.Seen) < 0, !auto && r.Seen == SeenNone:
+			// A rule that matched nothing has no record: its absence says so.
 			return invalid("hits: range %q", r.Seen)
+		case SeenFloor(r.Wrong) < 0:
+			return invalid("hits: range of wrong refusals %q", r.Wrong)
 		}
 	default:
 		return invalid("record kind %q", r.Kind)
@@ -420,6 +544,28 @@ func marshal(v any) []byte {
 func (r Record) marshal() json.RawMessage {
 	switch r.Kind {
 	case KindMiss:
+		switch r.Where {
+		case WhereBody:
+			return marshal(struct {
+				K      string `json:"k"`
+				Tier   string `json:"tier"`
+				Family string `json:"family"`
+				Where  string `json:"where"`
+				Body   string `json:"body"`
+				Shape  string `json:"shape"`
+				N      int    `json:"n"`
+			}{r.Kind, r.Tier, r.Family, r.Where, r.Body, r.Shape, r.N})
+		case WhereHeader:
+			return marshal(struct {
+				K      string `json:"k"`
+				Tier   string `json:"tier"`
+				Family string `json:"family"`
+				Where  string `json:"where"`
+				Header string `json:"header"`
+				Shape  string `json:"shape"`
+				N      int    `json:"n"`
+			}{r.Kind, r.Tier, r.Family, r.Where, r.Header, r.Shape, r.N})
+		}
 		return marshal(struct {
 			K      string `json:"k"`
 			Tier   string `json:"tier"`
@@ -431,17 +577,19 @@ func (r Record) marshal() json.RawMessage {
 	case KindWrong:
 		return marshal(struct {
 			K     string `json:"k"`
+			Tier  string `json:"tier"`
 			Rule  string `json:"rule"`
 			Where string `json:"where"`
 			Shape string `json:"shape"`
-		}{r.Kind, r.Rule, r.Where, r.Shape})
+		}{r.Kind, r.Tier, r.Rule, r.Where, r.Shape})
 	default:
 		return marshal(struct {
 			K     string `json:"k"`
 			Rule  string `json:"rule"`
 			State string `json:"state"`
 			Seen  string `json:"seen"`
-		}{r.Kind, r.Rule, r.State, r.Seen})
+			Wrong string `json:"wrong"`
+		}{r.Kind, r.Rule, r.State, r.Seen, r.Wrong})
 	}
 }
 

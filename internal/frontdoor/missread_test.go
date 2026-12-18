@@ -65,7 +65,9 @@ func TestMissHeadersNeverShaped(t *testing.T) {
 		before := s.srv.misses.computed.Load()
 		head := name + ": " + value
 		if headerKey(name) == "cookie" {
-			head = name + ": a=" + value
+			// The cookie the pack names as a session, and one named as
+			// a secret: neither is read.
+			head = name + ": sid=" + value + "; csrftoken=" + value
 		}
 		want(t, s.do(from(src), get("/", head)), 403)
 		if d := s.lastDetail(t, "fixture.any-header"); d != "header" {
@@ -77,6 +79,11 @@ func TestMissHeadersNeverShaped(t *testing.T) {
 	}
 	if f, _, _ := s.srv.misses.file(s.srv.opt.Now()); len(f.Refused) != 0 {
 		t.Fatalf("kept %+v", f.Refused)
+	}
+	// Any other cookie is read, and its name is no part of the shape.
+	want(t, s.do(from(99), get("/", "Cookie: sid=fixture-session-0001; note="+value)), 403)
+	if sh := s.refusedShape(t, "fixture.any-header"); sh != "W <W|W> W" {
+		t.Fatalf("shape of a cookie %q", sh)
 	}
 	// Any other header gives the shape of what was matched. A header that
 	// is never read does not hide it.
@@ -230,14 +237,14 @@ func TestMissNestedSecretAndFileAreNotRead(t *testing.T) {
 		return string(sh)
 	}
 	recs := s.records()
-	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "other", "body", shapeOfValue(denseValue(4)), 1}) {
+	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "other", "body", "json", shapeOfValue(denseValue(4)), 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 	multipart := "--b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n" + denseValue(5) + "\r\n" +
 		"--b\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"report.txt\"\r\n\r\n" + denseValue(6) + "\r\n--b--\r\n"
 	want(t, s.do(srcA, post("/search", "multipart/form-data; boundary=b", []byte(multipart))), 200)
 	recs = s.records()
-	if len(recs) != 2 || recs[1] != (MissRecord{TierNear, "other", "body", shapeOfValue(denseValue(5)), 1}) {
+	if len(recs) != 2 || recs[1] != (MissRecord{TierNear, "other", "body", "multipart", shapeOfValue(denseValue(5)), 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 }

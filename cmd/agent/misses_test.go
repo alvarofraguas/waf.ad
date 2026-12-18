@@ -44,7 +44,7 @@ func TestMissesAndReportCommands(t *testing.T) {
 		 "extra":{"site":"fixture-site","source":"203.0.113.9","refused_where":"body"}}]}`)
 
 	out, err := do("misses", "-dir", dir)
-	if err != nil || !strings.HasPrefix(out, "2026-12-06: 1 records\n{\"v\":1,") ||
+	if err != nil || !strings.HasPrefix(out, "2026-12-06: 1 records\n{\"v\":2,") ||
 		!strings.Contains(out, `"records":[{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR TRUE OR W='W","n":2}]}`) {
 		t.Fatalf("misses: %v\n%s", err, out)
 	}

@@ -20,7 +20,7 @@ func TestLevelsZeroOneTwo(t *testing.T) {
 		s := newSender(t, level)
 		s.pass(t0)
 		day := midnight(t0).Add(72 * time.Hour)
-		s.door(day, nearRecord(1, 40, 3), frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(2, 40), N: 1})
+		s.door(day, nearRecord(1, 40, 3), frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: markShape(2, 40), N: 1})
 		got := s.run(day, day.Add(26*time.Hour))
 		kept := 0
 		if st, err := loadMisses(s.f.dir); err == nil {

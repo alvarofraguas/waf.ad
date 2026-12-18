@@ -109,16 +109,26 @@ func readRecord(dec *json.Decoder) (Record, error) {
 	switch r.Kind {
 	case KindMiss:
 		count = true
-		if err = obj.only(r.Kind, "k", "tier", "family", "where", "shape", "n"); err == nil {
-			err = obj.strs(r.Kind, map[string]*string{"tier": &r.Tier, "family": &r.Family, "where": &r.Where, "shape": &r.Shape})
+		names := []string{"k", "tier", "family", "where", "shape", "n"}
+		fields := map[string]*string{"tier": &r.Tier, "family": &r.Family, "where": &r.Where, "shape": &r.Shape}
+		// A miss in a body names the type of the body, and one in a header
+		// the kind of header; no other miss has either field.
+		switch where, _ := obj.str("where"); where {
+		case WhereBody:
+			names, fields["body"] = append(names, "body"), &r.Body
+		case WhereHeader:
+			names, fields["header"] = append(names, "header"), &r.Header
+		}
+		if err = obj.only(r.Kind, names...); err == nil {
+			err = obj.strs(r.Kind, fields)
 		}
 	case KindWrong:
-		if err = obj.only(r.Kind, "k", "rule", "where", "shape"); err == nil {
-			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "where": &r.Where, "shape": &r.Shape})
+		if err = obj.only(r.Kind, "k", "tier", "rule", "where", "shape"); err == nil {
+			err = obj.strs(r.Kind, map[string]*string{"tier": &r.Tier, "rule": &r.Rule, "where": &r.Where, "shape": &r.Shape})
 		}
 	case KindHits:
-		if err = obj.only(r.Kind, "k", "rule", "state", "seen"); err == nil {
-			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "state": &r.State, "seen": &r.Seen})
+		if err = obj.only(r.Kind, "k", "rule", "state", "seen", "wrong"); err == nil {
+			err = obj.strs(r.Kind, map[string]*string{"rule": &r.Rule, "state": &r.State, "seen": &r.Seen, "wrong": &r.Wrong})
 		}
 	default:
 		return Record{}, invalid("record kind %q", r.Kind)

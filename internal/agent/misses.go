@@ -72,11 +72,14 @@ const (
 // for the front door, and N is their sum. Taken is the part of N a sender
 // already took, and Logged the count the event file last said.
 type missEntry struct {
-	Kind   string         `json:"k"`
-	Tier   string         `json:"tier,omitempty"`
-	Family string         `json:"family,omitempty"`
-	Rule   string         `json:"rule,omitempty"`
-	Where  string         `json:"where"`
+	Kind   string `json:"k"`
+	Tier   string `json:"tier,omitempty"`
+	Family string `json:"family,omitempty"`
+	Rule   string `json:"rule,omitempty"`
+	Where  string `json:"where"`
+	// In is the type of the body of a miss in a body and the kind of
+	// header of a miss in a header (batch.MissIn).
+	In     string         `json:"in,omitempty"`
 	Shape  string         `json:"shape"`
 	N      int            `json:"n,omitempty"`
 	From   map[string]int `json:"from,omitempty"`
@@ -102,31 +105,56 @@ func (e *missEntry) ok(names *batch.Published) bool {
 }
 
 func (e *missEntry) key() string {
-	return e.Kind + "\x00" + e.Tier + "\x00" + e.Family + "\x00" + e.Rule + "\x00" + e.Where + "\x00" + e.Shape
+	return e.Kind + "\x00" + e.Tier + "\x00" + e.Family + "\x00" + e.Rule + "\x00" + e.Where + "\x00" + e.In + "\x00" + e.Shape
 }
+
+// likely reports the record of a refusal a front door counted as likely
+// wrong. A refusal the operator marked has no tier in the store.
+func (e *missEntry) likely() bool { return e.Kind == batch.KindWrong && e.Tier == batch.TierLikely }
 
 // record is the entry as a batch holds it, with n as its count.
 func (e *missEntry) record(n int) batch.Record {
+	if e.likely() {
+		return batch.Likely(e.Rule, e.Where, e.Shape)
+	}
 	if e.Kind == batch.KindWrong {
 		return batch.Wrong(e.Rule, e.Where, e.Shape)
 	}
-	return batch.Miss(e.Tier, e.Family, e.Where, e.Shape, n)
+	return batch.MissIn(e.Tier, e.Family, e.Where, e.In, e.Shape, n)
 }
 
-// hitEntry is the count of one day for one pattern an automated rules
-// update brought, with what the host did on its hits when the day was
-// counted (batch.Hits). It holds a pattern id, a state and the range the
-// count lies in (batch.Seen): the number itself is not kept. Taken says a
-// take has had it.
+// hitEntry is the count of one day for one rule the project published, or
+// for the operator's own rules together (batch.Own), with what the host did
+// on its hits (batch.Hits). It holds a rule id, a state, the range the
+// count lies in (batch.Seen) and the range of the wrong records of the day
+// for that rule: no number is kept. Taken says a take has had it.
 type hitEntry struct {
 	Rule  string `json:"rule"`
 	State string `json:"state"`
 	Seen  string `json:"seen"`
+	Wrong string `json:"wrong,omitempty"`
 	Taken bool   `json:"taken,omitempty"`
 }
 
 func (h *hitEntry) record() batch.Record {
-	return batch.Record{Kind: batch.KindHits, Rule: h.Rule, State: h.State, Seen: h.Seen}
+	wrong := h.Wrong
+	if wrong == "" {
+		// An entry kept before a record said it: no wrong record.
+		wrong = batch.SeenNone
+	}
+	return batch.Record{Kind: batch.KindHits, Rule: h.Rule, State: h.State, Seen: h.Seen, Wrong: wrong}
+}
+
+// ruleEntry is the count of one day for one rule, over all front doors: the
+// requests it matched where a shape is read, and how many of them it
+// refused. Rule is the id when the project published the rule, and
+// batch.Own for every rule of the operator's own pack together. From holds
+// what each front door last reported.
+type ruleEntry struct {
+	Rule    string               `json:"rule"`
+	N       uint64               `json:"n"`
+	Refused uint64               `json:"refused,omitempty"`
+	From    map[string][2]uint64 `json:"from,omitempty"`
 }
 
 // refusedKept is the shape of a value a pattern rule refused, kept for
@@ -154,10 +182,34 @@ type takenRecord struct {
 	Family string `json:"family,omitempty"`
 	Rule   string `json:"rule,omitempty"`
 	Where  string `json:"where,omitempty"`
+	In     string `json:"in,omitempty"`
 	State  string `json:"state,omitempty"`
 	Shape  string `json:"shape,omitempty"`
 	N      int    `json:"n,omitempty"`
 	Seen   string `json:"seen,omitempty"`
+	Wrong  string `json:"wrong,omitempty"`
+}
+
+func taken(r batch.Record) takenRecord {
+	return takenRecord{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, In: r.Sub(), State: r.State, Shape: r.Shape, N: r.N, Seen: r.Seen, Wrong: r.Wrong}
+}
+
+// record is the record as a batch holds it. A take kept before a record
+// said who called a refusal wrong, or how many wrong records a rule had,
+// reads as what it was then: marked by the operator, and none.
+func (r takenRecord) record() batch.Record {
+	out := batch.Record{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N, Seen: r.Seen, Wrong: r.Wrong}
+	switch {
+	case r.Kind == batch.KindMiss && r.Where == batch.WhereBody:
+		out.Body = r.In
+	case r.Kind == batch.KindMiss && r.Where == batch.WhereHeader:
+		out.Header = r.In
+	case r.Kind == batch.KindWrong && r.Tier == "":
+		out.Tier = batch.TierMarked
+	case r.Kind == batch.KindHits && r.Wrong == "":
+		out.Wrong = batch.SeenNone
+	}
+	return out
 }
 
 // pendingTake is records taken for a message that is not yet known to be
@@ -173,7 +225,7 @@ type pendingTake struct {
 func (t *pendingTake) records() []batch.Record {
 	out := make([]batch.Record, len(t.Records))
 	for i, r := range t.Records {
-		out[i] = batch.Record{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N, Seen: r.Seen}
+		out[i] = r.record()
 	}
 	return out
 }
@@ -189,6 +241,10 @@ type missStore struct {
 	// counted, or the day the store began to count.
 	Hits    map[string][]*hitEntry `json:"hits,omitempty"`
 	HitsDay string                 `json:"hits_day,omitempty"`
+	// Rules holds, by UTC date, the counts the front doors gave for the
+	// rules that matched in that day, until the day is counted (noteHits):
+	// a day's entries become its Hits and are dropped.
+	Rules map[string][]*ruleEntry `json:"rules,omitempty"`
 	// Refused holds the shapes of refused values by the id a hit names.
 	Refused map[string]refusedKept `json:"refused,omitempty"`
 	// Takes are the takes not confirmed yet, at most one of a class.
@@ -311,6 +367,12 @@ func (st *missStore) prune(now time.Time) bool {
 			changed = true
 		}
 	}
+	for day := range st.Rules {
+		if day < oldest {
+			delete(st.Rules, day)
+			changed = true
+		}
+	}
 	for id, r := range st.Refused {
 		if r.Day < oldest {
 			delete(st.Refused, id)
@@ -377,30 +439,38 @@ func (e *missEntry) near() bool { return e.Kind == batch.KindMiss && e.Tier == f
 func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) bool {
 	changed := false
 	days := []struct {
-		day  string
-		recs []frontdoor.MissRecord
-	}{{f.Before, f.BeforeRecords}, {f.Day, f.Records}}
+		day    string
+		recs   []frontdoor.MissRecord
+		rules  []frontdoor.RuleCount
+		likely []frontdoor.LikelyWrong
+	}{{f.Before, f.BeforeRecords, f.BeforeRules, f.BeforeLikely}, {f.Day, f.Records, f.Rules, f.Likely}}
 	for _, d := range days {
 		// A file of a day the store no longer keeps, or of a day to come,
 		// is not taken.
-		if d.day < missDate(now.AddDate(0, 0, -(MissDays-1))) || d.day > missDate(now.Add(24*time.Hour)) {
+		if d.day == "" || d.day < missDate(now.AddDate(0, 0, -(MissDays-1))) || d.day > missDate(now.Add(24*time.Hour)) {
 			continue
+		}
+		if st.mergeRules(origin, d.day, d.rules) {
+			changed = true
+		}
+		if st.mergeLikely(origin, d.day, d.likely) {
+			changed = true
 		}
 		for _, r := range d.recs {
 			// A count above what a record holds is that limit, and the
 			// record is kept.
 			r.N = min(r.N, batch.MaxCount)
-			rec := batch.Miss(r.Tier, r.Family, r.Where, r.Shape, r.N)
+			rec := batch.MissIn(r.Tier, r.Family, r.Where, r.In, r.Shape, r.N)
 			if st.check(rec) != nil {
 				// Not a record this version makes: dropped and counted.
 				before := st.Dropped
-				if st.drop(origin + "\x00" + d.day + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Where + "\x00" + r.Shape); st.Dropped != before {
+				if st.drop(origin + "\x00" + d.day + "\x00" + r.Tier + "\x00" + r.Family + "\x00" + r.Where + "\x00" + r.In + "\x00" + r.Shape); st.Dropped != before {
 					changed = true
 				}
 				continue
 			}
 			replaced := st.Replaced
-			e := st.find(d.day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, Shape: r.Shape})
+			e := st.find(d.day, &missEntry{Kind: batch.KindMiss, Tier: r.Tier, Family: r.Family, Where: r.Where, In: r.In, Shape: r.Shape})
 			changed = changed || st.Replaced != replaced
 			if e == nil || e.From[origin] == r.N {
 				continue
@@ -433,6 +503,134 @@ func (st *missStore) merge(origin string, f *frontdoor.MissFile, now time.Time) 
 		changed = true
 	}
 	return changed
+}
+
+// mergeRules takes the counts one front door gives for the rules of a day
+// that is not counted yet. A rule the project did not publish is counted
+// under batch.Own with every other such rule, so nothing of the operator's
+// own pack is kept by a name. A count of a front door only grows; a lower
+// one means it began again, and all of it is new.
+func (st *missStore) mergeRules(origin, day string, rules []frontdoor.RuleCount) (changed bool) {
+	if len(rules) == 0 || day <= st.HitsDay && st.HitsDay != "" {
+		return false
+	}
+	sum := map[string][2]uint64{}
+	for _, c := range rules {
+		rule := st.names.Rule(c.Rule)
+		if batch.AutoID(c.Rule) {
+			// A pattern of an automated update is counted from the
+			// record of its probation and from nothing else.
+			continue
+		}
+		v := sum[rule]
+		sum[rule] = [2]uint64{v[0] + c.N, v[1] + c.Refused}
+	}
+	for rule, now := range sum {
+		var e *ruleEntry
+		for _, have := range st.Rules[day] {
+			if have.Rule == rule {
+				e = have
+			}
+		}
+		if e == nil {
+			if len(st.Rules[day]) >= frontdoor.MaxRuleCounts {
+				continue
+			}
+			e = &ruleEntry{Rule: rule, From: map[string][2]uint64{}}
+			if st.Rules == nil {
+				st.Rules = map[string][]*ruleEntry{}
+			}
+			st.Rules[day] = append(st.Rules[day], e)
+		}
+		had := e.From[origin]
+		if had == now {
+			continue
+		}
+		if now[0] < had[0] || now[1] < had[1] {
+			had = [2]uint64{}
+		}
+		e.N = min(e.N+now[0]-had[0], batch.MaxCount)
+		e.Refused = min(e.Refused+now[1]-had[1], batch.MaxCount)
+		e.From[origin] = now
+		changed = true
+	}
+	return changed
+}
+
+// mergeLikely takes the refusals one front door counted as likely wrong in
+// a day: one entry for each rule, place and shape, with how many the front
+// door has. A day keeps frontdoor.LikelyPerRule of them for a rule and
+// frontdoor.LikelyPerDay in all, over every front door of the host. One the
+// front door took back and no take has had is dropped.
+func (st *missStore) mergeLikely(origin, day string, likely []frontdoor.LikelyWrong) (changed bool) {
+	count := map[string]int{}
+	entries := map[string]*missEntry{}
+	for _, l := range likely {
+		e := &missEntry{Kind: batch.KindWrong, Tier: batch.TierLikely, Rule: st.names.Rule(l.Rule), Where: l.Where, Shape: l.Shape}
+		count[e.key()]++
+		entries[e.key()] = e
+	}
+	kept := st.Days[day][:0]
+	all, perRule := 0, map[string]int{}
+	for _, e := range st.Days[day] {
+		if e.likely() {
+			if n := count[e.key()]; e.From[origin] != n {
+				if e.From == nil {
+					e.From = map[string]int{}
+				}
+				if n == 0 {
+					delete(e.From, origin)
+				} else {
+					e.From[origin] = n
+				}
+				changed = true
+			}
+			delete(entries, e.key())
+			if len(e.From) == 0 && !e.Sent {
+				continue
+			}
+			all++
+			perRule[e.Rule]++
+		}
+		kept = append(kept, e)
+	}
+	st.Days[day] = kept
+	keys := make([]string, 0, len(entries))
+	for key := range entries {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		e := entries[key]
+		if all >= frontdoor.LikelyPerDay || perRule[e.Rule] >= frontdoor.LikelyPerRule {
+			continue
+		}
+		if st.check(e.record(0)) != nil {
+			before := st.Dropped
+			if st.drop(origin + "\x00" + day + "\x00likely\x00" + key); st.Dropped != before {
+				changed = true
+			}
+			continue
+		}
+		e.From = map[string]int{origin: count[key]}
+		if st.find(day, e) == e {
+			all++
+			perRule[e.Rule]++
+			changed = true
+		}
+	}
+	return changed
+}
+
+// wrongOf is how many wrong records, of either tier, a day holds for a
+// rule.
+func (st *missStore) wrongOf(day, rule string) (n uint64) {
+	for _, e := range st.Days[day] {
+		if e.Kind == batch.KindWrong && e.Rule == rule {
+			n++
+		}
+	}
+	return n
 }
 
 // What addWrong did with a record.
@@ -545,7 +743,12 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 			kept = append(kept, e)
 			var rec batch.Record
 			switch {
-			case class == TakeWrong && e.Kind == batch.KindWrong && !e.Sent:
+			case class == TakeWrong && e.Kind == batch.KindWrong && !e.likely() && !e.Sent:
+				rec = e.record(0)
+			case class == TakeMiss && e.likely() && !e.Sent && !stays:
+				// A refusal the host counted as likely wrong is no word
+				// of the operator: it goes with the misses, and like them
+				// only for a day the operator had been told on.
 				rec = e.record(0)
 			case class == TakeMiss && e.Kind == batch.KindMiss && e.N > e.Taken && !stays:
 				rec = e.record(e.N - e.Taken)
@@ -610,7 +813,7 @@ func (st *missStore) take(class string, budget int, id uint64, now time.Time) (t
 	add := func(r batch.Record) bool {
 		if size := r.Size() + 1; size <= budget {
 			budget -= size
-			t.Records = append(t.Records, takenRecord{Kind: r.Kind, Tier: r.Tier, Family: r.Family, Rule: r.Rule, Where: r.Where, State: r.State, Shape: r.Shape, N: r.N, Seen: r.Seen})
+			t.Records = append(t.Records, taken(r))
 			return true
 		}
 		return false
@@ -891,6 +1094,7 @@ type missLine struct {
 	Tier    string `json:"wafad.miss.tier"`
 	Family  string `json:"wafad.miss.family"`
 	Where   string `json:"wafad.miss.where"`
+	In      string `json:"wafad.miss.in,omitempty"`
 	Shape   string `json:"wafad.miss.shape"`
 	Count   int    `json:"wafad.miss.count"`
 }
@@ -916,7 +1120,7 @@ func (a *Agent) logMisses(st *missStore, now time.Time) bool {
 				a.events.SetMax(int64(mb) << 20)
 			}
 			a.events.Write(missLine{Time: day, Kind: "event", Dataset: datasetMiss,
-				Product: "WAF.ad", Type: "waf", Host: a.cfg.Host, Tier: e.Tier, Family: e.Family, Where: e.Where, Shape: e.Shape, Count: e.N})
+				Product: "WAF.ad", Type: "waf", Host: a.cfg.Host, Tier: e.Tier, Family: e.Family, Where: e.Where, In: e.In, Shape: e.Shape, Count: e.N})
 			e.Logged, changed = e.N, true
 		}
 	}
@@ -1067,15 +1271,32 @@ func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
 			hits = hits[:pack.MaxAutoPatterns]
 		}
 		var entries []*hitEntry
-		for _, h := range hits {
-			e := &hitEntry{Rule: h.Rule, State: h.State, Seen: batch.Seen(h.N)}
+		keep := func(e *hitEntry) {
 			if st.check(e.record()) != nil {
 				// Not a record this version makes: dropped and counted.
 				st.drop("")
-				continue
+				return
 			}
 			entries = append(entries, e)
 		}
+		for _, h := range hits {
+			keep(&hitEntry{Rule: h.Rule, State: h.State, Seen: batch.Seen(h.N), Wrong: batch.Seen(st.wrongOf(day, h.Rule))})
+		}
+		// Every other rule that matched in the day: the rules the project
+		// published by their ids, the operator's own as one.
+		rules := st.Rules[day]
+		sort.Slice(rules, func(i, j int) bool { return rules[i].Rule < rules[j].Rule })
+		for _, r := range rules {
+			if r.N == 0 {
+				continue
+			}
+			state := batch.StateObserve
+			if r.Refused > 0 {
+				state = batch.StateRefuse
+			}
+			keep(&hitEntry{Rule: r.Rule, State: state, Seen: batch.Seen(r.N), Wrong: batch.Seen(st.wrongOf(day, r.Rule))})
+		}
+		delete(st.Rules, day)
 		if len(entries) > 0 {
 			if st.Hits == nil {
 				st.Hits = map[string][]*hitEntry{}

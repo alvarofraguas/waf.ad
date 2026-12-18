@@ -24,6 +24,7 @@ import (
 
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/eventlog"
+	"web-edge-agent/telemetry/batch"
 )
 
 // Options are what the program around the core supplies. None of it is
@@ -1120,6 +1121,16 @@ type txn struct {
 	missRule string
 	query    []Field
 	body     func() ([]Field, []int32)
+	// missPath is true when the match of missRule stood in the path.
+	// refusedWhere and refusedShape are the place and the shape of the
+	// value the first pattern rule refused, and sessions the sessions the
+	// request carries (likely.go).
+	missPath     bool
+	refusedRule  string
+	refusedWhere string
+	refusedShape string
+	sessions     [][32]byte
+	sessionsRead bool
 }
 
 // judge reports a rule that fired and returns true when the request must be
@@ -1176,6 +1187,13 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	}
 	tx.flags |= FlagHit
 	tx.lastRule, tx.lastAction = rule, act
+	if !auto && tx.rt.vocab != nil && (from == cases.SourcePackPattern && tx.hitCounted(rule, detail) ||
+		from != cases.SourcePackPattern && tx.flags&FlagAuthPath == 0 && pathShapeRule(rule)) {
+		// The count of the day of a rule: a match where section 6.11
+		// reads, and whether the rule refused. A pattern of an automated
+		// update is counted by the tracker above, and nowhere twice.
+		tx.s.misses.countRule(rule, act == cases.Reject && !observed, tx.now)
+	}
 	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) && tx.hitCounted(rule, detail) {
 		// A page that was sent a command pattern is one an event of the
 		// operating system may be tied to: what this source has forwarded
@@ -1190,13 +1208,16 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 			if id := tx.s.misses.keepRefused(rule, where, string(sh)); id != "" {
 				detail += refusedTag + id
 			}
+			if tx.refusedRule == "" {
+				tx.refusedRule, tx.refusedWhere, tx.refusedShape = rule, where, string(sh)
+			}
 		}
 		// What this source is next forwarded here is looked at only after
 		// a refusal whose match stands where this section reads
 		// (hitCounted): one in a header that is never read, or in a field
 		// that is not to be read, starts nothing.
 		if tx.missRule == "" && tx.hitCounted(rule, place) {
-			tx.missRule = rule
+			tx.missRule, tx.missPath = rule, place == "path"
 		}
 	}
 	tx.s.emit(Event{
@@ -1468,8 +1489,29 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		// next let through on this path (misses.go).
 		if code == 403 && !answered && tx.missRule != "" {
 			if family, ok := MissFamily(tx.missRule); ok {
-				s.misses.noteRefusal(tx.src, tx.canon, family, tx.now)
+				s.misses.noteRefusal(tx.src, tx.canon, family, tx.missPath, tx.now)
 			}
+		}
+		// What refused, for the refusals counted as likely wrong: every
+		// refusal of a rule counts against its session and its source,
+		// and only one of a pattern, for a shape, can be counted for them.
+		if code == 403 && !answered && rt.vocab != nil && tx.lastRule != "" {
+			if !tx.sessionsRead {
+				// Refused before the sessions of the request were
+				// looked up: they are now, and nothing is noted of
+				// their use.
+				for _, c := range sessionCookies(req, cfg.SessionCookies) {
+					if se, ok := s.sessions.Lookup(c.Name, c.Value, c.Name == cfg.SessionCookies[0]); ok {
+						tx.sessions = append(tx.sessions, se.Hash)
+					}
+				}
+				tx.sessionsRead = true
+			}
+			r := refusal{src: tx.src, sessions: tx.sessions, rule: tx.lastRule, path: tx.canon}
+			if tx.refusedRule == tx.lastRule && !authPath {
+				r.where, r.shape = tx.refusedWhere, tx.refusedShape
+			}
+			s.misses.noteRefused(r, tx.now)
 		}
 		// A request a rule refused counts against its source, and the
 		// source that keeps trying is shut out (cap.refused).
@@ -1602,6 +1644,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// pack does not say which path belongs to which application, so a path
 	// rule is met by whichever of them meets it.
 	carried := sessionCookies(req, cfg.SessionCookies)
+	tx.sessionsRead = true
 	var known []Session
 	secondSource := false
 	for _, c := range carried {
@@ -1611,6 +1654,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			continue
 		}
 		known = append(known, se)
+		tx.sessions = append(tx.sessions, se.Hash)
 		if s.sessions.Seen(c.Name, c.Value, first, tx.src, tx.now, cfg.SessionSourceWindow) {
 			secondSource = true
 		}
@@ -2089,7 +2133,13 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		// The request passed. Its dense shapes are remembered for the
 		// path, and recorded when this source was refused here a moment
 		// ago (misses.go). A path that takes credentials is never read.
-		s.misses.forwarded(rt.vocab, tx.src, tx.canon, queryFields, passedFields, passedUp, tx.now)
+		s.misses.forwarded(rt.vocab, cfg, tx.src, tx.canon, passed{
+			rawPath: req.Path, query: queryFields, body: passedFields, up: passedUp,
+			bodyType: batch.BodyType(mediaType(req.Get("Content-Type"))), headers: req.Headers,
+		}, tx.now)
+	}
+	if rt.vocab != nil {
+		s.misses.visitors.passed(tx.sessions, tx.now)
 	}
 
 	if resp.Status == 101 {

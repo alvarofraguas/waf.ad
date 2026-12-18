@@ -60,7 +60,7 @@ const (
 	TierNear   = "near"
 	TierProven = "proven"
 
-	missSchema = 1
+	missSchema = 2
 	// MaxMissCount is the most a record counts: what a record of a batch
 	// holds at most. A count stops there.
 	MaxMissCount = batch.MaxCount
@@ -69,9 +69,13 @@ const (
 	// written as two (a quote, a backslash or a line break), and around it
 	// the longest tier, family, place and count; for a refused shape the id
 	// and a rule id of maxRecRule bytes, each written as six at worst.
-	missRecordMax  = 2*shapeMax + 128
+	missRecordMax  = 2*shapeMax + 160
 	missRefusedMax = 2*shapeMax + 6*maxRecRule + 64
-	MaxMissFile    = 256 + 2*MissPerDay*missRecordMax + maxRefusedShapes*missRefusedMax
+	ruleCountMax   = 6*maxRecRule + 64
+	MaxMissFile    = 512 + 2*MissPerDay*missRecordMax + maxRefusedShapes*missRefusedMax +
+		2*MaxRuleCounts*ruleCountMax + 2*LikelyPerDay*missRefusedMax
+	// MaxRuleCounts is the most rules one front door counts in a day.
+	MaxRuleCounts = 2048
 	// maxTelemetryFile bounds FileTelemetry.
 	maxTelemetryFile = 256
 
@@ -122,13 +126,40 @@ const (
 
 // MissRecord is one record of the day: a shape that passed, how sure it is
 // that it should not have, the family of the rule that had refused the
-// source, the place and how often.
+// source, the place and how often. In is, for a place in a body, the type
+// of the body (batch.BodyTypes), and for one in a header the kind of header
+// (batch.HeaderKinds); the query and the path have none.
 type MissRecord struct {
 	Tier   string `json:"tier"`
 	Family string `json:"family"`
 	Where  string `json:"where"`
+	In     string `json:"in,omitempty"`
 	Shape  string `json:"shape"`
 	N      int    `json:"n"`
+}
+
+// RuleCount is the day's count of one rule: the requests it matched where
+// this section reads, and how many of them it refused. A rule that matched
+// nothing has none.
+type RuleCount struct {
+	Rule    string `json:"rule"`
+	N       uint64 `json:"n"`
+	Refused uint64 `json:"refused,omitempty"`
+}
+
+// LikelyWrong is one refusal the front door counted as likely wrong: the
+// rule, the place and the shape of the refused value, as a RefusedShape
+// holds them, and nothing of the visitor.
+type LikelyWrong struct {
+	Rule  string `json:"rule"`
+	Where string `json:"where"`
+	Shape string `json:"shape"`
+	// session and source are whose refusal it was, kept in memory so that
+	// it can be taken back, and never written; counted is true for one
+	// counted since the front door started.
+	session [32]byte
+	source  netip.Addr
+	counted bool
 }
 
 // RefusedShape is the shape of a value a pattern rule refused. ID is what
@@ -152,6 +183,13 @@ type MissFile struct {
 	Before        string         `json:"before,omitempty"`
 	BeforeRecords []MissRecord   `json:"before_records,omitempty"`
 	Refused       []RefusedShape `json:"refused,omitempty"`
+	// Rules and BeforeRules are the counts of the rules of Day and of
+	// Before, and Likely and BeforeLikely the refusals counted as likely
+	// wrong on each.
+	Rules        []RuleCount   `json:"rules,omitempty"`
+	BeforeRules  []RuleCount   `json:"before_rules,omitempty"`
+	Likely       []LikelyWrong `json:"likely,omitempty"`
+	BeforeLikely []LikelyWrong `json:"before_likely,omitempty"`
 }
 
 // MissFamily is the family a record names for a rule: the family of its id
@@ -201,6 +239,12 @@ type missKey struct {
 	path string
 }
 
+// anyPath is the path of the entry that stands for every path of a source:
+// after a refusal whose match stood in the path, the path of what the
+// source is forwarded next is looked at wherever it goes, since the path is
+// what such a source changes. No path of a request is empty.
+const anyPath = ""
+
 // missRefusal is one source that a pattern rule refused on one path.
 type missRefusal struct {
 	family string
@@ -218,9 +262,9 @@ func (r *missRefusal) gone(now time.Time) bool {
 }
 
 type passedShape struct {
-	where, shape string
-	n            int
-	at           time.Time
+	where, sub, shape string
+	n                 int
+	at                time.Time
 }
 
 // sentPage is one page that one source sent a command pattern: until when
@@ -238,7 +282,7 @@ func (p *sentPage) gone(now time.Time) bool {
 	return !now.Before(p.until) && (p.proven == 0 || !now.Before(p.window.Add(missWindow)))
 }
 
-type missTableKey struct{ tier, family, where, shape string }
+type missTableKey struct{ tier, family, where, sub, shape string }
 
 // missDayTable is the records of one day, in the order they were first
 // kept.
@@ -247,10 +291,35 @@ type missDayTable struct {
 	count map[missTableKey]int
 	order []missTableKey
 	near  int
+	// rules counts the rules of the day, and likely holds the refusals
+	// counted as likely wrong, with how many each rule has.
+	rules      map[string]*RuleCount
+	likely     []LikelyWrong
+	likelyRule map[string]int
 }
 
 func newDayTable(day string) *missDayTable {
-	return &missDayTable{day: day, count: map[missTableKey]int{}}
+	return &missDayTable{day: day, count: map[missTableKey]int{}, rules: map[string]*RuleCount{}, likelyRule: map[string]int{}}
+}
+
+// ruleCounts returns the counts of the day, by rule id.
+func (t *missDayTable) ruleCounts() []RuleCount {
+	if t == nil || len(t.rules) == 0 {
+		return nil
+	}
+	out := make([]RuleCount, 0, len(t.rules))
+	for _, c := range t.rules {
+		out = append(out, *c)
+	}
+	slices.SortFunc(out, func(a, b RuleCount) int { return strings.Compare(a.Rule, b.Rule) })
+	return out
+}
+
+func (t *missDayTable) likelyWrong() []LikelyWrong {
+	if t == nil {
+		return nil
+	}
+	return slices.Clone(t.likely)
 }
 
 func (t *missDayTable) records() []MissRecord {
@@ -259,7 +328,7 @@ func (t *missDayTable) records() []MissRecord {
 	}
 	out := make([]MissRecord, 0, len(t.order))
 	for _, k := range t.order {
-		out = append(out, MissRecord{k.tier, k.family, k.where, k.shape, t.count[k]})
+		out = append(out, MissRecord{k.tier, k.family, k.where, k.sub, k.shape, t.count[k]})
 	}
 	return out
 }
@@ -267,7 +336,7 @@ func (t *missDayTable) records() []MissRecord {
 // put places a record read from a file. It reports false for one the day
 // has no room for.
 func (t *missDayTable) put(r MissRecord) bool {
-	k := missTableKey{r.Tier, r.Family, r.Where, r.Shape}
+	k := missTableKey{r.Tier, r.Family, r.Where, r.In, r.Shape}
 	if _, ok := t.count[k]; ok || len(t.order) >= MissPerDay {
 		return false
 	}
@@ -325,6 +394,9 @@ type misses struct {
 	// live is the number of entries in refusals and in sent, read without
 	// the lock: a request looks at neither table while it is 0.
 	live atomic.Int64
+	// visitors is what is known of the sessions and of the sources of the
+	// day, for the refusals counted as likely wrong (likely.go).
+	visitors *visitors
 	// computed counts the shapes computed, dropped the records a cap left
 	// out and replaced the near records that made room for another.
 	computed, dropped, replaced atomic.Uint64
@@ -336,6 +408,7 @@ func newMisses() *misses {
 		sent:     newRecent[missKey, *sentPage](maxSentPages),
 		sources:  newRecent[netip.Addr, *int](maxMissSources),
 		today:    newDayTable(""),
+		visitors: newVisitors(),
 	}
 }
 
@@ -363,9 +436,40 @@ func (m *misses) roll(now time.Time) {
 	if m.before = nil; m.today.day == missDay(now.AddDate(0, 0, -1)) && len(m.today.order) > 0 {
 		m.before = m.today
 	}
-	m.dirty = m.dirty || had || len(m.today.order) > 0
+	m.dirty = m.dirty || had || len(m.today.order) > 0 || len(m.today.rules) > 0 || len(m.today.likely) > 0
+	if m.before == nil && m.today.day == missDay(now.AddDate(0, 0, -1)) && (len(m.today.rules) > 0 || len(m.today.likely) > 0) {
+		m.before = m.today
+	}
 	m.today = newDayTable(day)
 	m.sources = newRecent[netip.Addr, *int](maxMissSources)
+}
+
+// countRule counts one request that rule matched where this section reads,
+// and whether the rule refused it. A day counts MaxRuleCounts rules; a rule
+// past that is not counted.
+func (m *misses) countRule(rule string, refused bool, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.off {
+		return
+	}
+	m.roll(now)
+	c := m.today.rules[rule]
+	if c == nil {
+		if len(m.today.rules) >= MaxRuleCounts {
+			m.dropped.Add(1)
+			return
+		}
+		c = &RuleCount{Rule: rule}
+		m.today.rules[rule] = c
+	}
+	if c.N < MaxMissCount {
+		c.N++
+	}
+	if refused && c.Refused < MaxMissCount {
+		c.Refused++
+	}
+	m.dirty = true
 }
 
 // add counts one record of the day. It reports false when the day holds its
@@ -397,23 +501,30 @@ func (m *misses) add(k missTableKey, n int, now time.Time) bool {
 }
 
 // noteRefusal remembers that a pattern rule of family refused src on path.
-// When the table is full the refusal longest ago makes room.
-func (m *misses) noteRefusal(src netip.Addr, path, family string, now time.Time) {
+// With inPath, the match stood in the path: the source is then also
+// remembered for every path (anyPath). When the table is full the refusal
+// longest ago makes room.
+func (m *misses) noteRefusal(src netip.Addr, path, family string, inPath bool, now time.Time) {
 	if !src.IsValid() {
 		return
 	}
-	k := missKey{src, missPath(path)}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.off {
 		return
 	}
-	if r, ok := m.refusals.get(k); ok {
-		r.family, r.until = family, now.Add(missRefusalFor)
-		m.refusals.touch(k)
-		return
+	keys := []missKey{{src, missPath(path)}}
+	if inPath {
+		keys = append(keys, missKey{src, anyPath})
 	}
-	m.refusals.put(k, &missRefusal{family: family, until: now.Add(missRefusalFor)})
+	for _, k := range keys {
+		if r, ok := m.refusals.get(k); ok {
+			r.family, r.until = family, now.Add(missRefusalFor)
+			m.refusals.touch(k)
+			continue
+		}
+		m.refusals.put(k, &missRefusal{family: family, until: now.Add(missRefusalFor)})
+	}
 	m.setLive()
 }
 
@@ -450,8 +561,9 @@ func (m *misses) noteSent(src netip.Addr, path string, now time.Time) {
 	m.setLive()
 }
 
-// shaped is one dense shape of a request.
-type shaped struct{ where, shape string }
+// shaped is one dense shape of a request: its place, what the place has
+// beside its name (the type of a body, the kind of a header) and the shape.
+type shaped struct{ where, sub, shape string }
 
 // plainValue reports a value that cannot have a dense shape, so none is
 // made of it: it holds nothing but letters, digits, bytes outside ASCII,
@@ -491,26 +603,36 @@ func plainValue(v []byte) bool {
 // field that holds a secret by its name or by a key around it, and the
 // content of an uploaded file, are not looked at (fieldUnread). At most
 // maxMissFields values are looked at; a field with no value, as the key of
-// a JSON object is one, is not counted.
-func (m *misses) shapes(out []shaped, where string, fields []Field, up []int32, vocab vocabulary) []shaped {
+// a JSON object is one, is not counted. The value of a field whose name
+// ends in an operator of a document query is read with that operator in
+// front (shape.Operator): the operator is the syntax, and it stands in the
+// name.
+func (m *misses) shapes(out []shaped, where, sub string, fields []Field, up []int32, vocab vocabulary) []shaped {
 	var buf [shapeMax]byte
+	var keyed []byte
 	looked := 0
 	for i, f := range fields {
-		if len(f.Value) == 0 {
+		op, isOp := shape.Operator([]byte(f.Name))
+		if len(f.Value) == 0 && !isOp {
 			continue
 		}
 		if looked++; looked > maxMissFields {
 			break
 		}
-		if plainValue(f.Value[:min(len(f.Value), maxMissValue)]) || fieldUnread(fields, up, i) {
+		value := f.Value[:min(len(f.Value), maxMissValue)]
+		if !isOp && plainValue(value) || fieldUnread(fields, up, i) {
 			continue
 		}
+		if isOp {
+			keyed = append(append(keyed[:0], op...), value...)
+			value = keyed
+		}
 		m.computed.Add(1)
-		sh, dense, _ := shapeOf(buf[:0], f.Value[:min(len(f.Value), maxMissValue)], vocab)
+		sh, dense, _ := shapeOf(buf[:0], value, vocab)
 		if !dense || len(sh) == 0 {
 			continue
 		}
-		s := shaped{where, string(sh)}
+		s := shaped{where, sub, string(sh)}
 		if !slices.Contains(out, s) {
 			out = append(out, s)
 		}
@@ -518,44 +640,120 @@ func (m *misses) shapes(out []shaped, where string, fields []Field, up []int32, 
 	return out
 }
 
+// worded appends the shape of value at where when a kept word makes it
+// dense (shape.OfWorded): what is kept of a path and of the value of a
+// header, which are full of marks in normal use.
+func (m *misses) worded(out []shaped, where, sub string, value []byte, vocab vocabulary) []shaped {
+	if len(value) == 0 || plainValue(value[:min(len(value), maxMissValue)]) {
+		return out
+	}
+	var buf [shapeMax]byte
+	m.computed.Add(1)
+	sh, _, worded, _ := shape.OfWorded(buf[:0], value[:min(len(value), maxMissValue)], vocab)
+	if !worded || len(sh) == 0 {
+		return out
+	}
+	if s := (shaped{where, sub, string(sh)}); !slices.Contains(out, s) {
+		out = append(out, s)
+	}
+	return out
+}
+
+// readHeader calls f for each value of the header that is read. A header
+// that is never read (neverShaped) has none. The value of any other header
+// is one value. A Cookie header is read cookie by cookie: the session
+// cookies the pack names, and a cookie whose name says it holds a secret,
+// are never read; the value of any other cookie is one value, and
+// the name of the cookie is no part of it. kind is the kind of header a
+// record names and value what is read. f returns false to stop.
+func (cfg *Config) readHeader(h Header, f func(kind, value string) bool) {
+	key := headerKey(h.Name)
+	if key != "cookie" && neverShaped(h.Name) || len(h.Value) > maxHeaderWindow {
+		return
+	}
+	kind := batch.HeaderKind(key)
+	if key != "cookie" {
+		f(kind, h.Value)
+		return
+	}
+	for _, c := range cookies([]string{h.Value}) {
+		if len(c.Value) == 0 || slices.Contains(cfg.SessionCookies, c.Name) || secretName([]byte(c.Name)) {
+			continue
+		}
+		if !f(kind, string(c.Value)) {
+			return
+		}
+	}
+}
+
 // wanted reports whether a request of src that was forwarded to path can
-// give a record: src was refused on that path a moment ago, or sent it a
-// command pattern in the last hour. Nothing is computed for any other
-// request.
-func (m *misses) wanted(src netip.Addr, path string, now time.Time) (near, sent bool) {
+// give a record: src was refused on that path a moment ago (near), was
+// refused for what stood in a path a moment ago (anywhere), or sent the
+// page a command pattern in the last hour (sent). Nothing is computed for
+// any other request.
+func (m *misses) wanted(src netip.Addr, path string, now time.Time) (near, anywhere, sent bool) {
 	if m.live.Load() == 0 || !src.IsValid() {
-		return false, false
+		return false, false, false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.off {
-		return false, false
+		return false, false, false
 	}
 	if r, ok := m.refusals.get(missKey{src, path}); ok && now.Before(r.until) {
 		near = true
 	}
+	if r, ok := m.refusals.get(missKey{src, anyPath}); ok && now.Before(r.until) {
+		anywhere = true
+	}
 	if p, ok := m.sent.get(missKey{src, strings.ToLower(path)}); ok && now.Before(p.until) {
 		sent = true
 	}
-	return near, sent
+	return near, anywhere, sent
+}
+
+// passed is what a forwarded request is read from: the path as it was
+// sent, the fields of the query and of the body with the type of the body,
+// and the headers.
+type passed struct {
+	rawPath  string
+	query    []Field
+	body     []Field
+	up       []int32
+	bodyType string
+	headers  []Header
 }
 
 // forwarded looks at a request that was sent on to the web server. Its
 // dense shapes are recorded when its source was refused on that path a
 // moment ago, and remembered when its source sent that page a command
-// pattern in the last hour. A request of any other source or to any other
-// path costs one look at a counter, or at two tables.
-func (m *misses) forwarded(vocab vocabulary, src netip.Addr, path string, query, body []Field, up []int32, now time.Time) {
-	if len(query) == 0 && len(body) == 0 {
-		return
-	}
+// pattern in the last hour: the values of the query and of the body, and,
+// when a kept word makes its shape dense, the path and the value of each
+// header that is read. After a refusal for what stood in a path, the path
+// of what the source is forwarded is recorded wherever it goes. A request
+// of any other source or to any other path costs one look at a counter, or
+// at three tables.
+func (m *misses) forwarded(vocab vocabulary, cfg *Config, src netip.Addr, path string, req passed, now time.Time) {
 	path = missPath(path)
-	near, sent := m.wanted(src, path, now)
-	if !near && !sent {
+	near, anywhere, sent := m.wanted(src, path, now)
+	if !near && !anywhere && !sent {
 		return
 	}
-	found := m.shapes(nil, "query", query, nil, vocab)
-	found = m.shapes(found, "body", body, up, vocab)
+	found := m.worded(nil, batch.WherePath, "", []byte(req.rawPath), vocab)
+	if near || sent {
+		found = m.shapes(found, batch.WhereQuery, "", req.query, nil, vocab)
+		found = m.shapes(found, batch.WhereBody, req.bodyType, req.body, req.up, vocab)
+		looked := 0
+		for _, h := range req.headers {
+			cfg.readHeader(h, func(kind, value string) bool {
+				if looked++; looked > maxMissFields {
+					return false
+				}
+				found = m.worded(found, batch.WhereHeader, kind, []byte(value), vocab)
+				return true
+			})
+		}
+	}
 	if len(found) == 0 {
 		return
 	}
@@ -567,17 +765,27 @@ func (m *misses) forwarded(vocab vocabulary, src netip.Addr, path string, query,
 	if p, ok := m.sent.get(missKey{src, strings.ToLower(path)}); ok && now.Before(p.until) {
 		p.remember(found, now)
 	}
-	r, ok := m.refusals.get(missKey{src, path})
-	if !ok || !now.Before(r.until) {
-		return
+	m.roll(now)
+	if r, ok := m.refusals.get(missKey{src, path}); ok && now.Before(r.until) {
+		m.record(r, src, found, false, now)
+	} else if r, ok := m.refusals.get(missKey{src, anyPath}); ok && now.Before(r.until) {
+		// Only the path: the refusal says nothing of this page's values.
+		m.record(r, src, found, true, now)
 	}
+}
+
+// record counts the shapes found as near records after the refusal r, the
+// path alone with pathOnly. The lock is held.
+func (m *misses) record(r *missRefusal, src netip.Addr, found []shaped, pathOnly bool, now time.Time) {
 	if r.shapes == nil || !now.Before(r.window.Add(missWindow)) {
 		r.window, r.shapes = now, map[string]bool{}
 	}
-	m.roll(now)
 	for _, s := range found {
-		k := missTableKey{TierNear, r.family, s.where, s.shape}
-		id := s.where + "\x00" + s.shape
+		if pathOnly && s.where != batch.WherePath {
+			continue
+		}
+		k := missTableKey{TierNear, r.family, s.where, s.sub, s.shape}
+		id := s.where + "\x00" + s.sub + "\x00" + s.shape
 		if r.shapes[id] {
 			m.add(k, 1, now)
 			continue
@@ -616,7 +824,7 @@ func (p *sentPage) remember(found []shaped, now time.Time) {
 next:
 	for _, s := range found {
 		for i := range p.shapes {
-			if p.shapes[i].where == s.where && p.shapes[i].shape == s.shape {
+			if p.shapes[i].where == s.where && p.shapes[i].sub == s.sub && p.shapes[i].shape == s.shape {
 				p.shapes[i].n++
 				p.shapes[i].at = now
 				continue next
@@ -625,7 +833,7 @@ next:
 		if len(p.shapes) >= maxPassedShapes {
 			p.shapes = slices.Delete(p.shapes, 0, 1)
 		}
-		p.shapes = append(p.shapes, passedShape{s.where, s.shape, 1, now})
+		p.shapes = append(p.shapes, passedShape{s.where, s.sub, s.shape, 1, now})
 	}
 }
 
@@ -665,7 +873,7 @@ func (m *misses) prove(family string, fix EdgeFix, now time.Time) int {
 				m.dropped.Add(1)
 				continue
 			}
-			if m.add(missTableKey{TierProven, family, s.where, s.shape}, s.n, now) {
+			if m.add(missTableKey{TierProven, family, s.where, s.sub, s.shape}, s.n, now) {
 				if p.proven == 0 {
 					p.window = now
 				}
@@ -745,6 +953,7 @@ func (m *misses) clear() {
 	m.sent = newRecent[missKey, *sentPage](maxSentPages)
 	m.sources = newRecent[netip.Addr, *int](maxMissSources)
 	m.today, m.before, m.refused = newDayTable(""), nil, nil
+	m.visitors.forget()
 	m.dirty = false
 	m.live.Store(0)
 }
@@ -769,9 +978,11 @@ func (m *misses) file(now time.Time) (f *MissFile, changed, remove bool) {
 	m.roll(now)
 	changed = m.dirty
 	m.dirty = false
-	f = &MissFile{Schema: missSchema, Day: m.today.day, Records: m.today.records(), Refused: slices.Clone(m.refused)}
+	f = &MissFile{Schema: missSchema, Day: m.today.day, Records: m.today.records(), Refused: slices.Clone(m.refused),
+		Rules: m.today.ruleCounts(), Likely: m.today.likelyWrong()}
 	if m.before != nil {
 		f.Before, f.BeforeRecords = m.before.day, m.before.records()
+		f.BeforeRules, f.BeforeLikely = m.before.ruleCounts(), m.before.likelyWrong()
 	}
 	return f, changed, false
 }
@@ -784,7 +995,7 @@ func (m *misses) restore(f *MissFile, now time.Time) {
 	defer m.mu.Unlock()
 	m.roll(now)
 	yesterday := missDay(now.AddDate(0, 0, -1))
-	fill := func(day string, recs []MissRecord) {
+	fill := func(day string, recs []MissRecord, rules []RuleCount, likely []LikelyWrong) {
 		var t *missDayTable
 		switch day {
 		case m.today.day:
@@ -800,9 +1011,21 @@ func (m *misses) restore(f *MissFile, now time.Time) {
 		for _, r := range recs {
 			t.put(r)
 		}
+		for _, c := range rules {
+			if _, ok := t.rules[c.Rule]; !ok && len(t.rules) < MaxRuleCounts {
+				c := c
+				t.rules[c.Rule] = &c
+			}
+		}
+		for _, l := range likely {
+			if len(t.likely) < LikelyPerDay {
+				t.likely = append(t.likely, l)
+				t.likelyRule[l.Rule]++
+			}
+		}
 	}
-	fill(f.Day, f.Records)
-	fill(f.Before, f.BeforeRecords)
+	fill(f.Day, f.Records, f.Rules, f.Likely)
+	fill(f.Before, f.BeforeRecords, f.BeforeRules, f.BeforeLikely)
 	for _, r := range f.Refused {
 		if len(m.refused) < maxRefusedShapes {
 			m.refused = append(m.refused, r)
@@ -819,6 +1042,10 @@ func (f *MissFile) trim() bool {
 		f.Refused = f.Refused[(len(f.Refused)+1)/2:]
 	case len(f.BeforeRecords) > 0:
 		f.BeforeRecords = f.BeforeRecords[(len(f.BeforeRecords)+1)/2:]
+	case len(f.BeforeRules) > 0:
+		f.BeforeRules = f.BeforeRules[(len(f.BeforeRules)+1)/2:]
+	case len(f.Rules) > 0:
+		f.Rules = f.Rules[(len(f.Rules)+1)/2:]
 	case len(f.Records) > 0:
 		f.Records = f.Records[(len(f.Records)+1)/2:]
 	default:
@@ -848,16 +1075,26 @@ func (f *MissFile) encode() ([]byte, error) {
 // itself with the vocabulary of the product (shape.Product) and drops and
 // counts the one that fails, so one record does not cost the file.
 func (f *MissFile) check() error {
+	if f.Schema == 1 {
+		// A file of the schema before: its records of a body do not say
+		// the type of the body, which a record now has to, so they are
+		// left out; every other entry reads as it is written now.
+		for _, recs := range []*[]MissRecord{&f.Records, &f.BeforeRecords} {
+			*recs = slices.DeleteFunc(*recs, func(r MissRecord) bool { return r.Where == batch.WhereBody && r.In == "" })
+		}
+		f.Schema = missSchema
+	}
 	if f.Schema != missSchema {
 		return fmt.Errorf("schema %d", f.Schema)
 	}
 	if _, err := time.Parse("2006-01-02", f.Day); err != nil {
 		return errors.New("the day is not a date")
 	}
-	if len(f.Records) > MissPerDay || len(f.BeforeRecords) > MissPerDay || len(f.Refused) > maxRefusedShapes {
+	if len(f.Records) > MissPerDay || len(f.BeforeRecords) > MissPerDay || len(f.Refused) > maxRefusedShapes ||
+		len(f.Rules) > MaxRuleCounts || len(f.BeforeRules) > MaxRuleCounts || len(f.Likely) > LikelyPerDay || len(f.BeforeLikely) > LikelyPerDay {
 		return errors.New("more entries than a front door keeps")
 	}
-	if f.Before != "" || len(f.BeforeRecords) > 0 {
+	if f.Before != "" || len(f.BeforeRecords) > 0 || len(f.BeforeRules) > 0 || len(f.BeforeLikely) > 0 {
 		if day, err := time.Parse("2006-01-02", f.Before); err != nil || day.AddDate(0, 0, 1).Format("2006-01-02") != f.Day {
 			return errors.New("the day before is not the day before")
 		}
@@ -865,8 +1102,8 @@ func (f *MissFile) check() error {
 	for _, recs := range [][]MissRecord{f.Records, f.BeforeRecords} {
 		for i := range recs {
 			r := &recs[i]
-			if r.Tier != TierNear && r.Tier != TierProven || !familyOK(r.Family) ||
-				r.Where != "query" && r.Where != "body" || !shape.InAlphabet([]byte(r.Shape)) || r.N < 1 {
+			if r.Tier != TierNear && r.Tier != TierProven || !familyOK(r.Family) || !placeOK(r.Where, r.In) ||
+				!shape.InAlphabet([]byte(r.Shape)) || r.N < 1 {
 				return errors.New("a record is not one a front door writes")
 			}
 			// A count above the limit is the limit: the record is kept.
@@ -879,7 +1116,40 @@ func (f *MissFile) check() error {
 			return errors.New("a refused shape is not one a front door writes")
 		}
 	}
+	for _, rules := range [][]RuleCount{f.Rules, f.BeforeRules} {
+		seen := map[string]bool{}
+		for i := range rules {
+			c := &rules[i]
+			if c.Rule == "" || len(c.Rule) > maxRecRule || seen[c.Rule] || c.N < 1 || c.Refused > c.N {
+				return errors.New("a count of a rule is not one a front door writes")
+			}
+			seen[c.Rule] = true
+			c.N, c.Refused = min(c.N, MaxMissCount), min(c.Refused, MaxMissCount)
+		}
+	}
+	for _, likely := range [][]LikelyWrong{f.Likely, f.BeforeLikely} {
+		for _, l := range likely {
+			if l.Rule == "" || len(l.Rule) > maxRecRule || l.Where != batch.WhereQuery && l.Where != batch.WhereBody || !shape.InAlphabet([]byte(l.Shape)) {
+				return errors.New("a refusal counted as likely wrong is not one a front door writes")
+			}
+		}
+	}
 	return nil
+}
+
+// placeOK reports a place a record names, with what that place has beside
+// its name: the type of a body, the kind of a header, and nothing for the
+// query and the path.
+func placeOK(where, in string) bool {
+	switch where {
+	case batch.WhereQuery, batch.WherePath:
+		return in == ""
+	case batch.WhereBody:
+		return slices.Contains(batch.BodyTypes, in)
+	case batch.WhereHeader:
+		return slices.Contains(batch.HeaderKinds, in)
+	}
+	return false
 }
 
 // ReadMisses reads FileMisses of a front door's state directory. ok is
@@ -1069,7 +1339,8 @@ func (rt *inForce) valueRefused(rule, where string, value []byte) bool {
 
 // neverShaped reports a header whose value is never read for a shape: the
 // ones that carry what signs a visitor in, by name, and any header whose
-// name says it holds a secret.
+// name says it holds a secret. A Cookie header is never read whole: it is
+// read cookie by cookie, and not every cookie of it (Config.readHeader).
 func neverShaped(name string) bool {
 	switch key := headerKey(name); key {
 	case "cookie", "set-cookie", "authorization", "proxy-authorization":
@@ -1150,13 +1421,15 @@ func (tx *txn) hitCounted(rule, place string) bool {
 	case "path", "method", "host":
 		return true
 	case "header":
+		held := false
 		for _, h := range tx.req.Headers {
-			if neverShaped(h.Name) || len(h.Value) > maxHeaderWindow {
-				continue
-			}
-			head := tx.rt.matcher.Head()
-			head.Header(h.Name, h.Value)
-			if hasRule(head.Hits(), rule) {
+			tx.cfg.readHeader(h, func(_, matched string) bool {
+				head := tx.rt.matcher.Head()
+				head.Header(h.Name, matched)
+				held = hasRule(head.Hits(), rule)
+				return !held
+			})
+			if held {
 				return true
 			}
 		}
@@ -1265,15 +1538,17 @@ func (tx *txn) refusedValue(rule, place string) (where string, sh []byte) {
 		return of("path", window)
 	case "header":
 		for _, h := range tx.req.Headers {
-			if neverShaped(h.Name) {
-				continue
-			}
-			window, ok := matchWindow(h.Value, func(piece string) bool {
-				head := tx.rt.matcher.Head()
-				head.Header(h.Name, piece)
-				return hasRule(head.Hits(), rule)
+			var window []byte
+			tx.cfg.readHeader(h, func(_, matched string) bool {
+				var ok bool
+				window, ok = matchWindow(matched, func(piece string) bool {
+					head := tx.rt.matcher.Head()
+					head.Header(h.Name, piece)
+					return hasRule(head.Hits(), rule)
+				})
+				return !ok
 			})
-			if ok {
+			if window != nil {
 				return of("header", window)
 			}
 		}

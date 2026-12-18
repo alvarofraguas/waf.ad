@@ -32,9 +32,28 @@ const (
 	Other = "other"
 )
 
+// shapeRules are the rules of the front door that read the shape of a path
+// or of a value and are part of every release: they are published with the
+// source, so a message names them as it names a published pattern.
+var shapeRules = []string{
+	"cmdi.address-chain", "request.path-cookieless", "request.path-dots", "request.path-long",
+	"request.path-quote", "request.path-separator", "sqli.quote-operator", "traversal.rooted-file",
+	"traversal.short-name", "xxe.external-entity",
+}
+
+// ShapeRules returns the ids of the shape rules of the front door, sorted.
+func ShapeRules() []string { return append([]string(nil), shapeRules...) }
+
+// ReleaseRules returns the ids of the patterns of the rule part published
+// with this version, sorted.
+func ReleaseRules() []string { return strings.Fields(releaseRules) }
+
 var release = sync.OnceValue(func() (lists struct{ rules, families map[string]bool }) {
 	lists.rules, lists.families = map[string]bool{}, map[string]bool{}
 	for _, id := range strings.Fields(releaseRules) {
+		lists.rules[id] = true
+	}
+	for _, id := range shapeRules {
 		lists.rules[id] = true
 	}
 	for _, f := range strings.Fields(releaseFamilies) {

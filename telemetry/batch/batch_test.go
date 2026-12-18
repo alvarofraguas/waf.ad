@@ -22,12 +22,12 @@ func fixtureVocabulary() *shape.Vocabulary {
 func fixtureBatch() *Batch {
 	return &Batch{Product: "1.0.0-beta.12", Pack: "u12", Records: []Record{
 		Miss("near", "sqli", "query", "W' OR TRUE OR W='W", 3),
-		Miss("proven", "xss", "body", "<script>W(9)</script>&amp;", 1),
+		MissIn("proven", "xss", "body", "form", "<script>W(9)</script>&amp;", 1),
 		Wrong("sqli.union-select-query", "header", "9 UNION SELECT W,\r\nW\tFROM W"),
-		Hits("auto.sqli-union-query", "observe", 12),
-		Hits("auto.xss-fixture-body", "held", 0),
-		Hits("auto.cmdi-fixture-query", "waiting", 2),
-		Hits("auto.sqli-fixture-body", "refuse", 40),
+		Hits("auto.sqli-union-query", "observe", 12, 0),
+		Hits("auto.xss-fixture-body", "held", 0, 0),
+		Hits("auto.cmdi-fixture-query", "waiting", 2, 0),
+		Hits("auto.sqli-fixture-body", "refuse", 40, 0),
 	}}
 }
 
@@ -41,14 +41,14 @@ func TestBatchRoundTrip(t *testing.T) {
 	if len(plain) != Small || plain[len(plain)-1] != ' ' {
 		t.Fatalf("%d bytes, last %q; want %d padded with spaces", len(plain), plain[len(plain)-1], Small)
 	}
-	want := `{"v":1,"product":"1.0.0-beta.12","pack":"u12","records":[` +
+	want := `{"v":2,"product":"1.0.0-beta.12","pack":"u12","records":[` +
 		`{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR TRUE OR W='W","n":3},` +
-		`{"k":"miss","tier":"proven","family":"xss","where":"body","shape":"<script>W(9)</script>&amp;","n":1},` +
-		`{"k":"wrong","rule":"sqli.union-select-query","where":"header","shape":"9 UNION SELECT W,\r\nW\tFROM W"},` +
-		`{"k":"hits","rule":"auto.sqli-union-query","state":"observe","seen":"10-99"},` +
-		`{"k":"hits","rule":"auto.xss-fixture-body","state":"held","seen":"0"},` +
-		`{"k":"hits","rule":"auto.cmdi-fixture-query","state":"waiting","seen":"1-9"},` +
-		`{"k":"hits","rule":"auto.sqli-fixture-body","state":"refuse","seen":"10-99"}]}`
+		`{"k":"miss","tier":"proven","family":"xss","where":"body","body":"form","shape":"<script>W(9)</script>&amp;","n":1},` +
+		`{"k":"wrong","tier":"marked","rule":"sqli.union-select-query","where":"header","shape":"9 UNION SELECT W,\r\nW\tFROM W"},` +
+		`{"k":"hits","rule":"auto.sqli-union-query","state":"observe","seen":"10-99","wrong":"0"},` +
+		`{"k":"hits","rule":"auto.xss-fixture-body","state":"held","seen":"0","wrong":"0"},` +
+		`{"k":"hits","rule":"auto.cmdi-fixture-query","state":"waiting","seen":"1-9","wrong":"0"},` +
+		`{"k":"hits","rule":"auto.sqli-fixture-body","state":"refuse","seen":"10-99","wrong":"0"}]}`
 	if got := strings.TrimRight(string(plain), " "); got != want {
 		t.Fatalf("plain text:\n%s\nwant:\n%s", got, want)
 	}
@@ -82,7 +82,7 @@ func TestUsageRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"v":1,"k":"usage","os":"linux","product":"1.0.0-beta.12","rules":"update","server":"nginx","age":"30"}`
+	want := `{"v":2,"k":"usage","os":"linux","product":"1.0.0-beta.12","rules":"update","server":"nginx","age":"30"}`
 	if len(plain) != Small || strings.TrimRight(string(plain), " ") != want {
 		t.Fatalf("%d bytes: %s", len(plain), strings.TrimRight(string(plain), " "))
 	}
@@ -176,7 +176,7 @@ func TestEncodeRefuses(t *testing.T) {
 		"kind":                        func(b *Batch) { b.Records[0].Kind = "request" },
 		"tier":                        func(b *Batch) { b.Records[0].Tier = "sure" },
 		"family":                      func(b *Batch) { b.Records[0].Family = "SQL injection" },
-		"where of a miss":             func(b *Batch) { b.Records[0].Where = "path" },
+		"where of a miss":             func(b *Batch) { b.Records[0].Where = "cookie" },
 		"count of a miss":             func(b *Batch) { b.Records[0].N = 0 },
 		"count too large":             func(b *Batch) { b.Records[0].N = MaxCount + 1 },
 		"shape with a private word":   func(b *Batch) { b.Records[0].Shape = "alice' OR W='W" },
@@ -222,12 +222,12 @@ func TestEncodeRefuses(t *testing.T) {
 func TestDecodeRefuses(t *testing.T) {
 	v := fixtureVocabulary()
 	miss := `{"k":"miss","tier":"near","family":"sqli","where":"query","shape":"W' OR W='W","n":3}`
-	head := `{"v":1,"product":"1.0.0","pack":"u12","records":[`
+	head := `{"v":2,"product":"1.0.0","pack":"u12","records":[`
 	good := head + miss + `]}`
 	if _, err := Decode([]byte(good), v); err != nil {
 		t.Fatal(err)
 	}
-	usage := `{"v":1,"k":"usage","os":"linux","product":"1.0.0","rules":"update","server":"nginx","age":"30"}`
+	usage := `{"v":2,"k":"usage","os":"linux","product":"1.0.0","rules":"update","server":"nginx","age":"30"}`
 	if _, err := DecodeUsage([]byte(usage)); err != nil {
 		t.Fatal(err)
 	}
@@ -243,17 +243,18 @@ func TestDecodeRefuses(t *testing.T) {
 		"a tab in the padding":               good + " \t ",
 		"text after the padding":             good + "   x",
 		"no version":                         `{"product":"1.0.0","pack":"u12","records":[]}`,
-		"version 2":                          strings.Replace(good, `"v":1`, `"v":2`, 1),
-		"version as text":                    strings.Replace(good, `"v":1`, `"v":"1"`, 1),
-		"version as a fraction":              strings.Replace(good, `"v":1`, `"v":1.0`, 1),
-		"version with an exponent":           strings.Replace(good, `"v":1`, `"v":1e0`, 1),
+		"version 1":                          strings.Replace(good, `"v":2`, `"v":1`, 1),
+		"version 3":                          strings.Replace(good, `"v":2`, `"v":3`, 1),
+		"version as text":                    strings.Replace(good, `"v":2`, `"v":"1"`, 1),
+		"version as a fraction":              strings.Replace(good, `"v":2`, `"v":2.0`, 1),
+		"version with an exponent":           strings.Replace(good, `"v":2`, `"v":2e0`, 1),
 		"an unknown field":                   strings.Replace(good, `"pack"`, `"host":"www.fixture.example","pack"`, 1),
 		"a field twice":                      strings.Replace(good, `"pack":"u12"`, `"pack":"u12","pack":"u12"`, 1),
 		"a field in another case":            strings.Replace(good, `"pack"`, `"Pack"`, 1),
-		"no product":                         `{"v":1,"pack":"u12","records":[]}`,
-		"no records":                         `{"v":1,"product":"1.0.0","pack":"u12"}`,
-		"records null":                       `{"v":1,"product":"1.0.0","pack":"u12","records":null}`,
-		"records an object":                  `{"v":1,"product":"1.0.0","pack":"u12","records":{}}`,
+		"no product":                         `{"v":2,"pack":"u12","records":[]}`,
+		"no records":                         `{"v":2,"product":"1.0.0","pack":"u12"}`,
+		"records null":                       `{"v":2,"product":"1.0.0","pack":"u12","records":null}`,
+		"records an object":                  `{"v":2,"product":"1.0.0","pack":"u12","records":{}}`,
 		"product a number":                   strings.Replace(good, `"product":"1.0.0"`, `"product":1`, 1),
 		"product null":                       strings.Replace(good, `"product":"1.0.0"`, `"product":null`, 1),
 		"a record that is a string":          head + `"miss"]}`,
@@ -279,12 +280,12 @@ func TestDecodeRefuses(t *testing.T) {
 		"a shape with a zero byte":           head + strings.Replace(miss, `W' OR`, `\u0000' OR`, 1) + `]}`,
 		"a shape too long":                   head + strings.Replace(miss, `W' OR`, strings.Repeat("(", shape.Max)+`' OR`, 1) + `]}`,
 		"an empty shape":                     head + strings.Replace(miss, `W' OR W='W`, ``, 1) + `]}`,
-		"a wrong refusal with a count":       head + `{"k":"wrong","rule":"sqli.a-query","where":"query","shape":"W'","n":1}]}`,
+		"a wrong refusal with a count":       head + `{"k":"wrong","tier":"marked","rule":"sqli.a-query","where":"query","shape":"W'","n":1}]}`,
 		"hits with a shape":                  head + `{"k":"hits","rule":"sqli.a-query","state":"observe","seen":"1-9","shape":"W'"}]}`,
-		"hits in an unknown state":           head + `{"k":"hits","rule":"sqli.a-query","state":"on","seen":"1-9"}]}`,
-		"hits in a state in upper case":      head + `{"k":"hits","rule":"auto.a-query","state":"Waiting","seen":"1-9"}]}`,
+		"hits in an unknown state":           head + `{"k":"hits","rule":"sqli.a-query","state":"on","seen":"1-9","wrong":"0"}]}`,
+		"hits in a state in upper case":      head + `{"k":"hits","rule":"auto.a-query","state":"Waiting","seen":"1-9","wrong":"0"}]}`,
 		"hits with no state":                 head + `{"k":"hits","rule":"auto.a-query","seen":"1-9"}]}`,
-		"hits with an empty state":           head + `{"k":"hits","rule":"auto.a-query","state":"","seen":"1-9"}]}`,
+		"hits with an empty state":           head + `{"k":"hits","rule":"auto.a-query","state":"","seen":"1-9","wrong":"0"}]}`,
 		"hits in two states":                 head + `{"k":"hits","rule":"auto.a-query","state":"waiting","state":"refuse","seen":"1-9"}]}`,
 		"hits with a state as a list":        head + `{"k":"hits","rule":"auto.a-query","state":["waiting"],"seen":"1-9"}]}`,
 		"hits with a number":                 head + `{"k":"hits","rule":"auto.a-query","state":"waiting","n":12}]}`,
@@ -293,7 +294,7 @@ func TestDecodeRefuses(t *testing.T) {
 		"hits with a place":                  head + `{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"1-9","where":"query"}]}`,
 		"hits with a range that is a number": head + `{"k":"hits","rule":"auto.a-query","state":"waiting","seen":7}]}`,
 		"hits with a range and a number":     head + `{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"1-9","n":7}]}`,
-		"hits with an unknown range":         head + `{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"7"}]}`,
+		"hits with an unknown range":         head + `{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"7","wrong":"0"}]}`,
 		"hits with a day":                    head + `{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"1-9","day":"2026-12-06"}]}`,
 		"a miss with a state":                head + strings.Replace(miss, `"n":3`, `"n":3,"state":"waiting"`, 1) + `]}`,
 		"a usage record in the list":         head + usage + `]}`,
@@ -342,12 +343,12 @@ func FuzzDecode(f *testing.F) {
 		f.Fatal(err)
 	}
 	for _, seed := range [][]byte{
-		nil, plain, usage, bytes.TrimRight(plain, " "), []byte("{"), []byte(`{"v":1`), []byte(`{"v":1,"records":[{`), []byte(`{"v":1,"k":"usage"}`),
-		[]byte(`{"v":1,"product":"1","pack":"u1","records":[[[[[[[[`), []byte(`{"v":1,"product":"\ud800","pack":"u1","records":[]}`),
-		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"a","state":"held","seen":"1e9"}]}`),
-		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"0"}]}`),
-		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"1-9"},{"k":"hits","rule":"auto.a-query","state":"WAITING","seen":"1-9"}]}`),
-		[]byte(`{"v":1,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting\u0000","seen":"1-9"}]}`),
+		nil, plain, usage, bytes.TrimRight(plain, " "), []byte("{"), []byte(`{"v":2`), []byte(`{"v":2,"records":[{`), []byte(`{"v":2,"k":"usage"}`),
+		[]byte(`{"v":2,"product":"1","pack":"u1","records":[[[[[[[[`), []byte(`{"v":2,"product":"\ud800","pack":"u1","records":[]}`),
+		[]byte(`{"v":2,"product":"1","pack":"u1","records":[{"k":"hits","rule":"a","state":"held","seen":"1e9","wrong":"0"}]}`),
+		[]byte(`{"v":2,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"0","wrong":"0"}]}`),
+		[]byte(`{"v":2,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting","seen":"1-9","wrong":"0"},{"k":"hits","rule":"auto.a-query","state":"WAITING","seen":"1-9","wrong":"0"}]}`),
+		[]byte(`{"v":2,"product":"1","pack":"u1","records":[{"k":"hits","rule":"auto.a-query","state":"waiting\u0000","seen":"1-9","wrong":"0"}]}`),
 		[]byte("{\"v\":1,\"product\":\"1\",\"pack\":\"1\",\"records\":[{\"k\":\"wrong\",\"rule\":\"a\",\"where\":\"path\",\"shape\":\"\xff\"}]}"),
 		bytes.Repeat([]byte("["), 4096), bytes.Repeat([]byte(`{"v":`), 2000), make([]byte, Large+1),
 	} {
@@ -426,10 +427,10 @@ func TestRoom(t *testing.T) {
 // Every state the host can be in on the hits of a pattern is one a record
 // may name, written and read, and no other word is.
 func TestHitsStates(t *testing.T) {
-	head := `{"v":1,"product":"1.0.0","pack":"u12","records":[`
+	head := `{"v":2,"product":"1.0.0","pack":"u12","records":[`
 	for _, state := range []string{StateObserve, StateWaiting, StateRefuse, StateHeld} {
 		for _, n := range []uint64{0, 1, 9, 10, 99, 100, MaxCount, 1 << 62} {
-			r := Hits("auto.sqli-fixture-query", state, n)
+			r := Hits("auto.sqli-fixture-query", state, n, 0)
 			if err := r.Check(nil); err != nil {
 				t.Fatalf("%s, %d: %v", state, n, err)
 			}
@@ -443,16 +444,16 @@ func TestHitsStates(t *testing.T) {
 				t.Fatalf("%s, %d: read back as %+v, %v", state, n, got, err)
 			}
 		}
-		text := head + `{"k":"hits","rule":"auto.sqli-fixture-query","state":"` + state + `","seen":"1-9"}]}`
-		if b, err := Decode([]byte(text), nil); err != nil || len(b.Records) != 1 || b.Records[0] != Hits("auto.sqli-fixture-query", state, 7) {
+		text := head + `{"k":"hits","rule":"auto.sqli-fixture-query","state":"` + state + `","seen":"1-9","wrong":"0"}]}`
+		if b, err := Decode([]byte(text), nil); err != nil || len(b.Records) != 1 || b.Records[0] != Hits("auto.sqli-fixture-query", state, 7, 0) {
 			t.Fatalf("%s: %+v, %v", state, b, err)
 		}
 	}
 	for _, state := range []string{"", "on", "Waiting", "waiting ", " waiting", "wait", "observed", "refused", "hold", "observe,waiting"} {
-		if err := Hits("auto.sqli-fixture-query", state, 7).Check(nil); err == nil {
+		if err := Hits("auto.sqli-fixture-query", state, 7, 0).Check(nil); err == nil {
 			t.Errorf("state %q passed the check", state)
 		}
-		text := head + `{"k":"hits","rule":"auto.sqli-fixture-query","state":"` + state + `","seen":"1-9"}]}`
+		text := head + `{"k":"hits","rule":"auto.sqli-fixture-query","state":"` + state + `","seen":"1-9","wrong":"0"}]}`
 		if _, err := Decode([]byte(text), nil); err == nil {
 			t.Errorf("state %q was read", state)
 		}
@@ -479,22 +480,22 @@ func TestOnlyPublishedNames(t *testing.T) {
 		t.Fatalf("the families of the release: %v", Families())
 	}
 	for rec, want := range map[Record]bool{
-		Miss("near", Other, "query", "W'--", 1):            true,
-		Miss("near", "acme", "query", "W'--", 1):           false,
-		Miss("near", "billing-export", "query", "W'--", 1): false,
-		Miss("near", "auto", "query", "W'--", 1):           false,
-		Wrong("sqli.union-select-query", "query", "W'--"):  true,
-		Wrong(Own, "query", "W'--"):                        true,
-		Wrong("auto.sqli-fixture-query", "query", "W'--"):  true,
-		Wrong("acme.billing-export", "query", "W'--"):      false,
-		Wrong("sqli.acme-internal-query", "query", "W'--"): false,
-		Wrong("sqli", "query", "W'--"):                     false,
-		Wrong("auto.", "query", "W'--"):                    false,
-		Hits("auto.sqli-fixture-query", StateObserve, 1):   true,
-		Hits("sqli.union-select-query", StateObserve, 1):   false,
-		Hits(Own, StateObserve, 1):                         false,
-		Hits("acme.billing-export", StateObserve, 1):       false,
-		Hits("auto.UPPER", StateObserve, 1):                false,
+		Miss("near", Other, "query", "W'--", 1):             true,
+		Miss("near", "acme", "query", "W'--", 1):            false,
+		Miss("near", "billing-export", "query", "W'--", 1):  false,
+		Miss("near", "auto", "query", "W'--", 1):            false,
+		Wrong("sqli.union-select-query", "query", "W'--"):   true,
+		Wrong(Own, "query", "W'--"):                         true,
+		Wrong("auto.sqli-fixture-query", "query", "W'--"):   true,
+		Wrong("acme.billing-export", "query", "W'--"):       false,
+		Wrong("sqli.acme-internal-query", "query", "W'--"):  false,
+		Wrong("sqli", "query", "W'--"):                      false,
+		Wrong("auto.", "query", "W'--"):                     false,
+		Hits("auto.sqli-fixture-query", StateObserve, 1, 0): true,
+		Hits("sqli.union-select-query", StateObserve, 1, 0): true,
+		Hits(Own, StateObserve, 1, 0):                       true,
+		Hits("acme.billing-export", StateObserve, 1, 0):     false,
+		Hits("auto.UPPER", StateObserve, 1, 0):              false,
 	} {
 		if err := rec.Check(v); (err == nil) != want {
 			t.Errorf("%+v: %v", rec, err)
@@ -512,9 +513,9 @@ func TestOnlyPublishedNames(t *testing.T) {
 	}
 	// What a reader is handed is refused the same way.
 	for _, plain := range []string{
-		`{"v":1,"product":"1.0.0","pack":"u1","records":[{"k":"miss","tier":"near","family":"acme","where":"query","shape":"W'--","n":1}]}`,
-		`{"v":1,"product":"1.0.0","pack":"u1","records":[{"k":"wrong","rule":"acme.billing-export","where":"query","shape":"W'--"}]}`,
-		`{"v":1,"product":"1.0.0","pack":"u1","records":[{"k":"hits","rule":"acme.billing-export","state":"observe","seen":"1-9"}]}`,
+		`{"v":2,"product":"1.0.0","pack":"u1","records":[{"k":"miss","tier":"near","family":"acme","where":"query","shape":"W'--","n":1}]}`,
+		`{"v":2,"product":"1.0.0","pack":"u1","records":[{"k":"wrong","tier":"marked","rule":"acme.billing-export","where":"query","shape":"W'--"}]}`,
+		`{"v":2,"product":"1.0.0","pack":"u1","records":[{"k":"hits","rule":"acme.billing-export","state":"observe","seen":"1-9","wrong":"0"}]}`,
 	} {
 		if _, err := Decode([]byte(plain), v); err == nil {
 			t.Errorf("read: %s", plain)
@@ -601,7 +602,7 @@ func TestHitsRanges(t *testing.T) {
 	for n, want := range map[uint64]string{
 		0: "0", 1: "1-9", 9: "1-9", 10: "10-99", 99: "10-99", 100: "100+", 12345: "100+", 1 << 63: "100+",
 	} {
-		r := Hits("auto.sqli-fixture-query", StateObserve, n)
+		r := Hits("auto.sqli-fixture-query", StateObserve, n, 0)
 		if r.Seen != want || r.N != 0 || Seen(n) != want {
 			t.Errorf("%d: %+v, want the range %q and no number", n, r, want)
 		}
@@ -648,4 +649,145 @@ func TestMissShapeIsDense(t *testing.T) {
 	if err := Miss("near", "sqli", "query", "W' OR W='W", MaxCount).Check(v); err != nil {
 		t.Errorf("a miss with the largest count: %v", err)
 	}
+}
+
+// A miss names its place, and beside it only what the format has for that
+// place: the type of a body, the kind of a header. In the path and in a
+// header only a shape that a kept word makes dense is a miss: those values
+// are full of marks in normal use.
+func TestMissPlaces(t *testing.T) {
+	v := shape.Product()
+	const worded, marks = "/etc/passwd", "W/W,W/W;W=9.9,*/*;W=9.9"
+	for _, c := range []struct {
+		rec  Record
+		ok   bool
+		text string
+	}{
+		{Miss("near", "sqli", "query", worded, 1), true, `"where":"query","shape"`},
+		{Miss("near", "traversal", "path", worded, 1), true, `"where":"path","shape"`},
+		{Miss("near", "traversal", "path", marks, 1), false, ""},
+		{MissIn("near", "sqli", "body", "json", marks, 1), true, `"where":"body","body":"json","shape"`},
+		{MissIn("near", "sqli", "body", "pdf", marks, 1), false, ""},
+		{Miss("near", "sqli", "body", marks, 1), false, ""},
+		{MissIn("proven", "scanner", "header", "user-agent", "sqlmap/9.9", 2), true, `"where":"header","header":"user-agent","shape"`},
+		{MissIn("near", "scanner", "header", "cookie", worded, 2), true, `"header":"cookie"`},
+		{MissIn("near", "scanner", "header", "x-forwarded-for", worded, 2), false, ""},
+		{MissIn("near", "scanner", "header", "other", marks, 2), false, ""},
+		{Miss("near", "scanner", "header", worded, 2), false, ""},
+		{Record{Kind: KindMiss, Tier: "near", Family: "sqli", Where: "query", Body: "json", Shape: worded, N: 1}, false, ""},
+		{Record{Kind: KindMiss, Tier: "near", Family: "sqli", Where: "body", Body: "json", Header: "cookie", Shape: worded, N: 1}, false, ""},
+	} {
+		err := c.rec.Check(v)
+		if (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c.rec, err)
+			continue
+		}
+		if !c.ok {
+			continue
+		}
+		b := &Batch{Product: "1.0.0", Pack: "u1", Records: []Record{c.rec}}
+		plain, err := b.Encode(v)
+		if err != nil || !strings.Contains(string(plain), c.text) {
+			t.Errorf("%+v: written as %s, %v", c.rec, bytes.TrimRight(plain, " "), err)
+			continue
+		}
+		back, err := Decode(plain, v)
+		if err != nil || len(back.Records) != 1 || back.Records[0] != c.rec {
+			t.Errorf("%+v: read back as %+v, %v", c.rec, back, err)
+		}
+	}
+	head := `{"v":2,"product":"1.0.0","pack":"u1","records":[`
+	for name, rec := range map[string]string{
+		"a body type on a miss in the query":   `{"k":"miss","tier":"near","family":"sqli","where":"query","body":"json","shape":"/etc/passwd","n":1}`,
+		"no body type on a miss in a body":     `{"k":"miss","tier":"near","family":"sqli","where":"body","shape":"/etc/passwd","n":1}`,
+		"a header name on a miss in a header":  `{"k":"miss","tier":"near","family":"sqli","where":"header","header":"x-note","shape":"/etc/passwd","n":1}`,
+		"a header kind on a miss in the path":  `{"k":"miss","tier":"near","family":"sqli","where":"path","header":"other","shape":"/etc/passwd","n":1}`,
+		"a wrong refusal with no tier":         `{"k":"wrong","rule":"own","where":"query","shape":"W'--"}`,
+		"a wrong refusal of another tier":      `{"k":"wrong","tier":"sure","rule":"own","where":"query","shape":"W'--"}`,
+		"a likely wrong refusal in a header":   `{"k":"wrong","tier":"likely","rule":"own","where":"header","shape":"W'--"}`,
+		"a wrong refusal with a count":         `{"k":"wrong","tier":"likely","rule":"own","where":"query","shape":"W'--","n":2}`,
+		"hits with no range of wrong refusals": `{"k":"hits","rule":"own","state":"refuse","seen":"1-9"}`,
+		"hits of a rule that matched nothing":  `{"k":"hits","rule":"own","state":"refuse","seen":"0","wrong":"0"}`,
+		"hits of a rule that waits":            `{"k":"hits","rule":"sqli.union-select-query","state":"waiting","seen":"1-9","wrong":"0"}`,
+		"hits with a number":                   `{"k":"hits","rule":"own","state":"refuse","seen":"1-9","wrong":"3"}`,
+	} {
+		if b, err := Decode([]byte(head+rec+`]}`), v); err == nil {
+			t.Errorf("%s: read as %+v", name, b)
+		}
+	}
+	for media, want := range map[string]string{
+		"application/x-www-form-urlencoded": "form", "application/json": "json", "application/ld+json": "json",
+		"text/xml": "xml", "application/soap+xml": "xml", "multipart/form-data": "multipart", "text/plain": "text",
+		"application/octet-stream": "other", "": "other", "text/html": "other",
+	} {
+		if got := BodyType(media); got != want || !oneOf(got, BodyTypes...) {
+			t.Errorf("BodyType(%q) = %q", media, got)
+		}
+	}
+	for name, want := range map[string]string{"cookie": "cookie", "user-agent": "user-agent", "referer": "referer", "x-note": "other", "": "other"} {
+		if got := HeaderKind(name); got != want || !oneOf(got, HeaderKinds...) {
+			t.Errorf("HeaderKind(%q) = %q", name, got)
+		}
+	}
+}
+
+// The two tiers of a wrong refusal, and the day's record of a rule: any
+// published rule or "own", what the host does on it, and two ranges.
+func TestWrongTiersAndRuleRecords(t *testing.T) {
+	v := shape.Product()
+	for rec, ok := range map[Record]bool{
+		Wrong("sqli.union-select-query", "header", "W'--"):           true,
+		Likely("sqli.union-select-query", "body", "W'--"):            true,
+		Likely(Own, "query", "W'--"):                                 true,
+		Likely(Own, "path", "W'--"):                                  false,
+		Likely("acme.billing-export", "query", "W'--"):               false,
+		Wrong("sqli.quote-operator", "query", "W'--"):                true,
+		Hits("sqli.union-select-query", StateRefuse, 120, 3):         true,
+		Hits("traversal.rooted-file", StateObserve, 5, 0):            true,
+		Hits(Own, StateRefuse, 5, 12):                                true,
+		Hits("sqli.union-select-query", StateRefuse, 0, 0):           false,
+		Hits("sqli.union-select-query", StateHeld, 3, 0):             false,
+		Hits("acme.billing-export", StateRefuse, 3, 0):               false,
+		Hits("auto.sqli-fixture-query", StateHeld, 0, 0):             true,
+		Hits("auto.sqli-fixture-query", StateWaiting, 2, 1):          true,
+		{Kind: KindHits, Rule: Own, State: StateRefuse, Seen: "1-9"}: false,
+	} {
+		if err := rec.Check(v); (err == nil) != ok {
+			t.Errorf("%+v: %v", rec, err)
+		}
+	}
+	b := &Batch{Product: "1.0.0", Pack: "u1", Records: []Record{Likely(Own, "body", "W'--"), Hits(Own, StateRefuse, 5, 12)}}
+	plain, err := b.Encode(v)
+	want := `{"v":2,"product":"1.0.0","pack":"u1","records":[{"k":"wrong","tier":"likely","rule":"own","where":"body","shape":"W'--"},{"k":"hits","rule":"own","state":"refuse","seen":"1-9","wrong":"10-99"}]}`
+	if err != nil || string(bytes.TrimRight(plain, " ")) != want {
+		t.Fatalf("written as\n%s\n%v, want\n%s", bytes.TrimRight(plain, " "), err, want)
+	}
+}
+
+// The day's records of every published rule fit in RuleBatches messages:
+// one record for each pattern of the published rule part, for each shape
+// rule and for "own", each with the longest state and the longest ranges,
+// under the longest product version and update number a message can name.
+func TestEveryRuleRecordFitsInTheBound(t *testing.T) {
+	room := Room(strings.Repeat("v", 64), "u"+strings.Repeat("9", 20))
+	ids := append(append(ReleaseRules(), ShapeRules()...), Own)
+	messages, left := 1, room
+	for _, id := range ids {
+		r := Record{Kind: KindHits, Rule: id, State: StateObserve, Seen: SeenTens, Wrong: SeenTens}
+		if err := r.Check(nil); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		size := r.Size() + 1
+		if size > left {
+			messages, left = messages+1, room
+		}
+		left -= size
+	}
+	if len(ids) < 1000 {
+		t.Fatalf("%d published rules", len(ids))
+	}
+	if messages > RuleBatches {
+		t.Fatalf("the records of %d rules take %d messages, and the bound is %d", len(ids), messages, RuleBatches)
+	}
+	t.Logf("%d rules: %d messages of %d bytes of records", len(ids), messages, room)
 }

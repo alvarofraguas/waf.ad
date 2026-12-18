@@ -229,7 +229,7 @@ func midnight(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
 // 2 and back starts it all again.
 func TestSendingWaits24Hours(t *testing.T) {
 	s := newSender(t, 2)
-	proven := frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(2, 40), N: 1}
+	proven := frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: markShape(2, 40), N: 1}
 	s.door(t0, nearRecord(1, 40, 3), proven)
 	if got := s.run(t0, t0.Add(12*time.Hour)); len(got) != 0 {
 		t.Fatalf("%d messages in the first 12 hours", len(got))
@@ -414,7 +414,7 @@ func (s *sender) settle() time.Time {
 func TestSendingEarly(t *testing.T) {
 	for name, records := range map[string]func() []frontdoor.MissRecord{
 		"a proven miss": func() []frontdoor.MissRecord {
-			return []frontdoor.MissRecord{nearRecord(1, 40, 2), {Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(3, 40), N: 1}}
+			return []frontdoor.MissRecord{nearRecord(1, 40, 2), {Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: markShape(3, 40), N: 1}}
 		},
 		"a full batch": func() []frontdoor.MissRecord {
 			var out []frontdoor.MissRecord
@@ -553,7 +553,7 @@ func TestSendingSizeClasses(t *testing.T) {
 		for i := 0; i < records; i++ {
 			recs = append(recs, nearRecord(i, 200, i+1))
 		}
-		recs = append(recs, frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(1, 20), N: 1})
+		recs = append(recs, frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: markShape(1, 20), N: 1})
 		s.door(now, recs...)
 		got := s.run(now, now.Add(2*time.Hour))
 		if len(got) != 1 || got[0].size != wire.TelemetrySizes[class] || len(got[0].batch.Records) != records+1 {
@@ -728,7 +728,7 @@ func TestSendingNeedsKeyLevelAndNotifier(t *testing.T) {
 func TestSendingSurvivesRestartsAndFailures(t *testing.T) {
 	s := newSender(t, 2)
 	now := s.settle()
-	s.door(now, nearRecord(1, 40, 3), frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: markShape(2, 40), N: 1})
+	s.door(now, nearRecord(1, 40, 3), frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: markShape(2, 40), N: 1})
 	// The notifier takes the message and never answers.
 	s.reply = func(sent) string { return "" }
 	var first []sent
@@ -1110,7 +1110,7 @@ func TestNothingPlainReachesTheNotifier(t *testing.T) {
 	s := newSender(t, 2)
 	now := s.settle()
 	sh := markShape(77, 60)
-	s.door(now, frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", Shape: sh, N: 1})
+	s.door(now, frontdoor.MissRecord{Tier: frontdoor.TierProven, Family: "cmdi", Where: "body", In: "form", Shape: sh, N: 1})
 	if got := s.run(now, now.Add(2*time.Hour)); len(got) != 1 {
 		t.Fatalf("%d messages", len(got))
 	}

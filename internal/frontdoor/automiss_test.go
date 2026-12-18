@@ -114,7 +114,7 @@ func TestAutomatedPatternAndTheShapesOfWhatPassed(t *testing.T) {
 	}
 	want(t, s.do(srcB, search(passedValue)), 200)
 	recs := s.records()
-	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "sqli", "query", valueShape, 1}) {
+	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "sqli", "query", "", valueShape, 1}) {
 		t.Fatalf("after a refusal by an automated pattern: %+v", recs)
 	}
 	// A command pattern of an automated update: a near record under its
@@ -214,7 +214,9 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 		{"a field named as a secret in another language", get("/search?clave=" + esc), queryID, false},
 		{"a path that takes credentials", get("/login?q=" + esc), queryID, false},
 		{"a header that is read", get("/search?q=1", "X-Note: a "+mark), headerID, true},
-		{"the cookie", get("/search?q=1", "Cookie: note="+mark), headerID, false},
+		{"a cookie the pack names as a session", get("/search?q=1", "Cookie: sid="+mark), headerID, false},
+		{"a cookie named as a secret", get("/search?q=1", "Cookie: csrftoken="+mark), headerID, false},
+		{"any other cookie", get("/search?q=1", "Cookie: lang=en; note="+mark), headerID, true},
 		{"the authorization header", get("/search?q=1", "Authorization: Bearer "+mark), headerID, false},
 		{"a header named as a secret", get("/search?q=1", "X-Api-Key: "+mark), headerID, false},
 		{"a value of the body", post("/search", form, []byte("note="+esc)), bodyID, true},
@@ -261,7 +263,8 @@ func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 	places := []place{
 		{"auto.sqli-fixture-field", "query", func(m string) []byte { return get("/search?page=2&password=" + esc(m)) }},
 		{"auto.sqli-fixture-login", "query", func(m string) []byte { return get("/login?q=" + esc(m)) }},
-		{"auto.sqli-fixture-cookie", "header", header("Cookie: note=")},
+		{"auto.sqli-fixture-cookie", "header", header("Cookie: sid=")},
+		{"auto.sqli-fixture-cookienamed", "header", header("Cookie: lang=en; csrftoken=")},
 		{"auto.sqli-fixture-setcookie", "header", header("Set-Cookie: note=")},
 		{"auto.sqli-fixture-authz", "header", header("Authorization: Bearer ")},
 		{"auto.sqli-fixture-proxyauthz", "header", header("Proxy-Authorization: Basic ")},
@@ -405,7 +408,7 @@ func TestToldPartIsNotKeptAtLevelZero(t *testing.T) {
 
 // What a source is forwarded after a refusal is looked at only when the
 // refusing pattern matched where this section reads. A match of a pattern
-// of the pack in the cookie, in the authorization header or in a field
+// of the pack in a session cookie, in the authorization header or in a field
 // named as a secret refuses the request as anywhere and starts nothing; a
 // match in a place that is read does. A pattern of an automated rules
 // update does not look in the places that are never read: the request is
@@ -472,7 +475,7 @@ func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
 		if pt[0] == autoQ {
 			status = 200
 		}
-		step(pt[1]+" in the cookie", get("/search?q=1", "Cookie: note="+h), false)
+		step(pt[1]+" in the session cookie", get("/search?q=1", "Cookie: sid="+h), false)
 		step(pt[1]+" in the authorization header", get("/search?q=1", "Authorization: Bearer "+h), false)
 		step(pt[1]+" in a header named as a secret", get("/search?q=1", "X-Api-Key: "+h), false)
 		step(pt[0]+" in a field named as a secret", get("/search?page=2&password="+q), false)

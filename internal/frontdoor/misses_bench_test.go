@@ -58,14 +58,14 @@ func BenchmarkForwarded(b *testing.B) {
 				m := newMisses()
 				m.enable()
 				// Some other source was refused, so the tables are not empty.
-				m.noteRefusal(mustAddr(srcB), "/other", "other", now)
+				m.noteRefusal(mustAddr(srcB), "/other", "other", false, now)
 				if wanted {
-					m.noteRefusal(src, "/p", "other", now)
+					m.noteRefusal(src, "/p", "other", false, now)
 				}
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					m.forwarded(vocab, src, "/p", f[0], f[1], nil, now)
+					m.forwarded(vocab, &Config{}, src, "/p", passed{query: f[0], body: f[1], bodyType: "form"}, now)
 				}
 			})
 		}

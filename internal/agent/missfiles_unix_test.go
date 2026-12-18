@@ -102,7 +102,7 @@ func TestAgentWritesThroughNoLink(t *testing.T) {
 	}
 	// The front door's file of records is read the same way: a link there
 	// gives no record and is not read through.
-	os.WriteFile(victim, []byte(`{"schema":1,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"W<>|W","n":1}]}`), 0o600)
+	os.WriteFile(victim, []byte(`{"schema":2,"day":"2026-12-06","records":[{"tier":"near","family":"sqli","where":"query","shape":"W<>|W","n":1}]}`), 0o600)
 	plant(frontdoor.FileMisses, false)
 	within("a link in the place of misses.json", func() { a.pollMisses(ctxb, t0.Add(time.Minute), false) })
 	if a.misses != nil && len(a.misses.Days) != 0 {

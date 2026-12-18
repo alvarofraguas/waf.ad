@@ -94,9 +94,9 @@ func TestHitsRecordsOfADay(t *testing.T) {
 	}
 	for _, want := range []string{
 		first + ": 5 records\n",
-		`{"k":"hits","rule":"auto.fixture-2-query","state":"refuse","seen":"10-99"},{"k":"hits","rule":"auto.fixture-0-query","state":"observe","seen":"1-9"},` +
-			`{"k":"hits","rule":"auto.fixture-1-query","state":"waiting","seen":"1-9"},{"k":"hits","rule":"auto.fixture-3-query","state":"held","seen":"1-9"},` +
-			`{"k":"hits","rule":"auto.fixture-4-query","state":"observe","seen":"0"}]}`,
+		`{"k":"hits","rule":"auto.fixture-2-query","state":"refuse","seen":"10-99","wrong":"0"},{"k":"hits","rule":"auto.fixture-0-query","state":"observe","seen":"1-9","wrong":"0"},` +
+			`{"k":"hits","rule":"auto.fixture-1-query","state":"waiting","seen":"1-9","wrong":"0"},{"k":"hits","rule":"auto.fixture-3-query","state":"held","seen":"1-9","wrong":"0"},` +
+			`{"k":"hits","rule":"auto.fixture-4-query","state":"observe","seen":"0","wrong":"0"}]}`,
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("agent misses lacks %q:\n%s", want, out.String())
@@ -169,7 +169,7 @@ func TestHitsRecordsUnderTheBudget(t *testing.T) {
 	f.doorWrites(&frontdoor.MissFile{Day: dayOf(now), Records: []frontdoor.MissRecord{nearMiss(fixtureShape, 5)}})
 	a.pollMisses(ctxb, now, false)
 
-	one := batch.Hits(autoID(0), batch.StateObserve, 10).Size() + 1
+	one := batch.Hits(autoID(0), batch.StateObserve, 10, 0).Size() + 1
 	take := a.TakeMisses(now, TakeMiss, 2*one)
 	if take == nil || fmt.Sprint(hitsOf(take.Records)) != fmt.Sprint([]string{"auto.fixture-5-query observe 100+", "auto.fixture-3-query observe 10-99"}) {
 		t.Fatalf("the first take: %+v", take)
@@ -222,7 +222,7 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 	now := dayAt(2, time.Hour)
 	a.pollMisses(ctxb, now, false)
 	var out bytes.Buffer
-	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"hits","rule":"auto.fixture-0-query","state":"refuse","seen":"1-9"}`) {
+	if err := PrintMisses(f.dir, &out); err != nil || !strings.Contains(out.String(), `{"k":"hits","rule":"auto.fixture-0-query","state":"refuse","seen":"1-9","wrong":"0"}`) {
 		t.Fatalf("level 1: agent misses prints %q, %v", out.String(), err)
 	}
 	for _, class := range []string{TakeMiss, TakeWrong} {
@@ -356,7 +356,7 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 	s := newSender(t, 2)
 	now := s.settle()
 	product, rules := s.a.names()
-	perBatch := batch.Room(product, rules) / (batch.Hits("auto.fixture-9999-query", batch.StateWaiting, 99).Size() + 1)
+	perBatch := batch.Room(product, rules) / (batch.Hits("auto.fixture-9999-query", batch.StateWaiting, 99, 0).Size() + 1)
 	n := 14 * perBatch
 	if n > pack.MaxAutoPatterns {
 		t.Fatalf("%d records are more than an update may carry", n)

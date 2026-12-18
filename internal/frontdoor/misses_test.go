@@ -68,7 +68,7 @@ func TestMissNearRefusedThenForwarded(t *testing.T) {
 	want(t, s.do(srcA, get(refusedQuery)), 403)
 	want(t, s.do(srcA, search(passedValue)), 200)
 	recs := s.records()
-	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "other", "query", valueShape, 1}) {
+	if len(recs) != 1 || recs[0] != (MissRecord{TierNear, "other", "query", "", valueShape, 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 	// The same shape again is the same record, counted.
@@ -78,7 +78,7 @@ func TestMissNearRefusedThenForwarded(t *testing.T) {
 	}
 	// In a body it is its own record, with its place.
 	want(t, s.do(srcA, post("/search", "application/x-www-form-urlencoded", []byte("q="+url.QueryEscape(passedValue)))), 200)
-	if recs = s.records(); len(recs) != 2 || recs[1] != (MissRecord{TierNear, "other", "body", valueShape, 1}) {
+	if recs = s.records(); len(recs) != 2 || recs[1] != (MissRecord{TierNear, "other", "body", "form", valueShape, 1}) {
 		t.Fatalf("records = %+v", recs)
 	}
 	// A value that is not dense gives nothing.
@@ -339,10 +339,10 @@ func TestMissDayTableRoom(t *testing.T) {
 	m.enable()
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	near := func(i int) missTableKey {
-		return missTableKey{TierNear, "other", "query", "<" + strconv.Itoa(i) + ">"}
+		return missTableKey{TierNear, "other", "query", "", "<" + strconv.Itoa(i) + ">"}
 	}
 	proven := func(i int) missTableKey {
-		return missTableKey{TierProven, "cmdi", "query", "|" + strconv.Itoa(i) + "|"}
+		return missTableKey{TierProven, "cmdi", "query", "", "|" + strconv.Itoa(i) + "|"}
 	}
 	const nearMost = MissPerDay - missProvenReserve
 	for i := 0; i < nearMost; i++ {
@@ -398,8 +398,8 @@ func TestMissCapPerSourceAndDay(t *testing.T) {
 	send := func(src string, first, n int) {
 		for i := first; i < first+n; i++ {
 			path := "/p/" + strconv.Itoa(i)
-			m.noteRefusal(mustAddr(src), path, "other", now)
-			m.forwarded(vocab, mustAddr(src), path, q(i), nil, nil, now)
+			m.noteRefusal(mustAddr(src), path, "other", false, now)
+			m.forwarded(vocab, &Config{}, mustAddr(src), path, passed{query: q(i), body: nil, bodyType: "form"}, now)
 		}
 	}
 	send("2001:db8:1::1", 0, MissPerSourceDay+20)
@@ -407,13 +407,13 @@ func TestMissCapPerSourceAndDay(t *testing.T) {
 		t.Fatalf("%d records from one source in a day, want %d", n, MissPerSourceDay)
 	}
 	// Another address of the same /64 is the same source.
-	m.noteRefusal(mustAddr("2001:db8:1::2"), "/q", "other", now)
-	m.forwarded(vocab, mustAddr("2001:db8:1::2"), "/q", q(900), nil, nil, now)
+	m.noteRefusal(mustAddr("2001:db8:1::2"), "/q", "other", false, now)
+	m.forwarded(vocab, &Config{}, mustAddr("2001:db8:1::2"), "/q", passed{query: q(900), body: nil, bodyType: "form"}, now)
 	if n := len(m.today.order); n != MissPerSourceDay {
 		t.Fatalf("%d records, want %d", n, MissPerSourceDay)
 	}
 	// A record the day already holds is still counted for it.
-	m.forwarded(vocab, mustAddr("2001:db8:1::2"), "/q", q(0), nil, nil, now)
+	m.forwarded(vocab, &Config{}, mustAddr("2001:db8:1::2"), "/q", passed{query: q(0), body: nil, bodyType: "form"}, now)
 	if n := m.today.count[m.today.order[0]]; n != 2 {
 		t.Fatalf("count = %d, want 2", n)
 	}
@@ -423,8 +423,8 @@ func TestMissCapPerSourceAndDay(t *testing.T) {
 		t.Fatalf("%d records, want %d", n, MissPerSourceDay+3)
 	}
 	now = now.Add(24 * time.Hour)
-	m.noteRefusal(mustAddr("2001:db8:1::1"), "/q", "other", now)
-	m.forwarded(vocab, mustAddr("2001:db8:1::1"), "/q", q(901), nil, nil, now)
+	m.noteRefusal(mustAddr("2001:db8:1::1"), "/q", "other", false, now)
+	m.forwarded(vocab, &Config{}, mustAddr("2001:db8:1::1"), "/q", passed{query: q(901), body: nil, bodyType: "form"}, now)
 	if n := len(m.today.order); n != 1 {
 		t.Fatalf("%d records on the next day, want 1", n)
 	}
@@ -436,7 +436,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	src := func(i int) netip.Addr { return mustAddr(fmt.Sprintf("2001:db8:%x::1", i+1)) }
 	for i := 0; i < maxMissSources+500; i++ {
-		m.noteRefusal(src(i), "/p", "other", now.Add(time.Duration(i)*time.Millisecond))
+		m.noteRefusal(src(i), "/p", "other", false, now.Add(time.Duration(i)*time.Millisecond))
 	}
 	if m.refusals.len() != maxMissSources {
 		t.Fatalf("%d refusals kept, want %d", m.refusals.len(), maxMissSources)
@@ -449,8 +449,8 @@ func TestMissTablesAreBounded(t *testing.T) {
 		t.Fatal("the oldest refusal is still kept")
 	}
 	// A refusal that happens again is the newest again.
-	m.noteRefusal(src(500), "/p", "other", now.Add(time.Minute))
-	m.noteRefusal(src(9000), "/p", "other", now.Add(time.Minute))
+	m.noteRefusal(src(500), "/p", "other", false, now.Add(time.Minute))
+	m.noteRefusal(src(9000), "/p", "other", false, now.Add(time.Minute))
 	if _, ok := m.refusals.get(missKey{src(500), "/p"}); !ok {
 		t.Fatal("a refusal that happened again made room for a new one")
 	}
@@ -459,7 +459,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 	// Only a page that was sent a command pattern has a memory, and only
 	// of the source that sent it.
 	for i := 0; i < 50; i++ {
-		m.forwarded(vocab, mustAddr(srcA), "/p/"+strconv.Itoa(i), q(i), nil, nil, now)
+		m.forwarded(vocab, &Config{}, mustAddr(srcA), "/p/"+strconv.Itoa(i), passed{query: q(i), body: nil, bodyType: "form"}, now)
 	}
 	if m.sent.len() != 0 || m.computed.Load() != 0 {
 		t.Fatalf("%d pages remembered and %d shapes computed with no pattern sent", m.sent.len(), m.computed.Load())
@@ -472,8 +472,8 @@ func TestMissTablesAreBounded(t *testing.T) {
 	}
 	last := "/p/" + strconv.Itoa(maxSentPages+499)
 	for i := 0; i < 3*maxPassedShapes; i++ {
-		m.forwarded(vocab, mustAddr(srcA), last, q(i), nil, nil, now)
-		m.forwarded(vocab, mustAddr(srcB), last, q(100+i), nil, nil, now)
+		m.forwarded(vocab, &Config{}, mustAddr(srcA), last, passed{query: q(i), body: nil, bodyType: "form"}, now)
+		m.forwarded(vocab, &Config{}, mustAddr(srcB), last, passed{query: q(100 + i), body: nil, bodyType: "form"}, now)
 	}
 	p, _ := m.sent.get(missKey{mustAddr(srcA), last})
 	if n := len(p.shapes); n != maxPassedShapes {
@@ -503,9 +503,9 @@ func TestMissTablesAreBounded(t *testing.T) {
 		many = append(many, Field{Name: "k"}, Field{Name: "f", Value: []byte("a <b> c")})
 	}
 	now = now.Add(3 * time.Hour)
-	m.noteRefusal(mustAddr(srcA), "/q", "other", now)
+	m.noteRefusal(mustAddr(srcA), "/q", "other", false, now)
 	before := m.computed.Load()
-	m.forwarded(vocab, mustAddr(srcA), "/q", many, many, nil, now)
+	m.forwarded(vocab, &Config{}, mustAddr(srcA), "/q", passed{query: many, body: many, bodyType: "form"}, now)
 	if n := m.computed.Load() - before; n != 2*maxMissFields {
 		t.Fatalf("%d shapes computed for one request, want %d", n, 2*maxMissFields)
 	}
@@ -513,7 +513,7 @@ func TestMissTablesAreBounded(t *testing.T) {
 	plain := []Field{{Name: "a", Value: []byte("alice")}, {Name: "b", Value: []byte("42")}, {Name: "c", Value: []byte("2026-12-06")},
 		{Name: "d", Value: []byte("user_4711")}, {Name: "e", Value: []byte("Zo\xc3\xab 7")}}
 	before = m.computed.Load()
-	m.forwarded(vocab, mustAddr(srcA), "/q", plain, plain, nil, now)
+	m.forwarded(vocab, &Config{}, mustAddr(srcA), "/q", passed{query: plain, body: plain, bodyType: "form"}, now)
 	if n := m.computed.Load() - before; n != 0 {
 		t.Fatalf("%d shapes computed for plain values", n)
 	}
@@ -555,7 +555,7 @@ func TestMissProven(t *testing.T) {
 	// The agent ties an event to the page.
 	n, err := s.srv.MissPath("cmdi", pathFix(t, "/search"))
 	recs := s.records()
-	if err != nil || n != 1 || len(recs) != len(near)+1 || recs[len(recs)-1] != (MissRecord{TierProven, "cmdi", "query", valueShape, 2}) {
+	if err != nil || n != 1 || len(recs) != len(near)+1 || recs[len(recs)-1] != (MissRecord{TierProven, "cmdi", "query", "", valueShape, 2}) {
 		t.Fatalf("proven: %d, %v, %+v", n, err, recs)
 	}
 	// Once: the memory of the page is empty now.
