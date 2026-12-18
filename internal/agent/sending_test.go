@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -843,9 +844,10 @@ func TestSpoolIsBounded(t *testing.T) {
 		}
 	}
 	info, err := os.Stat(filepath.Join(s.f.dir, FileSending))
-	if err != nil || info.Size() > maxSending || info.Mode().Perm() != 0o600 {
+	if err != nil || info.Size() > maxSending {
 		t.Fatalf("the spool file: %v, %v", info, err)
 	}
+	privateFile(t, filepath.Join(s.f.dir, FileSending))
 }
 
 // A stop between the take and the spool, and a stop between the spool and
@@ -953,6 +955,19 @@ func TestCrashAroundATake(t *testing.T) {
 	})
 }
 
+// fixtureConfigPath is where a fixture site keeps the configuration file of
+// a kind of server, as a path of this system: on Windows a drive path with
+// its own separators, as the configuration of a host there has it.
+func fixtureConfigPath(kind string) string {
+	if runtime.GOOS == "windows" {
+		if kind == "iis" {
+			return `C:\inetpub\fixture-site\web.config`
+		}
+		return `C:\fixture\conf\` + kind
+	}
+	return "/etc/fixture/" + kind
+}
+
 // The usage record: the kind of web server is what the configuration
 // states and "other" otherwise, the age is one of four ranges counted from
 // the day the agent first ran, and the pack is the rules update in force.
@@ -970,7 +985,7 @@ func TestUsageRecord(t *testing.T) {
 		s.a.cfg.Sites[0].Configs = nil
 		for _, k := range strings.Split(kinds, ",") {
 			if k != "" {
-				s.a.cfg.Sites[0].Configs = append(s.a.cfg.Sites[0].Configs, SiteConfig{Kind: k, Path: "/etc/fixture/" + k})
+				s.a.cfg.Sites[0].Configs = append(s.a.cfg.Sites[0].Configs, SiteConfig{Kind: k, Path: fixtureConfigPath(k)})
 			}
 		}
 		if got := s.a.serverKind(); got != want {
@@ -1018,10 +1033,19 @@ func TestUsageRecord(t *testing.T) {
 		t.Fatalf("age %q with no day to count from", got)
 	}
 	// The first run is kept: a restart does not make the install younger.
+	// The configuration the agent starts with names the server's files by
+	// paths of this system, and the record says the kind they are of.
+	s.a.cfg.Sites[0].Configs = []SiteConfig{{Kind: "iis", Path: fixtureConfigPath("iis")}}
+	if !filepath.IsAbs(fixtureConfigPath("iis")) {
+		t.Fatalf("%s is not a path of this system", fixtureConfigPath("iis"))
+	}
 	s.restart(t0.AddDate(0, 0, 45))
 	s.pass(t0.AddDate(0, 0, 45))
 	if first := s.state().FirstRun; first != dayOf(t0) {
 		t.Fatalf("first run after a restart %q", first)
+	}
+	if u := s.a.usage(s.state(), t0.AddDate(0, 0, 45)); u.Check() != nil || u.Server != "iis" {
+		t.Fatalf("after a restart with the configuration of an IIS site: %+v, %v", u, u.Check())
 	}
 }
 

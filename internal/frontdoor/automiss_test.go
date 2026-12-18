@@ -644,9 +644,7 @@ func TestForgetTold(t *testing.T) {
 	if !bytes.Equal(want, got) {
 		t.Fatalf("the part of the rules changed:\n%s\nwas\n%s", got, want)
 	}
-	if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("the mode of the record: %v, %v", info, err)
-	}
+	privateFile(t, path)
 	if left, _ := filepath.Glob(path + ".*"); len(left) != 0 {
 		t.Fatalf("left beside the record: %v", left)
 	}
