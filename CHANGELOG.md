@@ -4,6 +4,12 @@
 
 ### Added
 
+- **A release ships its two public keys by itself.** `scripts/release.sh`
+  puts `telemetry.pub` beside the programs of every target and
+  `rules-auto.pub` beside `SHA256SUMS`, from `deploy/keys/`, and lists
+  both in the manifest before it is signed; the archives, the `.msi` and
+  the Linux packages carry them (`docs/release.md`).
+
 - **Telemetry.** A host keeps the shape of a request value that passed
   the front door when it should have been refused, and sends it to the
   project, sealed, so that the next rules are written from what the

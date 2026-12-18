@@ -109,8 +109,10 @@ release signing, after the Windows programs are Authenticode-signed; see
   ```
   A pre-release `v1.0.0-rc.7` is versioned `1.0.0~rc.7`, so `1.0.0` upgrades it.
   The programs go to `/usr/local/bin` (as `install.sh` puts them), the units
-  to `/etc/systemd/system`, and the deploy scripts with the wizard to
-  `/usr/share/web-edge-agent`. Installing creates the service accounts and
+  to `/etc/systemd/system`, and the deploy scripts with the wizard and the
+  release's `telemetry.pub` to `/usr/share/web-edge-agent`. The signed
+  manifest lists `rules-auto.pub` too: download it with `SHA256SUMS` and
+  `SHA256SUMS.sig` and keep the three in one directory for `wea-setup`. Installing creates the service accounts and
   directories and starts nothing. Upgrading through the package manager
   replaces the files but restarts nothing: the services keep running the
   previous programs until `sudo wea-setup --upgrade --manifest SHA256SUMS
@@ -128,8 +130,8 @@ release signing, after the Windows programs are Authenticode-signed; see
   scripts/package-windows.sh --version v1.0.0 --dist dist/v1.0.0
   ```
   It installs the release into `C:\Program Files\wea\package\` (programs,
-  `packsign.exe`, `setup.ps1`, the deploy scripts, and the signed
-  `SHA256SUMS`) and starts nothing; `msiexec /i web-edge-agent-1.0.0-x64.msi /qn`
+  `packsign.exe`, `setup.ps1`, the deploy scripts, the signed
+  `SHA256SUMS`, and the release's `telemetry.pub` and `rules-auto.pub`) and starts nothing; `msiexec /i web-edge-agent-1.0.0-x64.msi /qn`
   installs silently. Then run `setup.ps1` from that folder as Administrator:
   it copies the programs to `C:\Program Files\wea\` through `install.ps1`
   and `install-agent.ps1`, which keep their hash records and `.prev`
