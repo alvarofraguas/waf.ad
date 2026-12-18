@@ -725,8 +725,9 @@ type candidate struct {
 // waiting returns the records of a class no take has had yet, the most
 // counted first, and marks nothing. An entry that is not a record this
 // version makes (kept by an earlier one) is dropped from the store and
-// counted; changed says that happened.
-func (st *missStore) waiting(class string) (out []candidate, changed bool) {
+// counted; changed says that happened. With rules false the day's records
+// of the rules are left out: they wait.
+func (st *missStore) waiting(class string, rules bool) (out []candidate, changed bool) {
 	at := map[string]int{}
 	for day, entries := range st.Days {
 		// A refusal marked as wrong is the operator's own word to send
@@ -785,7 +786,7 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 					continue
 				}
 				kept = append(kept, h)
-				if !h.Taken && day > st.from {
+				if rules && !h.Taken && day > st.from {
 					out = append(out, candidate{rec: rec, hit: h})
 				}
 			}
@@ -800,15 +801,19 @@ func (st *missStore) waiting(class string) (out []candidate, changed bool) {
 // same as it was handed out before, or a new one of the records no take has
 // had, the most counted first, as many as fit in budget bytes as a batch
 // writes them (batch.Fit). What does not fit stays untaken, for
-// a later take. A TakeMiss take holds misses and the day's counts of the
-// automated patterns alike, in that one order. A new take marks its records
-// taken and is kept with the store under id; it returns nil when there is
-// nothing to take.
-func (st *missStore) take(class string, budget int, id uint64, now time.Time) (t *pendingTake, changed bool) {
+// a later take. A TakeMiss take holds misses and the day's records of the
+// rules alike, in that one order, and with rules false only misses. A take
+// holds the day's record of a rule once: the record of another day for a
+// rule it already has is passed over and is in a later take, so the records
+// of two days are never in one message. A new take marks its records taken
+// and is kept with the store under id; it returns nil when there is nothing
+// to take.
+func (st *missStore) take(class string, budget int, id uint64, now time.Time, rules bool) (t *pendingTake, changed bool) {
 	if t := st.pendingTake(class); t != nil {
 		return t, false
 	}
-	found, changed := st.waiting(class)
+	found, changed := st.waiting(class, rules)
+	has := map[string]bool{}
 	t = &pendingTake{ID: id, Class: class, Day: missDate(now)}
 	// The records are counted as a batch writes them: the day's record of
 	// a rule beside another of its state and ranges takes only its id.
@@ -821,12 +826,15 @@ func (st *missStore) take(class string, budget int, id uint64, now time.Time) (t
 		return false
 	}
 	for _, c := range found {
+		if c.hit != nil && has[c.rec.Rule] {
+			continue
+		}
 		// The order is kept: the first that does not fit ends the take.
 		if !add(c.rec) {
 			break
 		}
 		if c.hit != nil {
-			c.hit.Taken = true
+			c.hit.Taken, has[c.rec.Rule] = true, true
 		}
 		for _, e := range c.entries {
 			if e.Kind == batch.KindWrong {
@@ -1188,6 +1196,13 @@ type Take struct {
 // automated rules update brought (noteHits); a TakeWrong take holds the
 // refusals marked as wrong and nothing else.
 func (a *Agent) TakeMisses(now time.Time, class string, budget int) *Take {
+	return a.takeMisses(now, class, budget, true)
+}
+
+// takeMisses is TakeMisses, with rules false for a take that holds no
+// record of a rule: the day's messages with such records are sealed
+// (batch.RuleBatches), and what waits does so for the next day.
+func (a *Agent) takeMisses(now time.Time, class string, budget int, rules bool) *Take {
 	if a.telemetry() != frontdoor.TelemetrySend || class != TakeMiss && class != TakeWrong {
 		return nil
 	}
@@ -1196,7 +1211,7 @@ func (a *Agent) TakeMisses(now time.Time, class string, budget int) *Take {
 	if class == TakeMiss && st.pendingTake(class) == nil && a.noteHits(st, now) {
 		changed = true
 	}
-	t, took := st.take(class, budget, a.randID(), now)
+	t, took := st.take(class, budget, a.randID(), now, rules)
 	if changed || took {
 		if err := a.misses.save(a.dir); err != nil {
 			// A take that is not on disk is not handed out: its records
@@ -1273,13 +1288,15 @@ func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
 			hits = hits[:pack.MaxAutoPatterns]
 		}
 		var entries []*hitEntry
+		kept := map[string]bool{}
 		keep := func(e *hitEntry) {
-			if st.check(e.record()) != nil {
-				// Not a record this version makes: dropped and counted.
+			if st.check(e.record()) != nil || kept[e.Rule] {
+				// Not a record this version makes, or a second one of a
+				// rule for the day: dropped and counted.
 				st.drop("")
 				return
 			}
-			entries = append(entries, e)
+			entries, kept[e.Rule] = append(entries, e), true
 		}
 		for _, h := range hits {
 			keep(&hitEntry{Rule: h.Rule, State: h.State, Seen: batch.Seen(h.N), Wrong: batch.Seen(st.wrongOf(day, h.Rule))})
@@ -1299,6 +1316,9 @@ func (a *Agent) noteHits(st *missStore, now time.Time) (changed bool) {
 			keep(&hitEntry{Rule: r.Rule, State: state, Seen: batch.Seen(r.N), Wrong: batch.Seen(st.wrongOf(day, r.Rule))})
 		}
 		delete(st.Rules, day)
+		if len(entries) > batch.RuleRecords {
+			a.logf("telemetry: day %s has the records of %d rules, and %d are sure to fit in the %d batches a day they are given: those counted least may wait for a later day", day, len(entries), batch.RuleRecords, batch.RuleBatches)
+		}
 		if len(entries) > 0 {
 			if st.Hits == nil {
 				st.Hits = map[string][]*hitEntry{}

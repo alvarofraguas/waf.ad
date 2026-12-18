@@ -161,9 +161,11 @@ type sendingState struct {
 	BatchDone bool   `json:"batch_done,omitempty"`
 	WrongDone bool   `json:"wrong_done,omitempty"`
 	UsageDone bool   `json:"usage_done,omitempty"`
-	// Sealed and Posted count the day's batches.
-	Sealed int `json:"sealed,omitempty"`
-	Posted int `json:"posted,omitempty"`
+	// Sealed and Posted count the day's batches, and RuleSealed those of
+	// the sealed ones that hold the day's record of a rule.
+	Sealed     int `json:"sealed,omitempty"`
+	RuleSealed int `json:"rule_sealed,omitempty"`
+	Posted     int `json:"posted,omitempty"`
 	// EarlyAt is when an early batch leaves; zero when none is due.
 	EarlyAt time.Time `json:"early_at,omitzero"`
 	// Handed is, by kind, the minute (of Unix time) a message was last
@@ -301,7 +303,7 @@ func minuteOfDay(t time.Time) int {
 // The three are at least two minutes apart.
 func (a *Agent) plan(st *sendingState, now time.Time) {
 	st.Day = missDate(now)
-	st.Sealed, st.Posted = 0, 0
+	st.Sealed, st.RuleSealed, st.Posted = 0, 0, 0
 	st.BatchDone, st.WrongDone, st.UsageDone = false, false, false
 	from := 0
 	if m := minuteOfDay(now); m > 0 {
@@ -706,7 +708,7 @@ func (a *Agent) names() (product, rules string) {
 // time: one of them is a proven miss, or they would fill a batch.
 func (a *Agent) early() bool {
 	ms := a.missStore()
-	found, changed := ms.waiting(TakeMiss)
+	found, changed := ms.waiting(TakeMiss, a.sendingState().RuleSealed < batch.RuleBatches)
 	if changed {
 		a.saveMisses()
 	}
@@ -745,7 +747,10 @@ func (a *Agent) sealTakes(st *sendingState, key tseal.Key, class string, most in
 		if st.Sealed >= batchesPerDay || !st.room() {
 			return n
 		}
-		t := a.TakeMisses(now, class, batch.Room(product, rules))
+		// The day's records of the rules have batch.RuleBatches of the
+		// day's batches: after those, a take holds misses only and the
+		// records that are left wait for the next day.
+		t := a.takeMisses(now, class, batch.Room(product, rules), st.RuleSealed < batch.RuleBatches)
 		if t == nil {
 			return n
 		}
@@ -769,6 +774,12 @@ func (a *Agent) sealTakes(st *sendingState, key tseal.Key, class string, most in
 			st.Takes = st.Takes[len(st.Takes)-takesKept:]
 		}
 		st.Sealed++
+		for _, r := range t.Records {
+			if r.Kind == batch.KindHits {
+				st.RuleSealed++
+				break
+			}
+		}
 		if a.saveSending() != nil {
 			// Not on disk: the take stays unconfirmed and this pass ends.
 			// The next one finds its id here and does not seal it again.

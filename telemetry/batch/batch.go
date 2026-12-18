@@ -47,6 +47,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -68,17 +69,22 @@ const (
 	Large  = 16 << 10
 )
 
-// RuleBatches is how many messages the day's records of the rules are
-// given room in: one record for each pattern of the published rule part,
-// for each shape rule and for "own", and one for each pattern an automated
-// rules update has added. RuleRecords such records fit in them however
-// their states and ranges are spread, and a test fails when the rules of
-// the release take more than four fifths of that room. A day on which
-// every rule matched sends that many messages of such records at most; a
-// day on which few matched sends few.
+// RuleBatches is how many of a day's messages hold the day's records of
+// the rules: one record for each pattern of the published rule part, for
+// each shape rule and for "own" that matched, and one for each pattern an
+// automated rules update has added. The sender seals no more of them in a
+// day, so the other messages of the day are left to the misses; a record
+// that is not in them waits for the next day.
+//
+// RuleRecords is how many such records are sure to fit in them: with ids of
+// the longest length a record may have, under the longest product version
+// and update number a message may name, and with every message naming every
+// state and pair of ranges there is. Records with shorter ids, or spread
+// over fewer states and ranges, are more: a test fails when the rules of
+// the release take more than four fifths of the room.
 const (
 	RuleBatches = 6
-	RuleRecords = 2000
+	RuleRecords = 1068
 )
 
 // MaxCount is the largest count a record holds. A front door and the
@@ -489,10 +495,23 @@ func (b *Batch) Check(vocab *shape.Vocabulary) error {
 	if !packOK(b.Pack) {
 		return invalid("pack %q", b.Pack)
 	}
+	// A message holds the day's record of a rule once: the records of two
+	// days are two messages.
+	var hits map[string]bool
 	for i, r := range b.Records {
 		if err := r.CheckNames(vocab, b.Names); err != nil {
 			return fmt.Errorf("record %d: %w", i, err)
 		}
+		if r.Kind != KindHits {
+			continue
+		}
+		if hits[r.Rule] {
+			return fmt.Errorf("record %d: %w", i, invalid("hits: rule %q has two records", r.Rule))
+		}
+		if hits == nil {
+			hits = map[string]bool{}
+		}
+		hits[r.Rule] = true
 	}
 	return nil
 }
@@ -651,7 +670,8 @@ func (f *Fit) Add(r Record) bool {
 
 // written is the records as a batch writes them: each as it is, and the
 // day's records of the rules that share a state and both ranges as one,
-// where the first of them stands.
+// where the first of them stands, with the ids in their order. It is the
+// one form a reader takes (Parse).
 func written(list []Record) []json.RawMessage {
 	out := make([]json.RawMessage, 0, len(list))
 	type group struct {
@@ -677,6 +697,7 @@ func written(list []Record) []json.RawMessage {
 		g.rules = append(g.rules, r.Rule)
 	}
 	for _, g := range groups {
+		sort.Strings(g.rules)
 		out[g.at] = marshalHits(g.first, g.rules)
 	}
 	return out

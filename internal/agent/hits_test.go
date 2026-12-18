@@ -13,6 +13,7 @@ import (
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 	"web-edge-agent/telemetry/batch"
+	"web-edge-agent/telemetry/shape"
 )
 
 // The day's counts of the patterns an automated rules update brought
@@ -46,6 +47,25 @@ func hitsOf(recs []batch.Record) []string {
 			}
 			out = append(out, fmt.Sprintf("%s %s %s", r.Rule, r.State, r.Seen))
 		}
+	}
+	return out
+}
+
+// takeEach takes and confirms until nothing is left: the records of each
+// message.
+func takeEach(a *Agent, now time.Time, class string) (out [][]batch.Record) {
+	for {
+		recs := takeAll(a, now, class)
+		if recs == nil {
+			return out
+		}
+		out = append(out, recs)
+	}
+}
+
+func flat(takes [][]batch.Record) (out []batch.Record) {
+	for _, recs := range takes {
+		out = append(out, recs...)
 	}
 	return out
 }
@@ -285,6 +305,37 @@ func TestHitsRecordsAndTheLevel(t *testing.T) {
 // when the day ends is asked for again for an hour; a host with no
 // automated update in force closes the day at once.
 func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
+	// The same range on each of the days: a record a day, each in a message
+	// of its own, and a strict reader takes every one.
+	for _, missed := range []int{2, 3} {
+		f, a := newHitsAgent(t, 2, 1)
+		same := map[string]uint64{}
+		for d := 0; d <= missed; d++ {
+			same[dayOf(dayAt(d, 0))] = 5
+		}
+		probationFile(t, f.stateDir(), 7, map[string]*frontdoor.ProbationPattern{autoID(0): {State: frontdoor.ProbationRefuse, Since: t0, Days: same}})
+		a.pollMisses(ctxb, t0, false)
+		now := dayAt(missed+1, time.Hour)
+		a.pollMisses(ctxb, now, false)
+		takes := takeEach(a, now, TakeMiss)
+		if len(takes) != missed {
+			t.Fatalf("%d days with the same range: %d messages: %v", missed, len(takes), takes)
+		}
+		for _, recs := range takes {
+			if got := hitsOf(recs); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 1-9"}) {
+				t.Fatalf("%d days with the same range: a message of %v", missed, got)
+			}
+			product, rules := a.names()
+			b := &batch.Batch{Product: product, Pack: rules, Records: recs, Names: a.published()}
+			plain, err := b.Encode(shape.Product())
+			if err != nil {
+				t.Fatalf("%d days with the same range: %v", missed, err)
+			}
+			if back, _, err := batch.ParseNames(plain, shape.Product(), a.published()); err != nil || len(back.Records) != 1 || back.Records[0] != recs[0] {
+				t.Fatalf("%d days with the same range: read back %+v, %v", missed, back, err)
+			}
+		}
+	}
 	f, a := newHitsAgent(t, 2, 1)
 	days := map[string]uint64{}
 	for d := 0; d < 12; d++ {
@@ -298,13 +349,13 @@ func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
 	// Days 1 to 3 ended while the agent did not run.
 	now := dayAt(4, time.Hour)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 100+", "auto.fixture-0-query refuse 10-99", "auto.fixture-0-query refuse 1-9"}) {
+	if got := hitsOf(flat(takeEach(a, now, TakeMiss))); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 100+", "auto.fixture-0-query refuse 10-99", "auto.fixture-0-query refuse 1-9"}) {
 		t.Fatalf("three days at once: %v", got)
 	}
 	// Longer than the front doors keep counts for: the last days only.
 	now = dayAt(10, time.Hour)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 100+", "auto.fixture-0-query refuse 10-99", "auto.fixture-0-query refuse 1-9"}) {
+	if got := hitsOf(flat(takeEach(a, now, TakeMiss))); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 100+", "auto.fixture-0-query refuse 10-99", "auto.fixture-0-query refuse 1-9"}) {
 		t.Fatalf("after six days: %v", got)
 	}
 
@@ -322,7 +373,7 @@ func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
 	write()
 	now = dayAt(11, 30*time.Minute)
 	a.pollMisses(ctxb, now, false)
-	if got := hitsOf(takeAll(a, now, TakeMiss)); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 1-9"}) {
+	if got := hitsOf(flat(takeEach(a, now, TakeMiss))); fmt.Sprint(got) != fmt.Sprint([]string{"auto.fixture-0-query refuse 1-9"}) {
 		t.Fatalf("read on a later pass: %v", got)
 	}
 	// Never there: the day is closed after the hour, with no record.
@@ -347,6 +398,72 @@ func TestHitsRecordsOfDaysTheAgentMissed(t *testing.T) {
 		t.Fatalf("with no automated update: taken %v, %+v", got, b.missStore().Hits)
 	}
 	_ = g
+}
+
+// The records of the rules leave in the room they are given: in at most
+// batch.RuleBatches of the day's 12 batches, whatever their number, and the
+// misses have the others. What does not leave waits for the next day.
+func TestRuleRecordsLeaveInTheirShareOfTheDaysBatches(t *testing.T) {
+	s := newSender(t, 2)
+	now := s.settle()
+	product, rules := s.a.names()
+	longID := func(i int) string { return fmt.Sprintf("auto.fixture-%045d-query", i) }
+	perBatch := batch.Room(product, rules) / (len(longID(0)) + 3)
+	n := 10 * perBatch
+	st := s.a.missStore()
+	st.HitsDay = dayOf(now)
+	day := dayOf(now.AddDate(0, 0, -1))
+	for i := 0; i < n; i++ {
+		st.Hits = map[string][]*hitEntry{day: append(st.Hits[day], &hitEntry{Rule: longID(i), State: batch.StateRefuse, Seen: batch.SeenHundreds})}
+	}
+	// Misses for more than the day's batches, each counted less than any
+	// of the rules.
+	missPerBatch := batch.Room(product, rules) / (batch.Record{Kind: batch.KindMiss, Tier: frontdoor.TierNear, Family: "sqli", Where: "query", Shape: markShape(4095, 240), N: 99}.Size() + 1)
+	misses := 0
+	for d := 0; misses < 9*missPerBatch; d++ {
+		f := &frontdoor.MissFile{Day: dayOf(now.AddDate(0, 0, -d))}
+		for len(f.Records) < frontdoor.MissNearPerDay && misses < 9*missPerBatch {
+			f.Records = append(f.Records, nearRecord(misses, 240, 1+misses%99))
+			misses++
+		}
+		st.merge("fixture", f, now)
+	}
+	s.a.saveMisses()
+
+	start := midnight(now)
+	left, leftMisses := n, misses
+	for d := 0; d < 2; d++ {
+		from := start.AddDate(0, 0, d)
+		if d == 0 {
+			from = now
+		}
+		sentDay := kinds(s.run(from, start.AddDate(0, 0, d+1)), kindBatch)
+		with, without := 0, 0
+		for _, m := range sentDay {
+			hits := 0
+			for _, r := range m.batch.Records {
+				if r.Kind == batch.KindHits {
+					hits++
+				} else {
+					leftMisses--
+				}
+			}
+			if left -= hits; hits > 0 {
+				with++
+			} else {
+				without++
+			}
+		}
+		if with > batch.RuleBatches || with+without > batchesPerDay {
+			t.Fatalf("day %d: %d batches with records of rules and %d without", d, with, without)
+		}
+		if d == 0 && (with != batch.RuleBatches || without != batchesPerDay-batch.RuleBatches || left == 0) {
+			t.Fatalf("the first day: %d batches with records of rules and %d without, %d records left", with, without, left)
+		}
+	}
+	if left != 0 || leftMisses != 0 {
+		t.Fatalf("after the second day %d records of rules and %d misses are left", left, leftMisses)
+	}
 }
 
 // The counts leave in the batches of misses, sealed, under the same rules:
@@ -394,8 +511,8 @@ func TestHitsRecordsAreSentInTheDaysBatches(t *testing.T) {
 		if len(sentDay) > batchesPerDay {
 			t.Fatalf("day %d: %d batches", d, len(sentDay))
 		}
-		if d == 0 && len(sentDay) != batchesPerDay {
-			t.Fatalf("the first day: %d batches, want %d", len(sentDay), batchesPerDay)
+		if d == 0 && len(sentDay) != batch.RuleBatches {
+			t.Fatalf("the first day: %d batches, want %d", len(sentDay), batch.RuleBatches)
 		}
 		highest := 0
 		for _, m := range sentDay {

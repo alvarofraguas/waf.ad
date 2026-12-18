@@ -154,14 +154,14 @@ func TestLikelyWrongOfADayBeforeTheNoticeStays(t *testing.T) {
 	a.pollMisses(ctxb, t0, false)
 	st := a.missStore()
 	st.from = dayOf(t0)
-	if found, _ := st.waiting(TakeMiss); len(found) != 0 {
+	if found, _ := st.waiting(TakeMiss, true); len(found) != 0 {
 		t.Fatalf("waits to be sent: %+v", found)
 	}
 	st.from = dayOf(t0.AddDate(0, 0, -1))
-	if found, _ := st.waiting(TakeMiss); len(found) != 1 || found[0].rec.Tier != batch.TierLikely {
+	if found, _ := st.waiting(TakeMiss, true); len(found) != 1 || found[0].rec.Tier != batch.TierLikely {
 		t.Fatalf("waits to be sent: %+v", found)
 	}
-	if found, _ := st.waiting(TakeWrong); len(found) != 0 {
+	if found, _ := st.waiting(TakeWrong, true); len(found) != 0 {
 		t.Fatalf("waits as the operator's word: %+v", found)
 	}
 }

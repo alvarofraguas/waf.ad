@@ -769,23 +769,29 @@ func TestWrongTiersAndRuleRecords(t *testing.T) {
 // in, with room to grow. They are counted the way that takes the most
 // room: under the longest product version and update number a message can
 // name, and spread evenly over every state and pair of ranges a rule can
-// have, so that each message names every one of them. RuleRecords such
-// records fit in RuleBatches messages, and the rules of the release, the
-// shape rules and "own" take at most four fifths of that room: the test
-// fails when a fifth is no longer free.
+// have, so that each message names every one of them. The rules of the
+// release, the shape rules and "own" take at most four fifths of the room
+// of RuleBatches messages: the test fails when a fifth is no longer free.
+// RuleRecords records with ids of the longest length a record may have fit
+// in them, and it is the most that are sure to.
 func TestRuleRecordsFitWithRoomToGrow(t *testing.T) {
 	room := Room(strings.Repeat("v", 64), "u"+strings.Repeat("9", 20))
-	var groups [][3]string
-	for _, state := range []string{StateObserve, StateRefuse} {
-		for _, seen := range []string{SeenFew, SeenTens, SeenHundreds} {
+	var published, all [][3]string
+	heads := 0
+	for _, state := range []string{StateObserve, StateWaiting, StateRefuse, StateHeld} {
+		for _, seen := range []string{SeenNone, SeenFew, SeenTens, SeenHundreds} {
 			for _, wrong := range []string{SeenNone, SeenFew, SeenTens, SeenHundreds} {
-				groups = append(groups, [3]string{state, seen, wrong})
+				all = append(all, [3]string{state, seen, wrong})
+				heads += len(marshalHits(Record{Kind: KindHits, State: state, Seen: seen, Wrong: wrong}, []string{}))
+				if seen != SeenNone && (state == StateObserve || state == StateRefuse) {
+					published = append(published, [3]string{state, seen, wrong})
+				}
 			}
 		}
 	}
 	// messages is how many messages the records of ids take, and used the
 	// bytes of records in them.
-	messages := func(ids []string) (n, used int) {
+	messages := func(ids []string, groups [][3]string) (n, used int) {
 		fit := FitIn(room)
 		n = 1
 		for i, id := range ids {
@@ -808,32 +814,41 @@ func TestRuleRecordsFitWithRoomToGrow(t *testing.T) {
 	if len(ids) < 1000 {
 		t.Fatalf("%d published rules", len(ids))
 	}
-	n, used := messages(ids)
+	n, used := messages(ids, published)
 	if n > RuleBatches {
 		t.Fatalf("the records of %d rules take %d messages, and the bound is %d", len(ids), n, RuleBatches)
 	}
 	if most := RuleBatches * room * 4 / 5; used > most {
 		t.Fatalf("the records of %d rules take %d bytes: less than a fifth of the %d bytes of %d messages is free", len(ids), used, RuleBatches*room, RuleBatches)
 	}
-	// RuleRecords records: the rules above and, for the rest, patterns of
-	// an automated update with ids as long as the longest published one.
-	longest := 0
-	for _, id := range ids {
-		longest = max(longest, len(id))
+	// The longest id a record may have, of a pattern an automated update
+	// brought: such a pattern has every state and range.
+	const longest = 64
+	long := func(count int) (ids []string) {
+		for i := 0; i < count; i++ {
+			n := strconv.Itoa(i)
+			ids = append(ids, "auto.sqli-"+strings.Repeat("a", longest-len("auto.sqli-")-len(n))+n)
+		}
+		return ids
 	}
-	grown := append([]string(nil), ids...)
-	for i := len(ids); i < RuleRecords; i++ {
-		n := strconv.Itoa(i)
-		grown = append(grown, "auto.sqli-"+strings.Repeat("a", longest-len("auto.sqli-")-len(n))+n)
+	if !ruleOK(long(1)[0]) || ruleOK(long(1)[0]+"a") {
+		t.Fatalf("%d bytes is not the longest id", longest)
 	}
-	if len(grown) != RuleRecords {
-		t.Fatalf("%d published rules, more than the %d the bound is for", len(ids), RuleRecords)
+	// In a message that names every state and pair of ranges, each id
+	// takes its bytes, two quotes and a comma.
+	if sure := RuleBatches * ((room - heads) / (longest + 3)); sure != RuleRecords {
+		t.Fatalf("%d records with the longest ids are sure to fit in %d messages, and RuleRecords is %d", sure, RuleBatches, RuleRecords)
 	}
-	if n, _ := messages(grown); n > RuleBatches {
+	if n, _ := messages(long(RuleRecords), all); n > RuleBatches {
 		t.Fatalf("%d rule records take %d messages, and the bound is %d", RuleRecords, n, RuleBatches)
 	}
-	t.Logf("%d rules: %d messages, %d of %d bytes (%d%% free); %d records: %d messages",
-		len(ids), n, used, RuleBatches*room, 100-100*used/(RuleBatches*room), RuleRecords, func() int { n, _ := messages(grown); return n }())
+	// As many again do not: the bound on the messages is what holds, and
+	// the sender keeps it (internal/agent).
+	if n, _ := messages(long(2*RuleRecords), all); n <= RuleBatches {
+		t.Fatalf("%d rule records take %d messages", 2*RuleRecords, n)
+	}
+	t.Logf("%d rules: %d messages, %d of %d bytes (%d%% free); %d records with the longest ids: %d messages",
+		len(ids), n, used, RuleBatches*room, 100-100*used/(RuleBatches*room), RuleRecords, func() int { n, _ := messages(long(RuleRecords), all); return n }())
 }
 
 // A message is written and counted the same way: what Fit says fits is at

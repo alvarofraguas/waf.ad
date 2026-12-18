@@ -117,23 +117,22 @@ func readRecords(dec *json.Decoder) ([]Record, error) {
 		return nil, err
 	}
 	// The list is read strictly: strings and nothing else, at least one,
-	// and none twice.
+	// and each after the one before it in the order of the ids, so none
+	// twice.
 	list := json.NewDecoder(bytes.NewReader(obj["rules"]))
 	if tok, err := list.Token(); err != nil || tok != json.Delim('[') {
 		return nil, invalid("hits: field \"rules\" is not a list")
 	}
 	var out []Record
-	seen := map[string]bool{}
 	for list.More() {
 		tok, err := list.Token()
 		rule, ok := tok.(string)
 		if err != nil || !ok {
 			return nil, invalid("hits: a rule is not a string")
 		}
-		if seen[rule] {
-			return nil, invalid("hits: rule %q is there twice", rule)
+		if n := len(out); n > 0 && rule <= out[n-1].Rule {
+			return nil, invalid("hits: rule %q is there twice or out of its order", rule)
 		}
-		seen[rule] = true
 		one := r
 		one.Rule = rule
 		out = append(out, one)
@@ -199,7 +198,10 @@ func readRecord(obj object) (Record, error) {
 //     and Usage.Check): so also a family that is not one of the published
 //     rule part or "other", and a rule that is not a published id or "own";
 //   - a shape that is not valid with vocab, or with a nil vocab one that is
-//     not in the alphabet of a shape.
+//     not in the alphabet of a shape;
+//   - the day's records of the rules in any form but the one a batch is
+//     written in: two records of one state and pair of ranges, a rule in
+//     two records, or a list that is not in the order of its ids.
 //
 // It never panics, whatever the bytes.
 func Parse(plain []byte, vocab *shape.Vocabulary) (*Batch, *Usage, error) {
@@ -256,10 +258,20 @@ func ParseNames(plain []byte, vocab *shape.Vocabulary, names *Published) (*Batch
 	if tok, err := list.Token(); err != nil || tok != json.Delim('[') {
 		return nil, nil, invalid("batch: field \"records\" is not a list")
 	}
+	// The rules of one state and pair of ranges are one record of the
+	// message, and no other.
+	groups := map[[3]string]bool{}
 	for list.More() {
 		rs, err := readRecords(list)
 		if err != nil {
 			return nil, nil, fmt.Errorf("record %d: %w", len(b.Records), err)
+		}
+		if r := rs[0]; r.Kind == KindHits {
+			key := [3]string{r.State, r.Seen, r.Wrong}
+			if groups[key] {
+				return nil, nil, fmt.Errorf("record %d: %w", len(b.Records), invalid("hits: a second record of state %q and ranges %q and %q", r.State, r.Seen, r.Wrong))
+			}
+			groups[key] = true
 		}
 		b.Records = append(b.Records, rs...)
 	}
