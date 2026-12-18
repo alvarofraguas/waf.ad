@@ -725,7 +725,11 @@ func TestMissPlaces(t *testing.T) {
 			t.Errorf("BodyType(%q) = %q", media, got)
 		}
 	}
-	for name, want := range map[string]string{"cookie": "cookie", "user-agent": "user-agent", "referer": "referer", "x-note": "other", "": "other"} {
+	for name, want := range map[string]string{"cookie": "cookie", "user-agent": "user-agent", "referer": "referer", "x-note": "other", "": "other",
+		// A header name is the same in any case of its ASCII letters, and
+		// in those only.
+		"User-Agent": "user-agent", "COOKIE": "cookie", "Referer": "referer", "ReFeReR": "referer", "user_agent": "other", "cooKie": "cookie", "cooKie ": "other",
+		"\u212aookie": "other", "user-agent\u017f": "other"} {
 		if got := HeaderKind(name); got != want || !oneOf(got, HeaderKinds...) {
 			t.Errorf("HeaderKind(%q) = %q", name, got)
 		}

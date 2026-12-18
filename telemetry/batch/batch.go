@@ -189,13 +189,15 @@ func BodyType(media string) string {
 	return "other"
 }
 
-// HeaderKind is the kind a miss names for a header, by its name in lower
-// case: one of three headers a visitor's program sets, or "other" for every
-// other header. The name itself is in no message.
+// HeaderKind is the kind a miss names for a header, by its name: one of
+// three headers a visitor's program sets, or "other" for every other
+// header. A header name is the same name in any case of its ASCII letters,
+// so "User-Agent" is "user-agent". The name itself is in no message.
 func HeaderKind(name string) string {
-	switch name {
-	case "cookie", "user-agent", "referer":
-		return name
+	for _, kind := range [...]string{"cookie", "user-agent", "referer"} {
+		if strings.EqualFold(name, kind) && len(name) == len(kind) {
+			return kind
+		}
 	}
 	return "other"
 }
@@ -417,7 +419,8 @@ func wordedOK(s string, vocab *shape.Vocabulary) bool {
 // none it must still be in the alphabet of a shape (shape.InAlphabet). A family is one of the
 // published rule part or Other, the rule of a refusal marked as wrong is a
 // published id (Release) or Own, and the rule of a count is the id of an
-// automated pattern.
+// automated pattern, a published id (a pattern or a shape rule of the
+// project) or Own for the operator's own rules together.
 func (r Record) Check(vocab *shape.Vocabulary) error { return r.CheckNames(vocab, nil) }
 
 // CheckNames is Check with the set of published ids given: the one of the
