@@ -112,15 +112,36 @@ func TestActiveMarkup(t *testing.T) {
 	}
 }
 
-// A megabyte of tags that never close is read in bounded time.
+// A megabyte of tags that never close is read in time that grows with its
+// length and no faster: what reading it costs is held to a number of bytes
+// for each byte of the value (readBudget). The time is compared with that
+// of a sixteenth of the value, measured in the same run on the same
+// machine, so a slow or busy machine changes both: reading every tag to the
+// end of the value would take 256 times as long, and the bound is 3 times
+// the 16 that the length explains.
 func TestActiveMarkupIsBounded(t *testing.T) {
-	for _, unit := range []string{"<a ", "<a b='", "<a b=\"c\" ", "<a>"} {
-		value := []byte(strings.Repeat(unit, (1<<20)/len(unit)))
-		start := time.Now()
-		got := activeMarkup(value)
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%q repeated: %v", unit, d)
+	const whole, part = 1 << 20, 1 << 16
+	// best is the shortest of some readings of n bytes of unit repeated.
+	best := func(unit string, n, readings int) (d time.Duration, got bool) {
+		value := []byte(strings.Repeat(unit, n/len(unit)))
+		for i := 0; i < readings; i++ {
+			start := time.Now()
+			got = activeMarkup(value)
+			if took := time.Since(start); i == 0 || took < d {
+				d = took
+			}
 		}
+		return d, got
+	}
+	for _, unit := range []string{"<a ", "<a b='", "<a b=\"c\" ", "<a>"} {
+		small, _ := best(unit, part, 5)
+		// A reading too short to time is taken as this long.
+		small = max(small, 100*time.Microsecond)
+		large, got := best(unit, whole, 2)
+		if limit := 3 * (whole / part) * small; large > limit {
+			t.Errorf("%q repeated: %v for %d bytes and %v for %d, more than the %v the length explains", unit, large, whole, small, part, limit)
+		}
+		t.Logf("%q repeated: %v for %d bytes, %v for %d: %.1f times", unit, large, whole, small, part, float64(large)/float64(small))
 		if unit == "<a>" && got {
 			t.Errorf("%q repeated is read as active markup", unit)
 		}
