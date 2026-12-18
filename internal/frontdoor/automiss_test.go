@@ -248,9 +248,9 @@ func TestAutomatedCountLeavesOutWhatIsNeverRead(t *testing.T) {
 // field named as a secret, a path that takes credentials, each header that
 // is never read) has, from one source and from three, the told record of a
 // pattern that matched nothing: the same state, the same times, on every
-// day up to the one both move to refuse. As a rule it is the same: an
-// automated pattern does not look in such a place, so it neither waits nor
-// is held for what stands there.
+// day up to the one both move to refuse. As a rule it is the same: a match
+// in such a place is not counted, so the pattern neither waits nor is held
+// for what stands there.
 func TestToldStateFollowsCountedMatchesOnly(t *testing.T) {
 	type place struct {
 		id, where string
@@ -411,8 +411,8 @@ func TestToldPartIsNotKeptAtLevelZero(t *testing.T) {
 // of the pack in a session cookie, in the authorization header or in a field
 // named as a secret refuses the request as anywhere and starts nothing; a
 // match in a place that is read does. A pattern of an automated rules
-// update does not look in the places that are never read: the request is
-// forwarded, and nothing starts either.
+// update that refuses does the same in the places that are never read: the
+// request is refused, and nothing starts either.
 func TestMissNotAfterARefusalInAPlaceNeverRead(t *testing.T) {
 	const (
 		packQ, packH = "fixture.read-q", "fixture.read-h"

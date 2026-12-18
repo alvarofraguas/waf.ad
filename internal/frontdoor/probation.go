@@ -82,18 +82,22 @@ import (
 // restart. A pattern an update no longer carries loses its state, and with
 // no automated update in force there are none.
 //
+// Probation is given the matches that are counted and nothing of the
+// others (txn.hitCounted, counted.go): a match on a path that takes
+// credentials, in a header that is never read, in a field that is not to be
+// read or in a place where that is not known is noted for no source and
+// moves no state, and neither does the refusal by another pattern in such
+// a place. For such a match the pattern is only asked what it does
+// (Refuses): what an automated pattern does never depends on where its
+// match stands.
+//
 // What telemetry tells of a pattern is not read from these states. A second
-// tracker (Server.told) is given the matches that are counted for telemetry
-// and nothing of the others (txn.hitCounted): a match on a path that takes
-// credentials, in a header that is never read or in a field that is not to
-// be read does not reach it, and neither does the refusal by another rule
-// in such a place. It follows the same rules from the same start, and its
-// states and its counts of the day are the "told" part of the record. The
-// agent makes the "hits" records from that part alone, so the state such a
-// record names, and the day it changes on, are those of a pattern that the
-// uncounted matches never touched. The second tracker runs while the level
-// of the setting "telemetry" is not 0, and starts every pattern in observe
-// when the level leaves 0.
+// tracker (Server.told) is given the same matches under the same rules, and
+// its states and its counts of the day are the "told" part of the record.
+// The agent makes the "hits" records from that part alone. The second
+// tracker runs while the level of the setting "telemetry" is not 0, and
+// starts every pattern in observe when the level leaves 0, so nothing from
+// before that is in a record.
 const (
 	// ProbationWindow is how long before or after a match the refusal by
 	// another rule may be.

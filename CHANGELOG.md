@@ -55,12 +55,18 @@
     `Proxy-Authorization` and of a header named as a secret. A `Cookie`
     header is read cookie by cookie: a session cookie the pack names and
     a cookie named as a secret are never read, and of any other only the
-    value is, never the name. A pattern of an automated rules update does
-    not look in any of these places: what one of them holds by itself is
-    no match of it, is not counted and refuses nothing, so a count of one
-    such pattern cannot follow from what another finds where nothing is
-    read. Everywhere else it acts as any pattern does, whether or not the
-    match is counted. Of a refused
+    value is, never the name. Every pattern acts wherever it matches, one
+    of an automated rules update as one of the pack: what a rule does
+    never depends on where its match stands. What depends on it is the
+    count: a match is counted only when it is known that what is read
+    holds it, which is when one value that is read holds it by itself or
+    the rule still matches the place with every value that is never read
+    emptied. Nothing is counted on a path that takes credentials, in a
+    body with a `Content-Encoding` or in UTF-16 or UTF-32, in a body that
+    is passed on as it arrives or of which more is to come, or in a place
+    with 1024 fields or more. Only a counted match moves the state of an
+    automated pattern, on the host and in a record, so no count and no
+    state follows from what a value that is never read holds. Of a refused
     path or header value the shape covers what the rule matched and 16
     bytes on each side. The record of a request in the ring is redacted
     by a wider reading of a name: the values it hides include those of
@@ -121,15 +127,19 @@
     counted as wrong that day; the rules of the operator's own pack are
     one record together, named `own`; a rule that matched nothing has no
     record. The rules of one state and one pair of ranges are written
-    as one record with the list of their ids. Every rule of a release
-    matching in one day is 1332 records in 3 messages of 16 KiB; there
-    is room for 2000 in 6 of the 12 batches of a day. For each
+    as one record with the list of their ids in their order, a message
+    holds the record of a rule once, and a reader takes that one form
+    only. Every rule of a release matching in one day is 1332 records in
+    3 messages of 16 KiB; the agent seals at most 6 of the 12 batches of
+    a day with such records, where 1068 with ids of the longest length
+    are sure to fit, and what is left waits for the next day. For each
     pattern of the automated rules update in force there is a record
     each day, also with the range `0`, and with a state. All counts are
-    of matches where shapes are read. The state is the one the
-    counted matches alone give the pattern, kept by each front door apart
-    from the state the pattern has as a rule: a pattern that matched only
-    where nothing is read is told as one that matched nothing. A reader
+    of counted matches. The state is the one the counted matches give
+    the pattern from the day the level left 0, kept by each front door
+    apart from the state the pattern has as a rule, which follows the
+    counted matches too: a pattern that matched only where nothing is
+    counted is one that matched nothing, for both. A reader
     refuses a `miss` whose shape is not dense. The
     usage record, a message of its own: operating system, product
     version, whether a rules update is in force, kind of web server and
