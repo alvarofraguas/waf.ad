@@ -20,12 +20,13 @@ const (
 )
 
 // The automated rules update, the patterns added between two releases and
-// signed with the automation key, is read from the public repository and
-// from nowhere else. A host counts the matches of these patterns for
-// telemetry (SPEC.md section 6.11), so every pattern a host can hold is one
-// anybody can read there: the file a host takes is the file of the
-// repository, whose history is public.
-const rulesAutoAddress = "https://raw.githubusercontent.com/alvarofraguas/waf.ad/main/packs/rules/auto.rules"
+// signed with the automation key, is read from the project's own server and
+// from nowhere else: there is no second address. The address is public and
+// serves the same file to every request, so anybody can read the file a
+// host takes. The request is a plain GET that carries nothing of the host,
+// and the agent takes the file only by its signature and its number, as it
+// does the release-key update.
+const rulesAutoAddress = "https://in.waf.ad/v1/rules-auto"
 
 // rulesTime bounds the download from one address.
 const rulesTime = 60 * time.Second
@@ -53,13 +54,13 @@ func (n *Notifier) fetchFirst(ctx context.Context, addresses []string, max int64
 
 // rulesGot answers the agent's question with the published file, or with
 // nothing when it could not be read: the rules update at either of its two
-// addresses, the automated update at the repository. The log never quotes a
-// reply.
+// addresses, the automated update at the project's own address. The log
+// never quotes a reply.
 func (n *Notifier) rulesGot(ctx context.Context, m wire.RulesGet) []byte {
 	n.advice.mu.Lock()
 	addresses, what, where := []string{n.advice.rulesOwn, n.advice.rules}, "rules update", "at either address"
 	if m.Auto {
-		addresses, what, where = []string{n.advice.rulesAuto}, "automated rules update", "from the repository"
+		addresses, what, where = []string{n.advice.rulesAuto}, "automated rules update", "from the project's address"
 	}
 	n.advice.mu.Unlock()
 	data, from, err := n.fetchFirst(ctx, addresses, wire.MaxRules, rulesTime)

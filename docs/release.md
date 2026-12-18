@@ -75,14 +75,14 @@ packsign verify-rules -pub release.pub -rules packs/rules/core.rules
 
 ## The automated rules update and its key
 
-A second pattern list reaches hosts between two releases: the automated rules update, `packs/rules/auto.rules`, signed with the automation key (SPEC section 11.6). Hosts trust that key with less than the release key: its patterns are only added, a bounded number a day, and each starts in observe on every host.
+A second pattern list reaches hosts between two releases: the automated rules update, `auto.rules`, signed with the automation key (SPEC section 11.6). Hosts read it at `https://in.waf.ad/v1/rules-auto` and nowhere else, so that is where the signed file is put; the address serves the same file to every request. Hosts trust that key with less than the release key: its patterns are only added, a bounded number a day, and each starts in observe on every host.
 
 The automation key is a key of its own, made with `packsign keygen`; it is never the release key. Its private half stays with whatever signs the automated list. Its public half ships with a release: put `rules-auto.pub` beside `SHA256SUMS`, with a line `HASH  rules-auto.pub` in the manifest before the manifest is signed. The agent's install and upgrade scripts place it from there after the release verified, and refuse a `rules-auto.pub` the signed manifest does not list. A release without the file places no key, and a host without the key takes no automated update.
 
 ```sh
 packsign sign-auto-rules -key AUTO.key -rule auto.json -sequence N \
-    -previous packs/rules/auto.rules -out auto.rules.new
-packsign verify-auto-rules -pub rules-auto.pub -rules auto.rules.new -previous packs/rules/auto.rules
+    -previous auto.rules -out auto.rules.new
+packsign verify-auto-rules -pub rules-auto.pub -rules auto.rules.new -previous auto.rules
 ```
 
 `auto.json` holds `"patterns"`, the whole automated list, and `"withdrawn"`, ids taken back. Every id starts with `auto.` and names the pattern's family next, up to the first `.` or `-` (`auto.cmdi-...`, `auto.sqli-...`): a host matches and describes the pattern as it does that family. No id of `core.json` or of a pack starts with `auto.`, and `sign-rules` and `sign` refuse one that does. A pattern looks for at least 8 bytes as the front door folds them. The update is dated by its day (UTC). The signer checks what every host checks, and with `-previous` the step over the update before: at most 50 new patterns for each day of the calendar (UTC) since it and none on the same date, a sequence at most 1000 higher (a first update: 1 000 000 at most), and a file of 320 KiB at most, which is about 2500 patterns of an ordinary size and never more than 4000. A file a host would refuse is not written. A host also counts the days of the calendar by its own clock since it took the update before, so sign one update a day: a host that asks once a day then takes each of them, at whatever hour it asks, and a host that was away takes as many days of patterns as it missed.

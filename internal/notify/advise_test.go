@@ -96,7 +96,7 @@ func adviser(t *testing.T, s *sources, now *time.Time) (*Notifier, *bytes.Buffer
 	n.advice.kev, n.advice.dsa, n.advice.dla, n.advice.ubuntu = s.srv.URL+"/kev.json", s.srv.URL+"/DSA/list", s.srv.URL+"/DLA/list", s.srv.URL+"/notices.json"
 	// Nothing in a test reaches the project's own addresses.
 	n.advice.rulesOwn, n.advice.rules, n.advice.telemetry = s.srv.URL+"/v1/rules", s.srv.URL+"/core.rules", s.srv.URL+"/v1/batch"
-	n.advice.rulesAuto = s.srv.URL + "/auto.rules"
+	n.advice.rulesAuto = s.srv.URL + "/v1/rules-auto"
 	return n, log
 }
 

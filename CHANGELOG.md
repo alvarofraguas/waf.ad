@@ -278,9 +278,10 @@
     and check one. A front door told to read again takes an automated
     file that changed, also under the same sequence. The release-key
     update is taken the same with or without the second key.
-  - The automated update is read from the public repository and from
-    nowhere else (`packs/rules/auto.rules`): the file every host reads is
-    the file anybody can read. A notifier of an earlier version gives the
+  - The automated update is read from the project's own server and from
+    nowhere else (`https://in.waf.ad/v1/rules-auto`), with a plain `GET`
+    that carries nothing of the host; there is no second address. The
+    address is public and serves the same file to every request. A notifier of an earlier version gives the
     automated question no answer: the agent asks it again once a day,
     with one log line a day and no case.
   - A match that refuses nothing is counted, per pattern and day, where

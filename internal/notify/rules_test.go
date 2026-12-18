@@ -41,7 +41,7 @@ func TestRulesGot(t *testing.T) {
 	}
 	// The automated update is another file at another address, handed on
 	// the same way.
-	if !strings.HasPrefix(rulesAutoAddress, "https://raw.githubusercontent.com/") || rulesAutoAddress == rulesAddress {
+	if rulesAutoAddress != "https://in.waf.ad/v1/rules-auto" || rulesAutoAddress == rulesOwnAddress {
 		t.Fatalf("the published address of the automated update is %q", rulesAutoAddress)
 	}
 	if fresh, err := New(Config{}); err != nil || fresh.advice.rulesAuto != rulesAutoAddress {
@@ -49,9 +49,9 @@ func TestRulesGot(t *testing.T) {
 	}
 	auto := []byte(`{"format":"wea-rules-auto/1","body":"Zml4dHVyZQ==","sig":"Zml4dHVyZQ=="}`)
 	s.mu.Lock()
-	s.body["/auto.rules"] = string(auto)
+	s.body["/v1/rules-auto"] = string(auto)
 	s.mu.Unlock()
-	n.advice.rulesAuto = s.srv.URL + "/auto.rules"
+	n.advice.rulesAuto = s.srv.URL + "/v1/rules-auto"
 	line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 7, Have: 2, Auto: true})
 	m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
 	if got, ok := m.(wire.RulesGot); err != nil || !ok || got.ID != 7 || !got.Read {
@@ -176,11 +176,10 @@ func TestRulesFromTheProjectsOwnNameFirst(t *testing.T) {
 	}
 }
 
-// The automated update is read from the public repository and from nowhere
-// else: the project's own name is not asked for it, whatever it would
-// answer, so a pattern a host counts is one anybody can read. One plain GET
-// with nothing of the host in it.
-func TestAutomatedRulesFromTheRepositoryOnly(t *testing.T) {
+// The automated update is read from the project's own address and from
+// nowhere else: no second address is asked when the first does not give
+// the file. One plain GET with nothing of the host in it.
+func TestAutomatedRulesFromTheProjectsAddressOnly(t *testing.T) {
 	s, now := newSources(t), t0
 	n, log := adviser(t, s, &now)
 	own, repo := `{"format":"wea-rules-auto/1","body":"b3du","sig":"b3du"}`, `{"format":"wea-rules-auto/1","body":"cmVwbw==","sig":"cmVwbw=="}`
@@ -217,23 +216,25 @@ func TestAutomatedRulesFromTheRepositoryOnly(t *testing.T) {
 		}
 		return data
 	}
-	// Another file stands at the project's own name: it is not read.
+	// Another file stands where the release-key update has its second
+	// address: it is not read.
 	set("/v1/rules-auto", own)
 	set("/auto.rules", repo)
+	set("/core.rules", repo)
 	asked()
-	if got := read(); string(got) != repo {
+	if got := read(); string(got) != own {
 		t.Fatalf("read %q", got)
 	}
-	if got := asked(); len(got) != 1 || got[0] != "/auto.rules" {
+	if got := asked(); len(got) != 1 || got[0] != "/v1/rules-auto" {
 		t.Fatalf("asked %q", got)
 	}
-	// The repository does not give it: nothing is read, and nothing else
-	// is asked.
-	set("/auto.rules", "")
+	// The project's address does not give it: nothing is read, and
+	// nothing else is asked.
+	set("/v1/rules-auto", "")
 	if got := read(); got != nil {
-		t.Fatalf("read %q with no file in the repository", got)
+		t.Fatalf("read %q with no file at the project's address", got)
 	}
-	if got := asked(); len(got) != 1 || got[0] != "/auto.rules" {
+	if got := asked(); len(got) != 1 || got[0] != "/v1/rules-auto" {
 		t.Fatalf("asked %q", got)
 	}
 	// The release-key update keeps its order: the own name first.
@@ -242,12 +243,11 @@ func TestAutomatedRulesFromTheRepositoryOnly(t *testing.T) {
 	if got := asked(); len(got) != 1 || got[0] != "/v1/rules" {
 		t.Fatalf("the rules update asked %q", got)
 	}
-	if text := log.String(); strings.Contains(text, "b3du") || strings.Contains(text, s.srv.URL) || !strings.Contains(text, "from the repository") {
+	if text := log.String(); strings.Contains(text, "b3du") || strings.Contains(text, "cmVwbw") || strings.Contains(text, s.srv.URL) ||
+		!strings.Contains(text, "the published automated rules update was not read from the project's address") || strings.Contains(text, "repository") {
 		t.Fatalf("the log:\n%s", text)
 	}
-	for _, address := range []string{rulesAutoAddress} {
-		if strings.Contains(address, "in.waf.ad") {
-			t.Fatalf("the automated update is read at %q", address)
-		}
+	if strings.Contains(rulesAutoAddress, "github") {
+		t.Fatalf("the automated update is read at %q", rulesAutoAddress)
 	}
 }
