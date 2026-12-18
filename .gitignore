@@ -6,6 +6,7 @@
 notify.env
 *.key
 *.pem
+*.mlkem
 *.pack
 *.p12
 *.pfx
