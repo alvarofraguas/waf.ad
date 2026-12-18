@@ -1418,56 +1418,87 @@ func (tx *txn) hitCounted(rule, place string) bool {
 	if tx.flags&FlagAuthPath != 0 {
 		return false
 	}
+	return tx.matchAt(rule, place).counted
+}
+
+// placedMatch is what is known of where the match of a rule at a place of
+// the request stands: whether it is counted (hitCounted), and the value of
+// a field that is read and holds the match by itself, with its place, when
+// there is one.
+type placedMatch struct {
+	rule, place string
+	counted     bool
+	where       string
+	value       []byte
+}
+
+// matchAt reads where the match of rule at place stands, once for the
+// request: the count of the day, the shape of a refused value and the start
+// of a near record all ask, and the values are matched one time. A match in
+// the body is asked for once the body was read.
+func (tx *txn) matchAt(rule, place string) placedMatch {
+	for i := range tx.placed {
+		if tx.placed[i].rule == rule && tx.placed[i].place == place {
+			return tx.placed[i]
+		}
+	}
+	m := placedMatch{rule: rule, place: place}
 	switch place {
 	case "path", "method", "host":
-		return true
+		m.counted = true
 	case "header":
-		held := false
 		for _, h := range tx.req.Headers {
 			tx.cfg.readHeader(h, func(_, matched string) bool {
 				head := tx.rt.matcher.Head()
 				head.Header(h.Name, matched)
-				held = hasRule(head.Hits(), rule)
-				return !held
+				m.counted = hasRule(head.Hits(), rule)
+				return !m.counted
 			})
-			if held {
-				return true
+			if m.counted {
+				break
 			}
 		}
-		return false
-	}
-	in := func(where string, fields []Field, up []int32) (held, unread bool) {
-		looked := 0
-		for i, f := range fields {
-			if fieldUnread(fields, up, i) {
-				unread = true
-				continue
+	default:
+		// The first value that is read and holds the match by itself, and
+		// whether the place has a field that is not to be read.
+		in := func(where string, fields []Field, up []int32) (unread bool) {
+			looked := 0
+			for i, f := range fields {
+				if fieldUnread(fields, up, i) {
+					unread = true
+					continue
+				}
+				if m.where != "" || len(f.Value) == 0 || len(f.Value) > maxMissValue || looked >= maxMissFields {
+					continue
+				}
+				looked++
+				if tx.rt.valueRefused(rule, where, f.Value) {
+					m.where, m.value = where, f.Value
+				}
 			}
-			if len(f.Value) == 0 || len(f.Value) > maxMissValue || looked >= maxMissFields {
-				continue
-			}
-			looked++
-			if !held && tx.rt.valueRefused(rule, where, f.Value) {
-				held = true
-			}
+			return unread
 		}
-		return held, unread
-	}
-	held, unread := false, false
-	if place != "body" {
-		held, unread = in("query", tx.query, nil)
-	}
-	if place != "query" {
-		if tx.body == nil || tx.flags&FlagStreamed != 0 {
+		unread := false
+		if place != "body" {
+			unread = in("query", tx.query, nil)
+		}
+		switch {
+		case place == "query":
+			m.counted = m.where != "" || !unread
+		case tx.body == nil || tx.flags&FlagStreamed != 0:
 			// Not split into fields, or streamed: what holds the match is
 			// not known.
-			return held
+			m.counted = m.where != ""
+		default:
+			fields, up := tx.body()
+			if in("body", fields, up) {
+				unread = true
+			}
+			m.counted = m.where != "" || !unread
 		}
-		fields, up := tx.body()
-		h, u := in("body", fields, up)
-		held, unread = held || h, unread || u
 	}
-	return held || !unread
+	tx.placed = append(tx.placed, m)
+	return m
 }
 
 // hitWithheld reports whether a match of an automated pattern at place is
@@ -1644,32 +1675,10 @@ func (tx *txn) refusedValue(rule, place string) (where string, sh []byte) {
 	case "method", "host":
 		return "", nil
 	}
-	in := func(where string, fields []Field, up []int32) (string, []byte) {
-		looked := 0
-		for i, f := range fields {
-			if len(f.Value) == 0 {
-				continue
-			}
-			if looked++; looked > maxMissFields {
-				break
-			}
-			if len(f.Value) > maxMissValue || fieldUnread(fields, up, i) {
-				continue
-			}
-			if tx.rt.valueRefused(rule, where, f.Value) {
-				return of(where, f.Value)
-			}
-		}
-		return "", nil
-	}
-	if place != "body" {
-		if where, sh = in("query", tx.query, nil); len(sh) > 0 {
-			return where, sh
-		}
-	}
-	if place != "query" && tx.body != nil {
-		fields, up := tx.body()
-		return in("body", fields, up)
+	// A field: the value that is read and holds the match by itself
+	// (matchAt), which the count of the day asked for too.
+	if m := tx.matchAt(rule, place); m.where != "" {
+		return of(m.where, m.value)
 	}
 	return "", nil
 }

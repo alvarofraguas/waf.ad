@@ -1138,6 +1138,9 @@ type txn struct {
 	// ruleCounted are the rules this request was counted for in the count
 	// of the day.
 	ruleCounted []string
+	// placed is where the match of each rule that was asked stands
+	// (matchAt), read once.
+	placed []placedMatch
 }
 
 // judge reports a rule that fired and returns true when the request must be

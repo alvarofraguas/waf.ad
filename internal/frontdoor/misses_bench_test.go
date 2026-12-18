@@ -71,3 +71,37 @@ func BenchmarkForwarded(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkRefusedMatch is what a request costs that a pattern of the pack
+// refuses for one value of a held body of 64 values of 1 KiB, with the
+// telemetry of section 6.11 off and on: the difference is what is computed
+// for the count of the rule, the shape of the refused value and the start
+// of a near record, each from one reading of where the match stands.
+func BenchmarkRefusedMatch(b *testing.B) {
+	const size = 1020
+	var form []string
+	for i := 0; i < 63; i++ {
+		form = append(form, fmt.Sprintf("f%d=%s", i, strings.Repeat("a+b+c+", size/6)))
+	}
+	form = append(form, "note="+string(marker))
+	req := post("/form", "application/x-www-form-urlencoded", []byte(strings.Join(form, "&")))
+	for _, level := range []int{TelemetryOff, TelemetryKeep} {
+		b.Run(fmt.Sprintf("level-%d", level), func(b *testing.B) {
+			s := missSite(b, level)
+			cfg := *s.cfg
+			cfg.RefusedRequests = 0
+			s.cfg = &cfg
+			s.srv.SetConfig(&cfg)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if i == 0 && s.srv.Stats.Streamed.Load() != 0 {
+					b.Fatal("the body was not held")
+				}
+				if r := s.do(from(i%150+1), req); r.Status != 403 {
+					b.Fatalf("status %d %v", r.Status, r.Err)
+				}
+			}
+		})
+	}
+}
