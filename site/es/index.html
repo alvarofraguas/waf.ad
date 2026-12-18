@@ -1932,7 +1932,7 @@
               Excluido deliberadamente de la v1.0
             </div>
             <ul class="scope-list">
-              <li><strong>Sin canal automático de descarga de reglas:</strong> los agentes nunca descargan reglas de Internet; las reglas se incluyen en cada lanzamiento y los operadores firman paquetes offline mediante <code>addpack</code>.</li>
+              <li><strong>Sin plano de control en la nube ni actualizaciones sin firmar:</strong> no existe ninguna consola remota de políticas; los operadores firman los paquetes de sitio offline con <code>packsign</code>, y las actualizaciones firmadas opcionales de reglas solo llevan patrones (sin acciones ni umbrales) y se pueden desactivar con <code>rule-updates: 0</code>.</li>
               <li><strong>Sin interfaz web de configuración:</strong> no hay panel de administración expuesto; las aprobaciones se realizan con botones de un solo uso para usuarios autorizados en Telegram.</li>
               <li><strong>Sin control autónomo de LLM:</strong> Ollama nunca elige acciones, comandos, paquetes ni rutas; cualquier resumen que mencione acciones se descarta y se sustituye por una plantilla.</li>
               <li><strong>Sin reinicios sin permiso ni actualizaciones completas del SO:</strong> solo las actualizaciones de seguridad listadas y los paquetes nombrados en la instantánea, tras una simulación previa; el host solo se reinicia con un toque o dentro de una ventana que el operador aprobó de antemano. Nunca ejecuta actualizaciones globales del SO ni parches de Exchange, Proxmox o SAP.</li>
@@ -2154,6 +2154,79 @@
         </div>
       </div>
     </section>
+
+    <!-- Telemetry & Privacy Notice -->
+    <section id="privacy" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Telemetría y privacidad</div>
+          <h2>Activa por defecto, sellada y verificable en el código fuente.</h2>
+          <p class="sec-desc">Los hosts envían formas sintácticas reducidas, rangos amplios de rendimiento de reglas y un registro diario de uso de 5 campos para ayudar a mejorar las reglas publicadas: nunca texto de visitantes, rutas ni secretos. Un solo ajuste la desactiva.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / QUÉ SE ENVÍA</span>
+            <h3>Formas, rangos y una nota de uso de 5 campos</h3>
+            <p>Formas sintácticas reducidas (puntuación más una lista fija y publicada de palabras clave; el resto de palabras se sustituye por <code>W</code> y los dígitos por <code>9</code>), rangos diarios por regla (<code>0</code>, <code>1-9</code>, <code>10-99</code>, <code>100+</code>), formas de rechazos erróneos y SO, versión, origen de reglas, tipo de servidor web y tramo de antigüedad de la instalación (como máximo 96 grupos por versión, sin identificador de host).</p>
+            <div class="cap-tags">
+              <span class="tag-mono">sin bytes en crudo</span>
+              <span class="tag-mono">solo rangos</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / QUÉ NO SE LEE NUNCA</span>
+            <h3>Sin rutas de autenticación, secretos, cookies ni archivos subidos</h3>
+            <p>Las rutas de credenciales (<code>login</code>, <code>payment</code>, <code>second_step</code>, <code>password_reset</code>, <code>account_creation</code>), los campos con nombre de secreto a cualquier nivel de anidación JSON, las cabeceras <code>Authorization</code>, <code>Set-Cookie</code> y de secretos, las cookies de sesión y secretas, el contenido de archivos subidos y los cuerpos comprimidos o en streaming nunca se leen para telemetría ni recuentos.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">exclusiones de lectura</span>
+              <span class="tag-mono">cero PII</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / CÓMO SALE DEL HOST</span>
+            <h3>Sellado poscuántico, relleno fijo y sin autenticar</h3>
+            <p>Los mensajes se rellenan a tres tamaños fijos, se sellan con la clave fijada del proyecto (<code>ML-KEM-768</code> + <code>X25519</code> + <code>AES-256-GCM</code>) y los envía el notificador sin privilegios a <code>in.waf.ad</code>, sin cookies ni identificador de host. La puerta de entrada y el agente root no realizan ninguna llamada saliente.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ML-KEM-768 + X25519</span>
+              <span class="tag-mono">3 tamaños fijos</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / TU CONTROL</span>
+            <h3>Activa por defecto (nivel 2); un ajuste la desactiva</h3>
+            <p>El agente te avisa en un caso antes del primer envío (al menos con 24 horas de antelación). Establece <code>telemetry</code> a <code>1</code> para conservar las formas solo en local, o a <code>0</code> para no registrar nada, no enviar nada y eliminar los archivos locales de telemetría del host.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry: 0 / 1 / 2</span>
+              <span class="tag-mono">aviso con 24 h</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / ACTUALIZACIONES FIRMADAS DE REGLAS</span>
+            <h3>Solo patrones, con periodo de prueba local</h3>
+            <p>Los hosts comprueban una vez al día si hay actualizaciones firmadas de patrones (con la clave de lanzamiento o la clave automatizada <code>rules-auto.pub</code> desde <code>https://in.waf.ad/v1/rules-auto</code>). Los patrones automatizados son solo aditivos (con un límite de 50/día), empiezan en modo observación y quedan retenidos en local si coinciden con tráfico normal. Establece <code>rule-updates: 0</code> o elimina <code>rules-auto.pub</code> para desactivarlas.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">firmadas con ed25519</span>
+              <span class="tag-mono">prueba en observación</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / VERIFÍCALO TÚ MISMO</span>
+            <h3>Paquetes públicos y especificación completa</h3>
+            <p>El reductor exacto, las listas de palabras clave, el esquema de mensajes y el código de sellado están en los paquetes públicos de Go <code>telemetry/</code> y <code>rulematch/</code> (solo biblioteca estándar). Cada detalle —incluido lo que un host no puede comprobar del punto de acceso de actualizaciones— está documentado en <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md (§6.11 y §11.6)</a>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry/shape</span>
+              <span class="tag-mono">SPEC.md §6.11</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
@@ -2175,6 +2248,7 @@
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Guía de despliegue</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SECURITY.md" target="_blank" rel="noopener">Seguridad</a>
+        <a href="#privacy">Privacidad</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contribuir</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/BRAND.md" target="_blank" rel="noopener">Guía de marca</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/LICENSE" target="_blank" rel="noopener">AGPLv3</a>

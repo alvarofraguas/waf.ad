@@ -1932,7 +1932,7 @@
               Explícitament fora de la v1.0
             </div>
             <ul class="scope-list">
-              <li><strong>Sense descàrrega automàtica de regles:</strong> els agents mai no descarreguen regles d'Internet; les regles s'inclouen a cada versió i els operadors signen els paquets fora de línia mitjançant <code>addpack</code>.</li>
+              <li><strong>Sense pla de control al núvol ni actualitzacions sense signar:</strong> no hi ha cap consola remota de polítiques; els operadors signen els paquets de lloc fora de línia mitjançant <code>packsign</code>, i les actualitzacions opcionals de regles signades només contenen patrons (sense accions ni llindars) i es poden desactivar amb <code>rule-updates: 0</code>.</li>
               <li><strong>Sense interfície web de configuració:</strong> no hi ha cap panell d'administració exposat; les aprovacions es fan mitjançant botons d'un sol ús a Telegram restringits a usuaris autoritzats.</li>
               <li><strong>Sense control autònom d'LLM:</strong> Ollama mai no tria una acció, ordre, paquet ni ruta; els resums que anomenen accions es descarten i se substitueixen per una plantilla.</li>
               <li><strong>Sense reinicis sense permís ni actualitzacions completes del SO:</strong> només s'instal·len les actualitzacions de seguretat llistades i els paquets especificats a la instantània, després d'una simulació prèvia; el servidor només es reinicia amb un toc o dins d'una finestra que l'operador ha aprovat abans. Mai no executa actualitzacions completes del SO ni pegats per a Exchange, Proxmox o SAP.</li>
@@ -2154,6 +2154,79 @@
         </div>
       </div>
     </section>
+
+    <!-- Telemetry & Privacy Notice -->
+    <section id="privacy" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Telemetria i privacitat</div>
+          <h2>Activada per defecte, segellada i verificable al codi font.</h2>
+          <p class="sec-desc">Els servidors envien formes sintàctiques reduïdes, rangs aproximats de rendiment de les regles i un registre diari d'ús de 5 camps per ajudar a millorar les regles publicades — mai text dels visitants, rutes ni secrets. Un sol ajust la desactiva.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / QUÈ S'ENVIA</span>
+            <h3>Formes, rangs i una nota d'ús de 5 camps</h3>
+            <p>Formes sintàctiques reduïdes (puntuació més una llista fixa publicada de paraules clau; la resta de paraules passen a ser <code>W</code> i els dígits passen a ser <code>9</code>), rangs diaris per regla (<code>0</code>, <code>1-9</code>, <code>10-99</code>, <code>100+</code>), formes de rebuigs erronis, així com SO, versió, origen de les regles, tipus de servidor web i tram d'antiguitat de la instal·lació (com a màxim 96 trams per versió, sense cap identificador de servidor).</p>
+            <div class="cap-tags">
+              <span class="tag-mono">sense bytes en brut</span>
+              <span class="tag-mono">només rangs</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / QUÈ NO ES LLEGEIX MAI</span>
+            <h3>Sense rutes d'autenticació, secrets, galetes ni fitxers pujats</h3>
+            <p>Les rutes de credencials (<code>login</code>, <code>payment</code>, <code>second_step</code>, <code>password_reset</code>, <code>account_creation</code>), els camps amb nom de secret a qualsevol nivell d'aniuament JSON, <code>Authorization</code>, <code>Set-Cookie</code> i capçaleres secretes, les galetes de sessió i secretes, el contingut dels fitxers pujats i els cossos comprimits o transmesos en flux no es llegeixen mai per a telemetria ni recomptes.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">barreres de no lectura</span>
+              <span class="tag-mono">zero PII</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / COM SURT</span>
+            <h3>Segellat postquàntic, farciment fix i sense autenticació</h3>
+            <p>Els missatges es completen amb farciment fins a tres mides fixes, se segellen amb la clau fixada del projecte (<code>ML-KEM-768</code> + <code>X25519</code> + <code>AES-256-GCM</code>) i el notificador sense privilegis els envia a <code>in.waf.ad</code> sense galetes ni identificador de servidor. La porta d'entrada i l'agent root no fan cap crida sortint.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ML-KEM-768 + X25519</span>
+              <span class="tag-mono">3 mides fixes</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / EL TEU CONTROL</span>
+            <h3>Activada per defecte (nivell 2); un sol ajust la desactiva</h3>
+            <p>L'agent t'avisa en un cas abans del primer enviament (amb un mínim de 24 hores d'antelació). Posa <code>telemetry</code> a <code>1</code> per conservar les formes només localment, o a <code>0</code> per no enregistrar res, no enviar res i eliminar els fitxers locals de telemetria del servidor.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry: 0 / 1 / 2</span>
+              <span class="tag-mono">avís de 24 h</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / ACTUALITZACIONS DE REGLES SIGNADES</span>
+            <h3>Només patrons, amb període de prova local</h3>
+            <p>Els servidors comproven un cop al dia si hi ha actualitzacions de patrons signades (amb la clau de versió o amb la clau automatitzada <code>rules-auto.pub</code> des de <code>https://in.waf.ad/v1/rules-auto</code>). Els patrons automatitzats són només d'addició (limitats a 50/dia), comencen en mode d'observació i es retenen localment si coincideixen amb trànsit habitual. Posa <code>rule-updates: 0</code> o elimina <code>rules-auto.pub</code> per desactivar-ho.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">signades amb ed25519</span>
+              <span class="tag-mono">prova en observació</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / VERIFICA-HO TU MATEIX</span>
+            <h3>Paquets públics i especificació completa</h3>
+            <p>El reductor exacte, les llistes de paraules clau, l'esquema de missatges i el codi de segellat són als paquets públics de Go <code>telemetry/</code> i <code>rulematch/</code> (només biblioteca estàndard). Cada detall — incloent-hi allò que un servidor no pot comprovar sobre el punt d'actualització — està documentat a <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md (§6.11 i §11.6)</a>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry/shape</span>
+              <span class="tag-mono">SPEC.md §6.11</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
@@ -2175,6 +2248,7 @@
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Guia de desplegament</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SECURITY.md" target="_blank" rel="noopener">Seguretat</a>
+        <a href="#privacy">Privacitat</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Col·laboració</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/BRAND.md" target="_blank" rel="noopener">Guia de marca</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/LICENSE" target="_blank" rel="noopener">AGPLv3</a>

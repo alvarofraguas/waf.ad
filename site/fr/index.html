@@ -1932,7 +1932,7 @@
               Volontairement absent de la v1.0
             </div>
             <ul class="scope-list">
-              <li><strong>Aucun téléchargement automatique de règles :</strong> les agents ne récupèrent jamais de règles depuis Internet ; elles accompagnent chaque version et les opérateurs signent leurs packs hors ligne via <code>addpack</code>.</li>
+              <li><strong>Aucun plan de contrôle cloud ni mise à jour non signée :</strong> il n'existe aucune console de politique distante ; les opérateurs signent les packs de site hors ligne via <code>packsign</code>, et les mises à jour de règles signées optionnelles ne transportent que des motifs (ni actions ni seuils) et peuvent être désactivées avec <code>rule-updates: 0</code>.</li>
               <li><strong>Aucune interface web d'administration :</strong> aucun panneau d'admin à exposer ; les validations passent par des boutons Telegram à usage unique réservés aux identifiants autorisés.</li>
               <li><strong>Aucun contrôle autonome par LLM :</strong> Ollama ne choisit jamais d'action, de commande, de paquet ou de chemin ; tout résumé nommant une action est écarté et remplacé par un modèle fixe.</li>
               <li><strong>Aucun redémarrage sans autorisation ni mise à niveau complète :</strong> seuls les mises à jour de sécurité listées et les paquets nommés dans l'instantané sont traités, après simulation ; l'hôte ne redémarre que sur un appui ou dans une fenêtre approuvée à l'avance par l'opérateur. Jamais de mise à niveau complète d'OS, ni de correctifs Exchange, Proxmox ou SAP.</li>
@@ -2154,6 +2154,79 @@
         </div>
       </div>
     </section>
+
+    <!-- Telemetry & Privacy Notice -->
+    <section id="privacy" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Télémétrie &amp; confidentialité</div>
+          <h2>Activée par défaut, scellée et vérifiable dans le code source.</h2>
+          <p class="sec-desc">Les hôtes envoient des formes syntaxiques réduites, des plages agrégées de performance des règles et un relevé quotidien d'usage à 5 champs pour améliorer les règles publiées — jamais le texte des visiteurs, les chemins ni les secrets. Un seul réglage suffit à la désactiver.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / CE QUI EST ENVOYÉ</span>
+            <h3>Formes, plages et relevé d'usage à 5 champs</h3>
+            <p>Des formes syntaxiques réduites (ponctuation plus une liste fixe et publiée de mots-clés ; tout autre mot devient <code>W</code> et tout chiffre devient <code>9</code>), des plages quotidiennes par règle (<code>0</code>, <code>1-9</code>, <code>10-99</code>, <code>100+</code>), des formes de faux refus, ainsi que l'OS, la version, la source des règles, le type de serveur web et la tranche d'ancienneté d'installation (au plus 96 tranches par version, aucun identifiant d'hôte).</p>
+            <div class="cap-tags">
+              <span class="tag-mono">aucun octet brut</span>
+              <span class="tag-mono">plages uniquement</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / CE QUI N'EST JAMAIS LU</span>
+            <h3>Aucun chemin d'authentification, secret, cookie ni téléversement</h3>
+            <p>Les chemins d'identifiants (<code>login</code>, <code>payment</code>, <code>second_step</code>, <code>password_reset</code>, <code>account_creation</code>), les champs portant un nom de secret à toute profondeur d'imbrication JSON, les en-têtes <code>Authorization</code>, <code>Set-Cookie</code> et en-têtes secrets, les cookies de session et secrets, le contenu des fichiers téléversés et les corps compressés ou en flux ne sont jamais lus pour la télémétrie ni pour les compteurs.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">garde-fous anti-lecture</span>
+              <span class="tag-mono">zéro donnée personnelle</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / COMMENT ELLE PART</span>
+            <h3>Scellée post-quantique, rembourrée, non authentifiée</h3>
+            <p>Les messages sont rembourrés sur trois tailles fixes, scellés avec la clé épinglée du projet (<code>ML-KEM-768</code> + <code>X25519</code> + <code>AES-256-GCM</code>) et envoyés à <code>in.waf.ad</code> par le notificateur sans privilèges, sans cookie ni identifiant d'hôte. La porte d'entrée et l'agent root n'effectuent aucun appel sortant.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ML-KEM-768 + X25519</span>
+              <span class="tag-mono">3 tailles fixes</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / VOTRE CONTRÔLE</span>
+            <h3>Activée par défaut (niveau 2) ; un seul réglage la coupe</h3>
+            <p>L'agent vous prévient dans un cas avant le premier envoi (au moins 24 heures à l'avance). Réglez <code>telemetry</code> à <code>1</code> pour conserver les formes uniquement en local, ou à <code>0</code> pour ne rien enregistrer, ne rien envoyer et supprimer les fichiers locaux de télémétrie sur l'hôte.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry: 0 / 1 / 2</span>
+              <span class="tag-mono">préavis 24 h</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / MISES À JOUR DE RÈGLES SIGNÉES</span>
+            <h3>Motifs uniquement, avec période probatoire locale</h3>
+            <p>Les hôtes vérifient une fois par jour la disponibilité de mises à jour de motifs signées (clé de version ou clé automatisée <code>rules-auto.pub</code> depuis <code>https://in.waf.ad/v1/rules-auto</code>). Les motifs automatisés sont uniquement additifs (plafonnés à 50/jour), démarrent en mode observation et sont retenus localement s'ils touchent du trafic ordinaire. Définissez <code>rule-updates: 0</code> ou supprimez <code>rules-auto.pub</code> pour désactiver.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">signé ed25519</span>
+              <span class="tag-mono">probation en observation</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / VÉRIFIEZ PAR VOUS-MÊME</span>
+            <h3>Paquets publics &amp; spécification complète</h3>
+            <p>Le réducteur exact, les listes de mots-clés, le schéma des messages et le code de scellement se trouvent dans les paquets Go publics <code>telemetry/</code> et <code>rulematch/</code> (bibliothèque standard uniquement). Chaque détail — y compris ce qu'un hôte ne peut pas vérifier concernant le point de terminaison de mise à jour — est documenté dans <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md (§6.11 &amp; §11.6)</a>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry/shape</span>
+              <span class="tag-mono">SPEC.md §6.11</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
@@ -2175,6 +2248,7 @@
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Guide de déploiement</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SECURITY.md" target="_blank" rel="noopener">Sécurité</a>
+        <a href="#privacy">Confidentialité</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contribuer</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/BRAND.md" target="_blank" rel="noopener">Charte graphique</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/LICENSE" target="_blank" rel="noopener">AGPLv3</a>

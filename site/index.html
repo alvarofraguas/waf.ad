@@ -1932,7 +1932,7 @@
               Explicitly not built into v1.0
             </div>
             <ul class="scope-list">
-              <li><strong>No automatic rule-pull channel:</strong> Agents never download rules from the internet; rules ship with each release and operators sign packs offline via <code>addpack</code>.</li>
+              <li><strong>No cloud control plane or unsigned updates:</strong> There is no remote policy console; operators sign site packs offline via <code>packsign</code>, and optional signed rule updates carry patterns only (no actions or thresholds) and can be disabled with <code>rule-updates: 0</code>.</li>
               <li><strong>No web configuration UI:</strong> There is no admin panel to expose; approvals happen through one-time allowlisted Telegram buttons.</li>
               <li><strong>No autonomous LLM control:</strong> Ollama never chooses an action, command, package, or path; summaries naming actions are discarded and replaced with a template.</li>
               <li><strong>No restart without permission, no full upgrades:</strong> Only the listed security updates and snapshot-named packages, after a dry-run simulation; the host restarts only on a tap or inside a window the operator approved beforehand. Never runs full OS upgrades, Exchange, Proxmox, or SAP patches.</li>
@@ -2154,6 +2154,79 @@
         </div>
       </div>
     </section>
+
+    <!-- Telemetry & Privacy Notice -->
+    <section id="privacy" class="band">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Telemetry &amp; privacy</div>
+          <h2>On by default, sealed, and verifiable in the source.</h2>
+          <p class="sec-desc">Hosts send reduced syntax shapes, coarse rule-performance ranges, and a 5-field daily usage record to help improve the published rules—never visitor text, paths, or secrets. One setting turns it off.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">01 / WHAT IS SENT</span>
+            <h3>Shapes, ranges, and a 5-field usage note</h3>
+            <p>Reduced syntax shapes (punctuation plus a fixed published keyword list; all other words become <code>W</code> and digits become <code>9</code>), per-rule daily ranges (<code>0</code>, <code>1-9</code>, <code>10-99</code>, <code>100+</code>), wrong-refusal shapes, and OS, version, rules source, web server kind, and install-age bucket (at most 96 buckets per version, zero host ID).</p>
+            <div class="cap-tags">
+              <span class="tag-mono">no raw bytes</span>
+              <span class="tag-mono">ranges only</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">02 / WHAT IS NEVER READ</span>
+            <h3>No auth paths, secrets, cookies, or uploads</h3>
+            <p>Credential paths (<code>login</code>, <code>payment</code>, <code>second_step</code>, <code>password_reset</code>, <code>account_creation</code>), secret-named fields at any JSON nesting depth, <code>Authorization</code>, <code>Set-Cookie</code>, and secret headers, session and secret cookies, uploaded file contents, and compressed or streamed bodies are never read for telemetry or counts.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">never-read guards</span>
+              <span class="tag-mono">zero PII</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">03 / HOW IT LEAVES</span>
+            <h3>Post-quantum sealed, padded, unauthenticated</h3>
+            <p>Messages are padded to three fixed sizes, sealed to the pinned project key (<code>ML-KEM-768</code> + <code>X25519</code> + <code>AES-256-GCM</code>), and posted to <code>in.waf.ad</code> by the unprivileged notifier with no cookie and no host identifier. The front door and root agent make no outbound call.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ML-KEM-768 + X25519</span>
+              <span class="tag-mono">3 fixed sizes</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">04 / YOUR CONTROL</span>
+            <h3>On by default (level 2); one setting turns it off</h3>
+            <p>The agent notifies you in a case before the first send (at least 24 hours ahead). Set <code>telemetry</code> to <code>1</code> to keep shapes locally only, or <code>0</code> to record nothing, send nothing, and remove local telemetry files on the host.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry: 0 / 1 / 2</span>
+              <span class="tag-mono">24h notice</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">05 / SIGNED RULE UPDATES</span>
+            <h3>Patterns only, with local probation</h3>
+            <p>Hosts check once a day for signed pattern updates (release key, or automated key <code>rules-auto.pub</code> from <code>https://in.waf.ad/v1/rules-auto</code>). Automated patterns are add-only (capped at 50/day), start in observe mode, and are held locally if they hit ordinary traffic. Set <code>rule-updates: 0</code> or remove <code>rules-auto.pub</code> to disable.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ed25519 signed</span>
+              <span class="tag-mono">observe probation</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">06 / VERIFY IT YOURSELF</span>
+            <h3>Public packages &amp; full specification</h3>
+            <p>The exact reducer, keyword lists, message schema, and sealing code live in the public <code>telemetry/</code> and <code>rulematch/</code> Go packages (standard library only). Every detail—including what a host cannot check about the update endpoint—is documented in <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md (§6.11 &amp; §11.6)</a>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">telemetry/shape</span>
+              <span class="tag-mono">SPEC.md §6.11</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
@@ -2175,6 +2248,7 @@
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Deploy Guide</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="#privacy">Privacy</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/BRAND.md" target="_blank" rel="noopener">Brand Guide</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/LICENSE" target="_blank" rel="noopener">AGPLv3</a>
