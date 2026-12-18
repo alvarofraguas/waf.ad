@@ -222,7 +222,14 @@
     `telemetry/seal`. `telemetry/check` says which patterns of a rule
     part a value matches, with the front door's own matcher, the public
     package `rulematch`, which also holds the one fold of a pattern's
-    bytes and the one reading of a family from an id.
+    bytes and the one reading of a family from an id. For a miss in a
+    header `telemetry/check` answers by the kind of header a record
+    carries (`MatchHeaderKind`), and `batch.HeaderKind` reads a header
+    name in any case. `rulematch/autorules` holds what a maker and a
+    checker of an automated rules update need, defined once for the
+    agent, for `packsign` and for a program outside the repository: the
+    format, the limits, the rule of an id, the checks of a pattern and
+    of a step, and the sum of a pattern.
 - **A redirect is read as a browser reads it.** The redirect check
   (`response.location`) now finds the host in every form a browser takes
   one from: two or more slashes or backslashes in any mix at the start

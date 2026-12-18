@@ -18,6 +18,8 @@ import (
 	"time"
 
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/rulematch"
+	"web-edge-agent/rulematch/autorules"
 )
 
 // Format names the envelope version. It is part of every signed message.
@@ -190,15 +192,10 @@ func decodeStrict(data []byte, v any) error {
 }
 
 var (
-	idRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	nameRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:@~-]{0,127}$`)
-	hashRE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	headerRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	idRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:@~-]{0,127}$`)
+	hashRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
-
-var patternWhere = map[string]bool{
-	"method": true, "host": true, "path": true, "query": true, "query-end": true, "header": true, "body": true,
-}
 
 // installers is the fixed list inside the agent (SPEC.md section 11).
 var installers = map[string]bool{"apt": true, "dnf": true}
@@ -247,16 +244,9 @@ func (p Pattern) checkFrom(auto bool) error {
 		}
 		return invalid("pattern %s: an id that starts with %q is kept for automated patterns", p.ID, AutoPrefix)
 	}
-	if !patternWhere[p.Where] {
-		return invalid("pattern %s: unknown location %q", p.ID, p.Where)
-	}
-	if (p.Where == "header") != (p.Header != "") || (p.Header != "" && p.Header != AnyHeader && !headerRE.MatchString(p.Header)) {
-		return invalid("pattern %s: header name is required for a header pattern and only there", p.ID)
-	}
-	if len(p.Match) == 0 || len(p.Match) > MaxPattern {
-		return invalid("pattern %s: match must be 1 to %d bytes", p.ID, MaxPattern)
-	}
-	return nil
+	// Where a pattern looks and what for is checked as the public package
+	// checks it for anybody who prepares one.
+	return fromAuto(autorules.CheckPlace(rulematch.Pattern(p)))
 }
 
 // Validate checks a rule part.

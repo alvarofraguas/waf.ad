@@ -28,7 +28,7 @@ func TestSharedPackagesStandAlone(t *testing.T) {
 	}
 	shared := map[string]bool{
 		module + "/rulematch": true, module + "/telemetry/shape": true, module + "/telemetry/batch": true,
-		module + "/telemetry/seal": true, module + "/telemetry/check": true,
+		module + "/telemetry/seal": true, module + "/telemetry/check": true, module + "/rulematch/autorules": true,
 	}
 	checked := 0
 	for _, dir := range []string{"telemetry", "rulematch"} {

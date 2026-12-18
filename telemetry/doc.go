@@ -9,6 +9,10 @@
 //	check   which patterns of a rule part a value matches, with the front
 //	        door's matcher (package rulematch)
 //
+// Beside them, rulematch/autorules holds what a maker and a checker of an
+// automated rules update share with a host: its limits, the rule of an id
+// and the sum of a pattern.
+//
 // They are public packages and import nothing under internal/, so a program
 // outside this module reads what a host wrote with the code that wrote it.
 package telemetry
