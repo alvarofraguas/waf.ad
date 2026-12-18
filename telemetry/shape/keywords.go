@@ -20,38 +20,42 @@ import (
 // cCallStrict beside cCall, cShellArg beside cShell, cPathUnder and
 // cPathDrive beside cPath, cNoun among the words of a query.
 const (
-	cCall       = 1 << iota // a function that is nothing else, kept before "(" with anything inside but one word
-	cCallStrict             // a function that is also an ordinary word, kept only in the forms a call has (see callForm)
-	cTag                    // a tag, kept after "<", "</" or "<!" and before white space, "/", ">" or the end
-	cTagAttr                // a tag kept after "<" only before white space and an attribute
-	cPI                     // the target of a processing instruction, kept after "<?"
-	cEvent                  // an event handler, kept before "="
-	cAttr                   // an attribute, kept before "=" inside a kept tag
-	cBare                   // a word of a declaration, kept after a space inside a kept tag
-	cScheme                 // a scheme, kept before "://"
-	cScheme2                // a scheme with no "//", kept before ":" and code or punctuation
-	cSchemeData             // "data", kept before ":" and a media type, "," or ";"
-	cEntity                 // a character entity, kept between "&" and ";"
-	cPath                   // a directory at the root of the system, kept in lower case in a path from its root that goes on
-	cPathUnder              // a directory or file under one of those, kept only after a kept directory
-	cPathDrive              // such a directory, kept only after the root of a drive, after ".." or after a kept directory
-	cShell                  // a command that is nothing else, kept after ";", "|", "`", "$(" or "&&"
-	cShellArg               // a command that is also an ordinary word, kept there only with an argument or as a whole substitution
-	cShellNum               // of those, the ones whose argument may be a number
-	cTpl                    // a word of a template, kept after "{{", "{%", "${" or "#{"
-	cDunder                 // kept between two "__"
-	cLdap                   // an attribute of a directory filter, kept between "(" and "=" inside a filter
-	cObj                    // an object of a page, kept before "." and one of its properties
-	cProp                   // such a property, kept after one of those objects and "."
-	cSSI                    // a directive, kept after "<!--#"
-	cSQL                    // a word of a query, kept only in a value that is one (see Of)
-	cConn                   // of those, the ones that join two conditions or two queries
-	cStmt                   // of those, the ones a statement starts with
-	cNoun                   // of those, the ordinary nouns: kept only in their place in a statement, or in a value with two forms of a query
+	cCall       uint64 = 1 << iota // a function that is nothing else, kept before "(" with anything inside but one word
+	cCallStrict                    // a function that is also an ordinary word, kept only in the forms a call has (see callForm)
+	cTag                           // a tag, kept after "<", "</" or "<!" and before white space, "/", ">" or the end
+	cTagAttr                       // a tag kept after "<" only before white space and an attribute
+	cPI                            // the target of a processing instruction, kept after "<?"
+	cEvent                         // an event handler, kept before "="
+	cAttr                          // an attribute, kept before "=" inside a kept tag
+	cBare                          // a word of a declaration, kept after a space inside a kept tag
+	cScheme                        // a scheme, kept before "://"
+	cScheme2                       // a scheme with no "//", kept before ":" and code or punctuation
+	cSchemeData                    // "data", kept before ":" and a media type, "," or ";"
+	cEntity                        // a character entity, kept between "&" and ";"
+	cPath                          // a directory at the root of the system, kept in lower case in a path from its root that goes on
+	cPathUnder                     // a directory or file under one of those, kept only after a kept directory
+	cPathDrive                     // such a directory, kept only after the root of a drive, after ".." or after a kept directory
+	cShell                         // a command that is nothing else, kept after ";", "|", "`", "$(" or "&&"
+	cShellArg                      // a command that is also an ordinary word, kept there only with an argument or as a whole substitution
+	cShellNum                      // of those, the ones whose argument may be a number
+	cTpl                           // a word of a template, kept after "{{", "{%", "${" or "#{"
+	cDunder                        // kept between two "__"
+	cLdap                          // an attribute of a directory filter, kept between "(" and "=" inside a filter
+	cObj                           // an object of a page, kept before "." and one of its properties
+	cProp                          // such a property, kept after one of those objects and "."
+	cSSI                           // a directive, kept after "<!--#"
+	cSQL                           // a word of a query, kept only in a value that is one (see Of)
+	cConn                          // of those, the ones that join two conditions or two queries
+	cStmt                          // of those, the ones a statement starts with
+	cNoun                          // of those, the ordinary nouns: kept only in their place in a statement, or in a value with two forms of a query
+	cVar                           // a variable of a shell, kept between "${" and "}" or between two "%"
+	cExt                           // the extension of a file, kept after the "." of a file name that ends the value
+	cOp                            // an operator of a document query, kept after "$" as a key or between "[" and "]"
+	cName                          // why a word of a name of the lists (names.go) was kept
 )
 
 var classLists = []struct {
-	class uint32
+	class uint64
 	words string
 }{
 	{cCall, `sleep benchmark concat char substring substr ascii extractvalue updatexml exec execute eval alert
@@ -103,7 +107,7 @@ const netCommands = " user localgroup view share start use accounts "
 
 // classes holds each keyword, in lower case, with the places it is kept in.
 var (
-	classes        = map[string]uint32{}
+	classes        = map[string]uint64{}
 	longestKeyword int
 )
 
@@ -114,20 +118,29 @@ func init() {
 			longestKeyword = max(longestKeyword, len(w))
 		}
 	}
+	reviewed = make([]string, 0, len(classes))
+	for w := range classes {
+		reviewed = append(reviewed, w)
+	}
+	sort.Strings(reviewed)
+	loadLists()
 }
+
+// reviewed is the keywords of classLists, sorted: the lists of names.go add
+// words to classes after it is made.
+var reviewed []string
 
 // Keywords returns the reviewed keywords, in lower case, sorted: the words
 // every vocabulary holds, whatever the patterns.
 func Keywords() []string {
-	out := make([]string, 0, len(classes))
-	for w := range classes {
-		out = append(out, w)
-	}
-	sort.Strings(out)
-	return out
+	return append([]string(nil), reviewed...)
 }
 
 // Keyword reports whether word, in any case, is a reviewed keyword.
 func Keyword(word string) bool {
-	return len(word) <= longestKeyword && classes[strings.ToLower(word)] != 0
+	if len(word) > longestKeyword {
+		return false
+	}
+	i := sort.SearchStrings(reviewed, strings.ToLower(word))
+	return i < len(reviewed) && reviewed[i] == strings.ToLower(word)
 }

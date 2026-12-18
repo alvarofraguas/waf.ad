@@ -1,0 +1,17 @@
+# Directories and files under a directory of the root: kept in lower case,
+# only directly after a kept directory and its separator.
+backups
+bash
+cache
+fd
+lib
+local
+mail
+opt
+run
+sh
+shm
+spool
+stdin
+tcp
+www

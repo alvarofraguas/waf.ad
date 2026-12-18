@@ -90,7 +90,7 @@ func (v *Vocabulary) Has(word string) bool {
 		return false
 	}
 	w := strings.ToLower(word)
-	return classes[w] != 0 || v.words[w]
+	return Keyword(w) || v.words[w]
 }
 
 // Len is the number of words in the vocabulary.
@@ -98,9 +98,9 @@ func (v *Vocabulary) Len() int {
 	if v == nil {
 		return 0
 	}
-	n := len(classes)
+	n := len(reviewed)
 	for w := range v.words {
-		if classes[w] == 0 {
+		if !Keyword(w) {
 			n++
 		}
 	}
@@ -238,8 +238,8 @@ const (
 
 type token struct {
 	a, b  int32  // value[a:b]
-	class uint32 // of a kWord: the places it is a keyword in
-	why   uint32 // of a kept kWord: the place it was kept for
+	class uint64 // of a kWord: the places it is a keyword in
+	why   uint64 // of a kept kWord: the place it was kept for
 	kind  uint8
 	eff   byte  // of a kMark the byte, of a kEscape the byte it stands for
 	raw   bool  // of a kEscape: it is a run of control bytes, written NotText
@@ -248,6 +248,7 @@ type token struct {
 	other bool  // of a kWord: it is a word of the patterns
 	keep  bool
 	lit   bool // it stands inside a quoted string, or is the value of an attribute
+	head  bool // of a kWord: a name of the lists starts with it
 }
 
 // maxTokens is the most tokens a shape is made of: a token is at least one
@@ -328,6 +329,7 @@ func lex(value []byte, toks []token, vocab *Vocabulary) (n int, whole bool) {
 						w[k] = value[i+k] | 0x20
 					}
 					t.class, t.other = classes[string(w)], vocab.words[string(w)]
+					_, t.head = compounds[string(w)]
 					if t.class&cSQL != 0 && titleCase(value[i:j]) {
 						// A word of a query written as a name is: a name.
 						t.class, t.other = 0, false
@@ -430,7 +432,7 @@ func (r *reduction) skip(i, step int) int {
 	return i
 }
 
-func (r *reduction) keep(i int, why uint32) {
+func (r *reduction) keep(i int, why uint64) {
 	r.t[i].keep, r.t[i].why = true, why
 }
 
@@ -548,6 +550,19 @@ func (r *reduction) prose(i int) bool {
 		if r.written(j) && r.isSpace(j+1) && r.written(r.skip(j+1, 1)) {
 			return true
 		}
+	}
+	return false
+}
+
+// operator reports whether the "$" at token at and the word i after it
+// stand as an operator of a document query does: as a key, between two
+// quotes of one kind and before ":", or between "[" and "]".
+func (r *reduction) operator(at, i int) bool {
+	switch q := r.mark(at - 1); q {
+	case '[':
+		return r.mark(i+1) == ']'
+	case '"', '\'':
+		return r.mark(i+1) == q && r.mark(r.skip(i+2, 1)) == ':'
 	}
 	return false
 }
@@ -791,6 +806,9 @@ func (r *reduction) decideOnce() {
 			r.keep(i, cEntity)
 		}
 	}
+	// The names of the lists, each as a whole: what stands beside one is
+	// decided with it kept.
+	r.names()
 	// Calls, from the last to the first: a call may be first inside another.
 	for i := len(t) - 1; i >= 0; i-- {
 		if t[i].kind != kWord || t[i].keep || r.mark(i+1) != '(' {
@@ -859,6 +877,12 @@ func (r *reduction) decideOnce() {
 			r.keep(i+2, cProp)
 		case c&cSSI != 0 && left == '#' && r.mark(at-1) == '-' && r.mark(at-2) == '-' && r.mark(at-3) == '!' && r.mark(at-4) == '<':
 			r.keep(i, cSSI)
+		case c&cVar != 0 && (left == '{' && r.mark(at-1) == '$' && right == '}' || left == '%' && right == '%'):
+			r.keep(i, cVar)
+		case c&cOp != 0 && left == '$' && r.lower(i) && r.operator(at, i):
+			r.keep(i, cOp)
+		case c&cExt != 0 && left == '.' && next == 0 && r.stem(i):
+			r.keep(i, cExt)
 		case c&cTpl != 0:
 			j := r.skip(i-1, -1) + 1
 			b, at := r.before(j)
@@ -948,9 +972,9 @@ func (r *reduction) decideOnce() {
 			}
 			continue
 		}
-		if r.is(i, "net") {
+		if seconds := second[strings.ToLower(string(r.v[t[i].a:t[i].b]))]; seconds != "" {
 			// A command of two words.
-			if !r.isSpace(i+1) || !r.wordLike(next) || !strings.Contains(netCommands, " "+strings.ToLower(string(r.v[t[next].a:t[next].b]))+" ") {
+			if !r.isSpace(i+1) || !r.wordLike(next) || !strings.Contains(seconds, " "+strings.ToLower(string(r.v[t[next].a:t[next].b]))+" ") {
 				continue
 			}
 			r.keep(next, cShell)
@@ -1106,8 +1130,14 @@ func (r *reduction) comment(i, last int) bool {
 // dense reports whether the value, with its words decided, is written with
 // syntax a value does not have in normal use.
 func (r *reduction) dense() bool {
+	kept, marks := r.density()
+	return kept > 0 || marks >= 3 && marks > 3*r.writtenPairs()
+}
+
+// density counts what makes a value dense: the kept words that count, and
+// the marks a value does not have in normal use.
+func (r *reduction) density() (kept, marks int) {
 	t := r.t
-	kept, marks := 0, 0
 	last := r.skip(len(t)-1, -1)
 	for i := range t {
 		switch t[i].kind {
@@ -1149,7 +1179,7 @@ func (r *reduction) dense() bool {
 			marks++
 		}
 	}
-	return kept > 0 || marks >= 3 && marks > 3*r.writtenPairs()
+	return kept, marks
 }
 
 // size is how many bytes of a shape token i is.
@@ -1240,9 +1270,12 @@ func document(value []byte) bool {
 // does not end runs to the end.
 func stringsToWords(toks []token) int {
 	n := 0
+	plain := func(t token) token {
+		t.class, t.other, t.head = 0, false, false
+		return t
+	}
 	for i := 0; i < len(toks); i++ {
-		toks[i].class, toks[i].other = 0, false
-		toks[n] = toks[i]
+		toks[n] = plain(toks[i])
 		n++
 		if toks[i].kind != kMark || toks[i].eff != '"' {
 			continue
@@ -1255,13 +1288,29 @@ func stringsToWords(toks []token) int {
 			j++
 		}
 		j = min(j, len(toks))
+		if j == i+3 && j < len(toks) && toks[i+1].kind == kMark && toks[i+1].eff == '$' && toks[i+2].kind == kWord && toks[i+2].class&cOp != 0 {
+			// A key that is an operator of a document query is syntax, not
+			// the name of a field: it is left to be decided as one.
+			k := j + 1
+			for k < len(toks) && toks[k].kind == kSpace {
+				k++
+			}
+			if k < len(toks) && toks[k].kind == kMark && toks[k].eff == ':' {
+				toks[n], toks[n+1] = toks[i+1], plain(toks[i+2])
+				toks[n+1].class = cOp
+				n += 2
+				toks[n] = plain(toks[j])
+				n++
+				i = j
+				continue
+			}
+		}
 		if j > i+1 {
 			toks[n] = token{kind: kMixed, a: toks[i+1].a, b: toks[j-1].b}
 			n++
 		}
 		if j < len(toks) {
-			toks[n] = toks[j]
-			toks[n].class, toks[n].other = 0, false
+			toks[n] = plain(toks[j])
 			n++
 		}
 		i = j
@@ -1356,6 +1405,20 @@ func stringsToWords(toks []token) int {
 // shape is then the shape of the first tokens that fit. What is appended is
 // never longer than Max, and Valid accepts it.
 func Of(dst, value []byte, vocab *Vocabulary) (out []byte, dense, cut bool) {
+	out, dense, _, cut = reduce(dst, value, vocab)
+	return out, dense, cut
+}
+
+// OfWorded is Of, and also says whether the shape is dense by a word it
+// keeps: a keyword or a word of the lists in its place, other than an
+// entity and the scheme of an ordinary web address. The path and the value
+// of a header are full of marks in normal use, so of those only a shape
+// with such a word is worth keeping.
+func OfWorded(dst, value []byte, vocab *Vocabulary) (out []byte, dense, worded, cut bool) {
+	return reduce(dst, value, vocab)
+}
+
+func reduce(dst, value []byte, vocab *Vocabulary) (out []byte, dense, worded, cut bool) {
 	var toks [maxTokens]token
 	n, whole := lex(value, toks[:], vocab)
 	if document(value) {
@@ -1379,5 +1442,6 @@ func Of(dst, value []byte, vocab *Vocabulary) (out []byte, dense, cut bool) {
 		// the shape of what it shows.
 		n, whole = fits, false
 	}
-	return r.emit(dst), r.dense(), !whole
+	kept, _ := r.density()
+	return r.emit(dst), r.dense(), kept > 0, !whole
 }

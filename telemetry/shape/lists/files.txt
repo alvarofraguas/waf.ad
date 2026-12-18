@@ -1,0 +1,39 @@
+# Names of files and directories: kept as a segment of a path. A name that
+# starts with a dot directly after a separator and that dot, or as the start
+# of the value; any other directly after a separator, or as the whole value.
+.aws
+.bash_history
+.ds_store
+.env
+.git
+.hg
+.htaccess
+.htpasswd
+.npmrc
+.ssh
+.svn
+applicationhost.config
+appsettings.json
+backup.sql
+backup.tar.gz
+backup.zip
+boot.ini
+cmd.exe
+computemetadata
+curl.exe
+database.sql
+db.sql
+dump.sql
+id_rsa
+letsencrypt
+machine.config
+meta-data
+privkey.pem
+web-inf
+web.config
+where.exe
+win.ini
+wp-config.bak
+wp-config.old
+wp-config.php
+wp-config.txt

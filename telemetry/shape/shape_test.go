@@ -76,7 +76,7 @@ func TestOf(t *testing.T) {
 		"x/../../file.php\x00.png":    "W/../../W.W%00.W",
 		// Addresses: a scheme, and the host as a class.
 		"php://filter/resource=index":     "php://W/W=W",
-		"gopher://localhost:70/":          "gopher://W:9/",
+		"gopher://localhost:70/":          "gopher://localhost:9/",
 		"http://192.0.2.7/latest/":        "http://9.9.9.9/W/",
 		"http://files.example.org/n.txt?": "http://W.W.W/W.W?",
 		"javascript:alert(1)":             "javascript:alert(9)",
@@ -794,8 +794,8 @@ func TestOrdinaryKeywordsOnlyAsSyntax(t *testing.T) {
 		"/windows/install":         "/W/W",
 		"\\windows\\notes":         "\\W\\W",
 		"mac/linux/windows":        "W/W/W",
-		"c:\\windows\\win.ini":     "W:\\windows\\W.W",
-		"..\\..\\windows\\win.ini": "..\\..\\windows\\W.W",
+		"c:\\windows\\win.ini":     "W:\\windows\\win.ini",
+		"..\\..\\windows\\win.ini": "..\\..\\windows\\win.ini",
 		"c:\\inetpub\\wwwroot\\a":  "W:\\inetpub\\wwwroot\\W",
 		// A command that is also a word: with an argument, or as the whole
 		// of a substitution.

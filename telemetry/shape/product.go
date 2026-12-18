@@ -106,7 +106,7 @@ func (v *Vocabulary) Others() []string {
 	}
 	out := make([]string, 0, len(v.words))
 	for w := range v.words {
-		if classes[w] == 0 {
+		if !Keyword(w) {
 			out = append(out, w)
 		}
 	}

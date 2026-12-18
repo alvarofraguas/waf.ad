@@ -1,0 +1,16 @@
+# Names of classes and of types of a serialized object: kept as a whole name
+# that starts the value or follows punctuation, never after white space or
+# inside a longer name. One with marks in front is kept after those marks.
+!python/object
+!ruby/object
+__php_incomplete_class
+com.sun.rowset.jdbcrowsetimpl
+java.lang.processbuilder
+java.lang.runtime
+objectdataprovider
+org.apache.commons.collections
+system.diagnostics.process
+system.windows.markup.xamlreader
+templatesimpl
+typeconfusedelegate
+ysoserial

@@ -1,0 +1,13 @@
+# Operators of a document query: kept in lower case directly after "$", as
+# the key of a document (between two quotes and before ":") or between "["
+# and "]".
+exists
+expr
+gt
+gte
+lt
+lte
+ne
+nin
+regex
+where

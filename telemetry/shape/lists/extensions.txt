@@ -1,0 +1,12 @@
+# Extensions of a file: kept directly after the "." of a file name that ends
+# the value, when that name is a segment of a path or the whole value.
+bak
+jks
+kdbx
+key
+old
+pem
+pfx
+ppk
+save
+swp

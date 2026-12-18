@@ -1,0 +1,8 @@
+# Variables of a shell: kept between "${" and "}", or between two "%".
+appdata
+ifs
+programdata
+systemdrive
+systemroot
+userprofile
+windir

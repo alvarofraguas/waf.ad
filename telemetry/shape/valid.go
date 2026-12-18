@@ -45,3 +45,14 @@ func InAlphabet(shape []byte) bool {
 	}
 	return true
 }
+
+// Worded reports whether shape is valid and dense by a word it keeps (see
+// OfWorded): what a reader checks the shape of a path or of a header by.
+func Worded(shape []byte, vocab *Vocabulary) bool {
+	if !InAlphabet(shape) {
+		return false
+	}
+	var buf [Max]byte
+	out, _, worded, cut := reduce(buf[:0], shape, vocab)
+	return !cut && bytes.Equal(out, shape) && worded
+}

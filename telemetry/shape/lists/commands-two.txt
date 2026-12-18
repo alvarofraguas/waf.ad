@@ -1,0 +1,6 @@
+# Commands of two words: the first is kept in the place of a command only
+# with the second after it, and the second with it.
+reg add
+reg query
+reg save
+sc query

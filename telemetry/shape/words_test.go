@@ -179,6 +179,11 @@ func TestSpecificationPrintsTheWords(t *testing.T) {
 	if string(m[1]) != strconv.Itoa(len(shape.Keywords())) || string(m[3]) != strconv.Itoa(len(shape.Product().Others())) {
 		t.Errorf("SPEC.md counts %s keywords and %s names of functions", m[1], m[3])
 	}
+	// The lists of the words of the published patterns, each with its
+	// place, as the source has them.
+	if !strings.Contains(string(spec), shape.Printed()) {
+		t.Errorf("SPEC.md section 6.11 does not print the lists of words of this version:\n%s", shape.Printed())
+	}
 }
 
 // What is said of the letters a shape holds is the same sentence wherever
