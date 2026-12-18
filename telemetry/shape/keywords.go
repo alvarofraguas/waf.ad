@@ -52,7 +52,7 @@ const (
 	cExt                           // the extension of a file, kept after the "." of a file name that ends the value
 	cOp                            // an operator of a document query, kept after "$" as a key or between "[" and "]"
 	cName                          // why a word of a name of the lists (names.go) was kept
-	cPathFile                      // of the words under a directory, the files: what a path that ends there names (see worded)
+	cPathFile                      // of the words under a directory, the files and the shells: what a path that ends there names (see worded)
 )
 
 var classLists = []struct {
@@ -76,7 +76,7 @@ var classLists = []struct {
 	{cEntity, `lt gt amp quot apos nbsp`},
 	{cPath, `etc proc var usr bin sbin tmp dev boot`},
 	{cPathUnder, `passwd shadow self environ log`},
-	{cPathFile, `passwd shadow environ`},
+	{cPathFile, `passwd shadow environ sh bash`},
 	{cPathDrive, `windows inetpub wwwroot`},
 	{cShell, `ls whoami uname ifconfig ipconfig nslookup systeminfo tasklist findstr net`},
 	{cShellArg, `cat id echo ping curl wget nc sh bash powershell cmd type dir sleep perl python`},

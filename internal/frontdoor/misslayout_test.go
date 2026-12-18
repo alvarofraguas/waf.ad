@@ -1,6 +1,10 @@
 package frontdoor
 
-import "testing"
+import (
+	"sort"
+	"strings"
+	"testing"
+)
 
 // The path of a forwarded request, and an address of the web in a header,
 // are recorded for a word that names more than where a site keeps its
@@ -22,18 +26,26 @@ func TestMissNotForTheLayoutOfASite(t *testing.T) {
 	for _, h := range []string{
 		"Referer: http://localhost:3000/lib/app.js", "Origin: http://localhost:3000",
 		"Referer: https://www.fixture.example/private/reports/q3.old",
+		// An address by number is the host of an address like any other.
+		"Referer: http://192.168.1.1/admin", "Origin: http://127.0.0.1:8080", "Referer: http://127.0.0.1:8080/",
 	} {
 		want(t, s.do(srcA, get("/search?q=1", h)), 200)
 		if recs := s.records(); len(recs) != 0 {
 			t.Fatalf("%s gave %+v", h, recs)
 		}
 	}
-	// A file of the lists, and a file under a directory of a system, are
-	// still recorded.
-	want(t, s.do(srcA, get("/files/boot.ini")), 200)
-	want(t, s.do(srcA, get("/etc/passwd")), 200)
-	recs := s.records()
-	if len(recs) != 2 || recs[0].Shape != "/W/boot.ini" || recs[1].Shape != "/etc/passwd" {
-		t.Fatalf("records = %+v", recs)
+	// A file of the lists, and a file or a shell under a directory of a
+	// system, named by its whole path, are still recorded: with or without
+	// a separator after it.
+	var shapes []string
+	for _, path := range []string{"/files/boot.ini", "/etc/passwd", "/etc/passwd/", "/bin/sh", "/bin/bash"} {
+		want(t, s.do(srcA, get(path)), 200)
+	}
+	for _, r := range s.records() {
+		shapes = append(shapes, r.Shape)
+	}
+	sort.Strings(shapes)
+	if strings.Join(shapes, " ") != "/W/boot.ini /bin/bash /bin/sh /etc/passwd /etc/passwd/" {
+		t.Fatalf("records = %v", shapes)
 	}
 }

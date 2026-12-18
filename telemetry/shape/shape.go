@@ -1452,9 +1452,12 @@ func reduce(dst, value []byte, vocab *Vocabulary) (out []byte, dense, worded, cu
 // files, which is what the path of a request and an address in a header are
 // full of in normal use. Such a word is any kept word that counts for
 // density, other than: a directory of a system that no ".." leads to, unless
-// it is a file a path ends in ("/etc/passwd"; not "/lib/", "/private/" or
-// "/usr/local/"); the extension of a file by itself; and the host of an
-// ordinary address of the web that starts the value ("http://localhost/").
+// it is a file or a shell a path ends in, with or without a separator after
+// it ("/etc/passwd", "/etc/passwd/", "/bin/sh"; not "/lib/", "/private/",
+// "/usr/local/" or "/bin/sh/a"); the extension of a file by itself; and the
+// scheme and the host of an ordinary address of the web that starts the
+// value, whether the host is a name or a number ("http://localhost/",
+// "http://192.0.2.7:8080/").
 func (r *reduction) worded() bool {
 	t := r.t
 	last := r.skip(len(t)-1, -1)
@@ -1475,7 +1478,7 @@ func (r *reduction) worded() bool {
 			continue
 		case cScheme:
 			if r.is(i, "http") || r.is(i, "https") {
-				if i+4 < len(t) && t[i+4].kind == kNumber || r.mark(last) == '?' {
+				if r.mark(last) == '?' {
 					return true
 				}
 				continue
@@ -1485,13 +1488,27 @@ func (r *reduction) worded() bool {
 				continue
 			}
 		case cPath:
-			if !r.stepped(i) && !(t[i].class&cPathFile != 0 && !r.separator(i+1)) {
+			if !r.stepped(i) && !(t[i].class&cPathFile != 0 && r.ends(i)) {
 				continue
 			}
 		}
 		return true
 	}
 	return false
+}
+
+// ends reports whether the path ends with the word i: nothing follows it
+// but separators.
+func (r *reduction) ends(i int) bool {
+	if !r.separator(i + 1) {
+		return true
+	}
+	for i++; i < len(r.t); i++ {
+		if !r.separator(i) {
+			return false
+		}
+	}
+	return true
 }
 
 // stepped reports whether the kept directory i, or a kept directory it
