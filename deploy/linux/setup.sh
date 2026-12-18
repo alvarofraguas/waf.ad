@@ -813,6 +813,12 @@ verify_bundle() {
     # shellcheck disable=SC2034 # read by verify_release
     vr_name=wea-setup
     verify_release "$bin_dir" "$here" -- "$bin_dir/frontdoor" "$bin_dir/attach" "$bin_dir/agent"
+    # Every key of the release is checked here, before anything on the host
+    # changes: the key telemetry is sealed to (SPEC section 6.11) and the
+    # automation key of a release that has one (SPEC section 11.6). The
+    # agent's installer checks them again before it places them.
+    vr_telemetry_key "$bin_dir" "$bin_dir/agent"
+    vr_auto_key
   elif [ "$unverified" -eq 1 ]; then
     [ -z "$release_pub" ] || die "--release-pub requires --manifest"
     warn "--unverified: the programs in $bin_dir are installed without a signed release manifest"
@@ -913,8 +919,18 @@ if [ "$action" = "upgrade" ]; then
       --sha256-frontdoor "$fd_sum" --sha256-attach "$at_sum" --bin "$bin_dir"
   fi
   if [ -f "$here/agent/upgrade-agent.sh" ] && [ -f "$root/etc/wea-agent/agent.json" ]; then
-    ag_sum="$(hash_of "$bin_dir/agent")"
-    bash "$here/agent/upgrade-agent.sh" --restart --sha256 "$ag_sum" --bin "$bin_dir"
+    if [ -n "$manifest" ]; then
+      # The release that was verified is handed on, so the agent's upgrade
+      # verifies it too and places its keys: the release key rules updates
+      # are verified with, the key telemetry is sealed to, and the
+      # automation key of a release that has one.
+      up_verify=()
+      while IFS= read -r arg; do up_verify+=("$arg"); done < <(verify_args)
+      bash "$here/agent/upgrade-agent.sh" --restart --bin "$bin_dir" "${up_verify[@]}"
+    else
+      ag_sum="$(hash_of "$bin_dir/agent")"
+      bash "$here/agent/upgrade-agent.sh" --restart --sha256 "$ag_sum" --bin "$bin_dir"
+    fi
   fi
   if [ -x "$root/usr/local/bin/wea-agent" ] && [ -f "$root/etc/wea-agent/agent.json" ]; then
     # Only what this upgrade put in place is recorded. With no record yet
