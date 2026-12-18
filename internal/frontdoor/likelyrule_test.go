@@ -87,6 +87,19 @@ func TestLikelyWrongIsNotTakenBackByAFullHold(t *testing.T) {
 		if got := s.missFile(t).Likely; len(got) != 1 {
 			t.Fatalf("with a full hold first=%v: likely %+v", first, got)
 		}
+		// A body in a character set that is read decoded, and no room to
+		// hold it: that refusal says nothing of the visitor either.
+		if !s.srv.Hold().Reserve(s.cfg.HoldTotal) {
+			t.Fatal("could not fill the hold")
+		}
+		want(t, s.do(srcA, post("/form", "text/plain; charset=utf-16", utf16le("a plain note"), cookie)), 415)
+		s.srv.Hold().Release(s.cfg.HoldTotal)
+		if ev := s.eventsOf(RuleCharset); len(ev) != 1 || ev[0].Detail != "unheld" {
+			t.Fatalf("the request was not refused for the hold: %+v", ev)
+		}
+		if got := s.missFile(t).Likely; len(got) != 1 {
+			t.Fatalf("after a body there was no room to read decoded, first=%v: likely %+v", first, got)
+		}
 		// Too large for a path that refuses a body it cannot hold.
 		large := post("/login", form, []byte("username=alice&password="+strings.Repeat("x", int(s.cfg.HoldLimit)+1)), cookie)
 		want(t, s.do(srcA, large), 413)

@@ -1931,7 +1931,12 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// (the body took longer than hold-seconds).
 	unheld := func(why string) (refuseIt bool, code int, text string) {
 		if charset == charsetWide {
-			return tx.judge(RuleCharset, cases.Reject, cases.SourceFrontDoor, "unheld"), 415, "the request's character set is not read here"
+			refuseIt = tx.judge(RuleCharset, cases.Reject, cases.SourceFrontDoor, "unheld")
+			if refuseIt && why == "hold-full" {
+				// The front door had no room, as below.
+				tx.refuserQuiet = true
+			}
+			return refuseIt, 415, "the request's character set is not read here"
 		}
 		if !refuseUnheld {
 			return false, 0, ""
