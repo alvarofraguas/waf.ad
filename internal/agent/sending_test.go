@@ -119,7 +119,7 @@ func (s *sender) restart(now time.Time) {
 func (s *sender) handed(now time.Time) []sent {
 	s.t.Helper()
 	var out []sent
-	for _, m := range s.link.messages(s.t)[s.read:] {
+	for _, m := range s.link.messagesFrom(s.t, s.read) {
 		s.read++
 		tm, ok := m.(wire.Telemetry)
 		if !ok {

@@ -633,8 +633,16 @@ func (c *captured) Write(p []byte) (int, error) {
 // messages decodes every line as the notifier would.
 func (c *captured) messages(t *testing.T) []any {
 	t.Helper()
+	return c.messagesFrom(t, 0)
+}
+
+// messagesFrom decodes the lines from the one numbered first on. A reader
+// that follows the connection asks for what is new, and decodes each line
+// once.
+func (c *captured) messagesFrom(t *testing.T, first int) []any {
+	t.Helper()
 	var out []any
-	for _, l := range c.lines {
+	for _, l := range c.lines[min(first, len(c.lines)):] {
 		m, err := wire.DecodeFromAgent(bytes.TrimSpace(l))
 		if err != nil {
 			t.Fatalf("the agent sent a line the notifier drops: %v: %s", err, l)
