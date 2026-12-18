@@ -1410,10 +1410,13 @@ func Of(dst, value []byte, vocab *Vocabulary) (out []byte, dense, cut bool) {
 }
 
 // OfWorded is Of, and also says whether the shape is dense by a word it
-// keeps: a keyword or a word of the lists in its place, other than an
-// entity and the scheme of an ordinary web address. The path and the value
-// of a header are full of marks in normal use, so of those only a shape
-// with such a word is worth keeping.
+// keeps that says more than where a site keeps its files (see worded): a
+// keyword or a word of the lists in its place, other than an entity, the
+// scheme and the host of an ordinary web address, the extension of a file,
+// and a directory of a system that no ".." leads to and no file of it
+// ends. The path and the value of a header are full of marks and of such
+// directories in normal use, so of those only a shape with such a word is
+// worth keeping.
 func OfWorded(dst, value []byte, vocab *Vocabulary) (out []byte, dense, worded, cut bool) {
 	return reduce(dst, value, vocab)
 }
@@ -1442,6 +1445,69 @@ func reduce(dst, value []byte, vocab *Vocabulary) (out []byte, dense, worded, cu
 		// the shape of what it shows.
 		n, whole = fits, false
 	}
-	kept, _ := r.density()
-	return r.emit(dst), r.dense(), kept > 0, !whole
+	return r.emit(dst), r.dense(), r.worded(), !whole
+}
+
+// worded reports whether a kept word says more than where a site keeps its
+// files, which is what the path of a request and an address in a header are
+// full of in normal use. Such a word is any kept word that counts for
+// density, other than: a directory of a system that no ".." leads to, unless
+// it is a file a path ends in ("/etc/passwd"; not "/lib/", "/private/" or
+// "/usr/local/"); the extension of a file by itself; and the host of an
+// ordinary address of the web that starts the value ("http://localhost/").
+func (r *reduction) worded() bool {
+	t := r.t
+	last := r.skip(len(t)-1, -1)
+	web := len(t) > 4 && t[0].kind == kWord && t[0].keep && t[0].why == cScheme && (r.is(0, "http") || r.is(0, "https"))
+	for i := range t {
+		if t[i].kind != kWord {
+			if m := r.mark(i); web && i > 3 && (m == '/' || m == ':' || m == '?' || m == '#') {
+				// The host of the address ended.
+				web = false
+			}
+			continue
+		}
+		if !t[i].keep {
+			continue
+		}
+		switch t[i].why {
+		case cEntity, cExt:
+			continue
+		case cScheme:
+			if r.is(i, "http") || r.is(i, "https") {
+				if i+4 < len(t) && t[i+4].kind == kNumber || r.mark(last) == '?' {
+					return true
+				}
+				continue
+			}
+		case cName:
+			if web && i >= 4 {
+				continue
+			}
+		case cPath:
+			if !r.stepped(i) && !(t[i].class&cPathFile != 0 && !r.separator(i+1)) {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// stepped reports whether the kept directory i, or a kept directory it
+// stands under, directly follows "..": a path that steps up to it.
+func (r *reduction) stepped(i int) bool {
+	for {
+		left, at := r.before(i)
+		if left != '/' && left != '\\' || at <= 0 {
+			return false
+		}
+		if r.mark(at-1) == '.' && r.mark(at-2) == '.' {
+			return true
+		}
+		if r.t[at-1].kind != kWord || !r.t[at-1].keep || r.t[at-1].why != cPath {
+			return false
+		}
+		i = at - 1
+	}
 }
