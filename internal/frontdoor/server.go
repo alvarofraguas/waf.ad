@@ -1943,6 +1943,11 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		case "slow":
 			return refuseIt, 408, "the request body took too long"
 		}
+		if refuseIt && why == "hold-full" {
+			// The front door had no room: the visitor did nothing, and
+			// the refusal counts against no session and no source.
+			tx.refuserQuiet = true
+		}
 		return refuseIt, 503, "the request cannot be taken now"
 	}
 	holdUntil := tx.now.Add(cfg.HoldTimeout)

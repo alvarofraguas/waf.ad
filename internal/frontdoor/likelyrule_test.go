@@ -1,6 +1,7 @@
 package frontdoor
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,5 +50,48 @@ func TestLikelyWrongCountsARefusalOfAnyStatus(t *testing.T) {
 	want(t, s.do(srcA, get(refusedValueQuery, cookie)), 403)
 	if got := s.missFile(t).Likely; len(got) != 0 {
 		t.Fatalf("after a refusal of another status before: %+v", got)
+	}
+}
+
+// A request refused because the front door had no room to hold its body
+// says nothing of the visitor: what was counted as likely wrong for the
+// session and its source stays counted, and such a refusal before lets one
+// be counted after. A body too large for the path is the visitor's own, and
+// takes back what was counted as any other rule's refusal does.
+func TestLikelyWrongIsNotTakenBackByAFullHold(t *testing.T) {
+	const form = "application/x-www-form-urlencoded"
+	var login []byte
+	for _, first := range []bool{false, true} {
+		s, cookie := likelySite(t, srcA, likelyForwarded, likelyKnownFor)
+		login = post("/login", form, []byte("username=alice&password=x"), cookie)
+		full := func() {
+			t.Helper()
+			if !s.srv.Hold().Reserve(s.cfg.HoldTotal) {
+				t.Fatal("could not fill the hold")
+			}
+			want(t, s.do(srcA, login), 503)
+			s.srv.Hold().Release(s.cfg.HoldTotal)
+			if len(s.eventsOf(RuleUnheld)) == 0 {
+				t.Fatal("the request was not refused for the hold")
+			}
+		}
+		if first {
+			full()
+		}
+		want(t, s.do(srcA, get(refusedValueQuery, cookie)), 403)
+		s.advance(5 * time.Second)
+		want(t, s.do(srcA, get(refusedValueQuery, cookie)), 403)
+		if !first {
+			full()
+		}
+		if got := s.missFile(t).Likely; len(got) != 1 {
+			t.Fatalf("with a full hold first=%v: likely %+v", first, got)
+		}
+		// Too large for a path that refuses a body it cannot hold.
+		large := post("/login", form, []byte("username=alice&password="+strings.Repeat("x", int(s.cfg.HoldLimit)+1)), cookie)
+		want(t, s.do(srcA, large), 413)
+		if got := s.missFile(t).Likely; len(got) != 0 {
+			t.Fatalf("after a body too large for the path: %+v", got)
+		}
 	}
 }
