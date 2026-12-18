@@ -373,13 +373,10 @@ func TestWindowsAutomationKey(t *testing.T) {
 	verified = strings.Index(upgrade, "Invoke-WeaReleaseVerify")
 	asked = strings.Index(upgrade, "Get-WeaRulesAutoKey $Manifest")
 	// Every key is checked before one is placed.
-	if first := strings.Index(upgrade, "Copy-Item -LiteralPath $ReleasePub"); first < 0 || asked > first || strings.Count(upgrade, "Get-WeaRulesAutoKey") != 1 {
+	if first := strings.Index(upgrade, "Set-Key $ReleasePub 'rules.pub'"); first < 0 || asked > first || strings.Count(upgrade, "Get-WeaRulesAutoKey") != 1 {
 		t.Errorf("upgrade-agent.ps1: the automation key is read at %d, the release key placed at %d", asked, first)
 	}
-	if verified < 0 || asked < verified || !strings.Contains(upgrade, "Join-Path $DataDir 'rules-auto.pub'") {
+	if verified < 0 || asked < verified || !strings.Contains(upgrade, "$script:autoPlaced = Set-Key $rulesAutoPub 'rules-auto.pub'") {
 		t.Errorf("upgrade-agent.ps1: verified at %d, the automation key read at %d", verified, asked)
-	}
-	if !strings.Contains(upgrade, "-accept -only key:rules-auto.pub") || !strings.Contains(upgrade, "$script:autoPlaced = $true") {
-		t.Error("upgrade-agent.ps1 does not record the automation key it placed")
 	}
 }

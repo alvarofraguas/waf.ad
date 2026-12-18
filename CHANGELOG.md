@@ -8,7 +8,7 @@
   --manifest` hands the verified release on to the agent's upgrade, which
   places its keys, and checks both keys against the manifest before
   anything on the host changes. The upgrade names each key it placed or
-  replaced, and `agent status` has a line for the automation key: without
+  replaced, on Linux and on Windows, and `agent status` has a line for the automation key: without
   it no automated rules update is taken.
 
 - **A release ships its two public keys by itself.** `scripts/release.sh`

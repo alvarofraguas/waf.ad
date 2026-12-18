@@ -118,20 +118,49 @@ function Save-Integrity {
     try {
         & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only binary:agent | Out-Null
         if ($LASTEXITCODE -ne 0) { $failed = $true }
-        # The rules key this run placed is recorded too, and only then.
-        if (-not $failed -and $script:rulesPlaced) {
-            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules.pub | Out-Null
-        }
-        if (-not $failed -and $script:telemetryPlaced) {
-            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:telemetry.pub | Out-Null
-        }
-        if (-not $failed -and $script:autoPlaced) {
-            & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only key:rules-auto.pub | Out-Null
-        }
+        # The keys this run placed are recorded too, and only those.
+        if (-not $failed) { Save-Keys }
     } catch { $failed = $true }
     if ($failed) {
         Write-Output "upgrade-agent.ps1: warning: the integrity record was not updated; until it is, the agent reports binary:agent as drift: & '$agentExe' integrity -dir '$DataDir' -config '$(Join-Path $DataDir 'agent.json')' -accept -only binary:agent"
     }
+}
+
+# Each key this run placed or replaced is recorded in the agent's
+# integrity record, and no other file is.
+function Save-Keys {
+    if (-not (Test-Path -LiteralPath (Join-Path $DataDir 'integrity.json') -PathType Leaf)) { return }
+    foreach ($key in @(@('rules.pub', $script:rulesPlaced), @('telemetry.pub', $script:telemetryPlaced), @('rules-auto.pub', $script:autoPlaced))) {
+        if ($key[1] -eq '') { continue }
+        & $agentExe integrity -dir $DataDir -config (Join-Path $DataDir 'agent.json') -accept -only "key:$($key[0])" | Out-Null
+    }
+}
+
+# Each key this run placed or replaced is named, so that who reads the
+# output knows which keys of the host are the release's from now on.
+function Write-Keys {
+    if ($script:rulesPlaced -ne '') {
+        Write-Output "upgrade-agent.ps1: $($script:rulesPlaced) the release key, which rules updates are verified with: $(Join-Path $DataDir 'rules.pub')"
+    }
+    if ($script:telemetryPlaced -ne '') {
+        Write-Output "upgrade-agent.ps1: $($script:telemetryPlaced) the key telemetry is sealed to: $(Join-Path $DataDir 'telemetry.pub')"
+    }
+    if ($script:autoPlaced -ne '') {
+        Write-Output "upgrade-agent.ps1: $($script:autoPlaced) the automation key, which automated rules updates are verified with: $(Join-Path $DataDir 'rules-auto.pub')"
+    }
+}
+
+# Puts a key of the release where the agent reads it when the host has
+# none or another one, and answers "placed", "replaced" or "".
+function Set-Key([string] $From, [string] $Name) {
+    $to = Join-Path $DataDir $Name
+    $how = 'placed'
+    if (Test-Path -LiteralPath $to -PathType Leaf) {
+        if ((Get-Sha256 $to) -eq (Get-Sha256 $From)) { return '' }
+        $how = 'replaced'
+    }
+    Copy-Item -LiteralPath $From -Destination $to -Force
+    return $how
 }
 
 # $Swapped: the program at $agentExe is another one than before the stop.
@@ -224,9 +253,11 @@ if ($Rollback) {
 
 # Set by the manifest when one is given, otherwise taken from -Sha256 below.
 $want = ''
-$script:rulesPlaced = $false
-$script:telemetryPlaced = $false
-$script:autoPlaced = $false
+# How each key was put on the host by this run: "placed", "replaced", or
+# "" for one that was left as it is.
+$script:rulesPlaced = ''
+$script:telemetryPlaced = ''
+$script:autoPlaced = ''
 if ($Manifest -ne '') {
     $newExe = Join-Path $BinDir 'agent.exe'
     if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Refuse "agent.exe was not found in $BinDir." }
@@ -244,26 +275,12 @@ if ($Manifest -ne '') {
     # The release key that was just verified against its pin is the key
     # rules updates are verified with (SPEC section 11.6).
     if (Test-Path -LiteralPath $DataDir -PathType Container) {
-        $rulesPub = Join-Path $DataDir 'rules.pub'
-        if (-not (Test-Path -LiteralPath $rulesPub -PathType Leaf) -or (Get-Sha256 $rulesPub) -ne (Get-Sha256 $ReleasePub)) {
-            Copy-Item -LiteralPath $ReleasePub -Destination $rulesPub -Force
-            $script:rulesPlaced = $true
-        }
+        $script:rulesPlaced = Set-Key $ReleasePub 'rules.pub'
         # The same for the key telemetry is sealed to: without it nothing
         # is sent.
-        $telemetryKey = Join-Path $DataDir 'telemetry.pub'
-        if ($telemetryPub -ne '' -and (-not (Test-Path -LiteralPath $telemetryKey -PathType Leaf) -or (Get-Sha256 $telemetryKey) -ne (Get-Sha256 $telemetryPub))) {
-            Copy-Item -LiteralPath $telemetryPub -Destination $telemetryKey -Force
-            $script:telemetryPlaced = $true
-        }
+        if ($telemetryPub -ne '') { $script:telemetryPlaced = Set-Key $telemetryPub 'telemetry.pub' }
         # A release without an automation key leaves the host's file as it is.
-        if ($rulesAutoPub -ne '') {
-            $autoPub = Join-Path $DataDir 'rules-auto.pub'
-            if (-not (Test-Path -LiteralPath $autoPub -PathType Leaf) -or (Get-Sha256 $autoPub) -ne (Get-Sha256 $rulesAutoPub)) {
-                Copy-Item -LiteralPath $rulesAutoPub -Destination $autoPub -Force
-                $script:autoPlaced = $true
-            }
-        }
+        if ($rulesAutoPub -ne '') { $script:autoPlaced = Set-Key $rulesAutoPub 'rules-auto.pub' }
     }
 } elseif ($ReleasePub -ne '') {
     Refuse '-ReleasePub requires -Manifest.'
@@ -279,7 +296,17 @@ $got = Get-Sha256 $newExe
 if ($got -ne $want) { Refuse "$newExe has SHA-256 $got, not the expected $want." }
 $old = Get-Sha256 $agentExe
 if ($old -eq $want) {
-    Write-Output "upgrade-agent.ps1: $agentExe already has that SHA-256. Nothing was changed."
+    # The program is the release's already; a key of the release the host
+    # did not have is in place all the same, recorded and named.
+    if ("$($script:rulesPlaced)$($script:telemetryPlaced)$($script:autoPlaced)" -eq '') {
+        Write-Output "upgrade-agent.ps1: $agentExe already has that SHA-256. Nothing was changed."
+        exit 0
+    }
+    try { Save-Keys } catch {
+        Write-Output "upgrade-agent.ps1: warning: the integrity record was not updated; until it is, the agent reports the keys named below as drift"
+    }
+    Write-Output "upgrade-agent.ps1: $agentExe already has that SHA-256 and was left as it is."
+    Write-Keys
     exit 0
 }
 
@@ -324,6 +351,7 @@ if (Test-Healthy) {
     if (Test-Path -LiteralPath $olderExe) { Remove-Item -LiteralPath $olderExe -Force }
     Show-WeaAgentStatus $agentExe $DataDir
     Write-Output "upgrade-agent.ps1: upgraded. The previous program is kept as $prevExe (-Rollback puts it back)."
+    Write-Keys
     exit 0
 }
 

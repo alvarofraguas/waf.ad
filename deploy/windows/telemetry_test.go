@@ -147,6 +147,41 @@ func TestWindowsSaysWhenTelemetryIsOn(t *testing.T) {
 	}
 }
 
+// The status the scripts print is the agent's own, whole: with the real
+// program it carries the line that says whether automated rules updates
+// are taken on this host.
+func TestWindowsStatusCarriesTheAutomationKeyLine(t *testing.T) {
+	dir := t.TempDir()
+	agent := filepath.Join(t.TempDir(), "agent.exe")
+	if out, err := exec.Command("go", "build", "-o", agent, "web-edge-agent/cmd/agent").CombinedOutput(); err != nil {
+		t.Fatalf("go build agent: %v: %s", err, out)
+	}
+	status := func() string {
+		out, ok := harness(t, fmt.Sprintf("Show-WeaAgentStatus '%s' '%s'", agent, dir), "WEA_T_LOG="+filepath.Join(dir, "icacls.log"))
+		if !ok {
+			t.Fatalf("status:\n%s", out)
+		}
+		return out
+	}
+	if out := status(); !strings.Contains(out, "automation key: none (rules-auto.pub is not there): no automated rules update is taken") {
+		t.Errorf("without the key:\n%s", out)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rules-auto.pub"), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := status(); !strings.Contains(out, "automation key: present") {
+		t.Errorf("with the key:\n%s", out)
+	}
+}
+
 // The installer places the key only as Get-WeaTelemetryKey returned it,
 // after the release was verified.
 func TestWindowsInstallerPlacesTheTelemetryKey(t *testing.T) {
@@ -166,7 +201,7 @@ func TestWindowsInstallerPlacesTheTelemetryKey(t *testing.T) {
 // recorded, and a key the manifest does not list stops the upgrade.
 func TestWindowsUpgradePlacesTheTelemetryKey(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "packsign.exe")
-	release := func(t *testing.T, listKey bool) (h *upgradeHost, args, signed string) {
+	release := func(t *testing.T, listKey, auto bool) (h *upgradeHost, args, signed string) {
 		h = newUpgradeHost(t, filepath.Join("agent", "upgrade-agent.ps1"))
 		if _, err := os.Stat(outside); err != nil {
 			if out, err := exec.Command("go", "build", "-o", outside, "web-edge-agent/cmd/packsign").CombinedOutput(); err != nil {
@@ -180,6 +215,10 @@ func TestWindowsUpgradePlacesTheTelemetryKey(t *testing.T) {
 		h.write(filepath.Join(bin, "telemetry.pub"), fixtureKey)
 		if listKey {
 			lines += fmt.Sprintf("%x  windows-amd64/telemetry.pub\n", sha256.Sum256([]byte(fixtureKey)))
+		}
+		if auto {
+			h.write(filepath.Join(root, "rules-auto.pub"), fixtureKey)
+			lines += fmt.Sprintf("%x  rules-auto.pub\n", sha256.Sum256([]byte(fixtureKey)))
 		}
 		h.write(filepath.Join(root, "SHA256SUMS"), lines)
 		pub, key, err := ed25519.GenerateKey(rand.Reader)
@@ -203,7 +242,7 @@ func TestWindowsUpgradePlacesTheTelemetryKey(t *testing.T) {
 		return string(data)
 	}
 
-	h, args, signed := release(t, true)
+	h, args, signed := release(t, true, false)
 	out, code := h.run(args, signed)
 	if code != 0 || h.version("agent.exe") != "v2" {
 		t.Fatalf("upgrade: exit %d, installed %q\n%s", code, h.version("agent.exe"), out)
@@ -215,7 +254,54 @@ func TestWindowsUpgradePlacesTheTelemetryKey(t *testing.T) {
 		t.Fatalf("the key was not recorded alone:\n%s", log)
 	}
 
-	h, args, signed = release(t, false)
+	// The upgrade names each key it placed, and none it left as it was.
+	data := filepath.Join(h.dir, "data")
+	for _, want := range []string{
+		"placed the release key, which rules updates are verified with: " + filepath.Join(data, "rules.pub"),
+		"placed the key telemetry is sealed to: " + filepath.Join(data, "telemetry.pub"),
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the upgrade does not say %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "automation key") {
+		t.Errorf("a release without an automation key is said to place one:\n%s", out)
+	}
+	// The same program again, on a host whose telemetry key is another:
+	// the key is replaced and recorded, and the upgrade does not say that
+	// nothing was changed. The release key is the host's already.
+	h.write(filepath.Join(data, "telemetry.pub"), "another key\n")
+	os.Remove(filepath.Join(h.dir, "programs.log"))
+	out, code = h.run(args, signed)
+	if code != 0 || placed(h) != fixtureKey {
+		t.Fatalf("the same program with another key on the host: exit %d, key %q\n%s", code, placed(h), out)
+	}
+	if !strings.Contains(out, "replaced the key telemetry is sealed to: "+filepath.Join(data, "telemetry.pub")) || strings.Contains(out, "Nothing was changed") || strings.Contains(out, "the release key") {
+		t.Errorf("the same program with another key on the host:\n%s", out)
+	}
+	if log := h.log("programs.log"); !strings.Contains(log, "-accept -only key:telemetry.pub\n") || strings.Contains(log, "binary:agent") {
+		t.Errorf("the key that was replaced is not recorded alone:\n%s", log)
+	}
+	// And with nothing to place it says so.
+	if out, code = h.run(args, signed); code != 0 || !strings.Contains(out, "Nothing was changed") {
+		t.Errorf("the same release again: exit %d\n%s", code, out)
+	}
+
+	// A release with an automation key: it is placed, recorded and named.
+	h, args, signed = release(t, true, true)
+	data = filepath.Join(h.dir, "data")
+	out, code = h.run(args, signed)
+	if code != 0 || !strings.Contains(out, "placed the automation key, which automated rules updates are verified with: "+filepath.Join(data, "rules-auto.pub")) {
+		t.Errorf("a release with an automation key: exit %d\n%s", code, out)
+	}
+	if key, _ := os.ReadFile(filepath.Join(data, "rules-auto.pub")); string(key) != fixtureKey {
+		t.Errorf("the automation key on the host is %q", key)
+	}
+	if log := h.log("programs.log"); !strings.Contains(log, "-accept -only key:rules-auto.pub\n") {
+		t.Errorf("the automation key is not recorded:\n%s", log)
+	}
+
+	h, args, signed = release(t, false, false)
 	out, code = h.run(args, signed)
 	if code != 1 || !strings.Contains(out, "is not in") || !strings.Contains(out, "Nothing was changed") {
 		t.Fatalf("a key that is not listed: exit %d\n%s", code, out)
