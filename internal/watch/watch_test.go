@@ -354,7 +354,7 @@ func TestRestartKeepsTheRoster(t *testing.T) {
 	one(t, r.sweep(), "host "+hostA+" is back")
 }
 
-// S-42: an enrolled host that flips a condition on every report cannot
+// An enrolled host that flips a condition on every report cannot
 // flood the alert chat. Each host has a small budget of alerts that refills
 // slowly; past it the chat is told once that the host's alerts are held,
 // the changes in between fold into the latest state, and that state is told

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Live finding 2026-12-07: a notifier that opened the notices pipe
+// A notifier that opened the notices pipe
 // and then gave up before opening taps left the agent waiting on taps with
 // notices connected to nobody; with one instance per pipe every later
 // notifier was told "all pipe instances are busy" until the agent restarted.
@@ -125,7 +125,7 @@ func TestPipeCloseEndsAPendingAccept(t *testing.T) {
 	}
 }
 
-// S-43: with no notifier_sid the pipes are not opened for a default account
+// With no notifier_sid the pipes are not opened for a default account
 // (LOCAL SERVICE is shared by other services); the error says what to set.
 func TestEmptyNotifierSIDIsRefused(t *testing.T) {
 	name := fmt.Sprintf(`\\.\pipe\wea-test-nosid-%d`, os.Getpid())

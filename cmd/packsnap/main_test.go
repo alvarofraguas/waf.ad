@@ -104,7 +104,7 @@ func TestBuildRocky(t *testing.T) {
 	}
 }
 
-// S-38: text from an inventory (a host name, a package name) reaches the
+// Text from an inventory (a host name, a package name) reaches the
 // operator's signing terminal escaped: no control sequence, no bidi or line
 // separator rune.
 func TestOutputIsEscaped(t *testing.T) {

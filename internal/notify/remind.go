@@ -73,7 +73,7 @@ func waitsForOperator(m wire.Notice) bool {
 	}
 	for _, id := range m.Offer {
 		switch telegram.Kind(id) {
-		case telegram.Acknowledge, telegram.RemoveRejectAuth, telegram.RemoveBlockIP, telegram.RestoreFile, telegram.UndoInstall:
+		case telegram.Acknowledge, telegram.RemoveRejectAuth, telegram.RemoveBlockIP, telegram.RestoreFile, telegram.UndoInstall, telegram.RefusedWrongly:
 		default:
 			return true
 		}
@@ -325,7 +325,7 @@ func (n *Notifier) remindOne(ctx context.Context, w *waiting, now time.Time) boo
 		return true
 	}
 	// The copy has no button; it names the item the buttons in the host's
-	// chat act on all the same (S-40).
+	// chat act on all the same.
 	offer := make([]telegram.Kind, len(m.Offer))
 	for i, id := range m.Offer {
 		offer[i] = telegram.Kind(id)

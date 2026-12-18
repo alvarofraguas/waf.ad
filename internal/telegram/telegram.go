@@ -38,7 +38,7 @@ const maxPending = 4096
 
 // MaxField bounds one text field of a message, and MaxItemBytes the item a
 // button names. They are the bounds of the local protocol (internal/agent/
-// wire), so a notice the agent may send can always be composed (S-44).
+// wire), so a notice the agent may send can always be composed.
 const (
 	MaxField     = 253
 	MaxItemBytes = MaxField
@@ -47,7 +47,7 @@ const (
 const (
 	// recentUpdates is how many update ids are remembered to refuse a
 	// replayed update. Ids are not ordered: Telegram picks the next one at
-	// random after a week with none (S-41).
+	// random after a week with none.
 	recentUpdates = 1024
 	// updatesKept is how long Telegram keeps an update that was not
 	// fetched. After that long with no update handled, every update this
@@ -91,6 +91,10 @@ const (
 	// PreapproveReboot sets the host setting that lets the host restart by
 	// itself to finish security updates, from this case on.
 	PreapproveReboot Kind = "preapprove_reboot"
+	// RefusedWrongly marks the refusal a case stands for as wrong: the
+	// shape the host kept of the refused value joins the host's telemetry
+	// records (SPEC.md section 6.11). It changes nothing on the host.
+	RefusedWrongly Kind = "refused_wrongly"
 )
 
 type kindInfo struct {
@@ -119,6 +123,7 @@ var kinds = map[Kind]kindInfo{
 	UndoInstall:       {"Undo install", false},
 	RebootHost:        {"Restart host", false},
 	PreapproveReboot:  {"Restart by itself from now on", false},
+	RefusedWrongly:    {"Refused wrongly", false},
 }
 
 // Kinds returns every decision kind in spec order.
@@ -126,7 +131,7 @@ func Kinds() []Kind {
 	return []Kind{Acknowledge, RemoveRejectAuth, ApproveInstall, ApproveRestart,
 		AcceptSigningKey, RetireSigningKey, RemovePersistence, ReturnHost,
 		RemoveBlockIP, RestoreFile, ReleaseHold,
-		ApplyPlan, UndoPlan, ApplyFix, DiscardFix, UndoFix, QuarantineFile, UndoInstall, RebootHost, PreapproveReboot}
+		ApplyPlan, UndoPlan, ApplyFix, DiscardFix, UndoFix, QuarantineFile, UndoInstall, RebootHost, PreapproveReboot, RefusedWrongly}
 }
 
 // Pending is the exact action a button stands for. Every field is chosen by
@@ -261,7 +266,7 @@ func Plain(s string) bool {
 // override or isolate, a zero-width or invisible format rune, a byte order
 // mark, an interlinear annotation, or the replacement character (which is
 // also what a byte that is not UTF-8 decodes to). A name with one of them
-// can break a line, reorder its text, or hide part of itself (S-25).
+// can break a line, reorder its text, or hide part of itself.
 func Hidden(c rune) bool {
 	switch {
 	case c < 0x20, c >= 0x7f && c <= 0x9f:
@@ -407,7 +412,7 @@ func (r *Registry) Waiting() int {
 // update handled, which confirms it and everything Telegram sent before it.
 // It is zero, the earliest update Telegram still holds, before any update
 // was handled and when none was for longer than Telegram keeps one: the
-// next id may then be lower than the last (S-41), and an offset above it
+// next id may then be lower than the last, and an offset above it
 // would confirm it unread.
 func (r *Registry) Offset(now time.Time) int64 {
 	r.mu.Lock()

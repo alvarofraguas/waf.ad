@@ -7,7 +7,8 @@
 // The checks that need Windows itself (a process running as the front door's
 // account is denied notify.env and the pipes, a killed front door is back
 // within five seconds, a thousand forced crashes) are test\Test-Services.ps1,
-// which runs on a lab host or a Windows runner and writes what it measured.
+// which runs on a Windows machine kept for testing or a Windows runner and
+// writes what it measured.
 package windowsdeploy
 
 import (
@@ -87,7 +88,7 @@ func TestServiceSID(t *testing.T) {
 	}
 }
 
-// Finding P-O7: the four programs are services with recovery actions, not
+// The four programs are services with recovery actions, not
 // scheduled tasks.
 func TestProgramsAreServices(t *testing.T) {
 	install, agent := code(read(t, "install.ps1")), code(read(t, filepath.Join("agent", "install-agent.ps1")))
@@ -157,7 +158,7 @@ func TestProgramsAreServices(t *testing.T) {
 	}
 }
 
-// Finding P-O6: the front door and the notifier are different accounts, and
+// The front door and the notifier are different accounts, and
 // neither script gives anything to an account the two could share.
 func TestNoAccessForSharedAccounts(t *testing.T) {
 	install, agent := code(read(t, "install.ps1")), code(read(t, filepath.Join("agent", "install-agent.ps1")))
@@ -216,7 +217,7 @@ func TestNoAccessForSharedAccounts(t *testing.T) {
 	}
 }
 
-// Finding P-O17: every program is started with its capped log file.
+// Every program is started with its capped log file.
 func TestEveryServiceHasALog(t *testing.T) {
 	install, agent := code(read(t, "install.ps1")), code(read(t, filepath.Join("agent", "install-agent.ps1")))
 	if n := strings.Count(install, "'-log-file'"); n != 2 {
@@ -274,7 +275,7 @@ func between(t *testing.T, text, from, to string) string {
 	return text[i+1 : i+j+1]
 }
 
-// Finding P-O6, third acceptance line: install-agent.ps1 refuses a notifier
+// Install-agent.ps1 refuses a notifier
 // account whose SID equals the front door's. The script's own functions and
 // its own account checks are run by PowerShell. Only the host's answers are
 // stubs: the services and tasks it lists, and the SID of an account name.
@@ -378,9 +379,9 @@ Write-Output "ACCEPTED: $sid credential=$credential"
 	}
 }
 
-// Rollout bug 2: non-IIS Windows attach used the front-door health probe to
-// wait for Apache instead of -wait-for-port for the backend (WEA-018/WEA-025
-// regression). The front door must wait for its own backend port to be ready.
+// A Windows attach to a web server other than IIS waits for the backend
+// with -wait-for-port, not with the front door's health probe: the front
+// door waits for its own backend port to be ready.
 func TestFrontDoorWaitsForBackendPort(t *testing.T) {
 	install := code(read(t, "install.ps1"))
 	if !strings.Contains(install, "'-wait-for-port'") {
@@ -388,9 +389,9 @@ func TestFrontDoorWaitsForBackendPort(t *testing.T) {
 	}
 }
 
-// Rollout bug 3: Windows installers and uninstaller could not replace or remove
-// a running program. Every installer that swaps a binary must stop the service
-// first and handle a process that outlives the service stop.
+// Windows does not replace or remove a program that runs. Every installer
+// that swaps a binary stops the service first and handles a process that
+// outlives the service stop.
 func TestInstallersStopBeforeReplace(t *testing.T) {
 	for name, text := range map[string]string{
 		"uninstall.ps1": code(read(t, "uninstall.ps1")),
@@ -412,9 +413,9 @@ func TestInstallersStopBeforeReplace(t *testing.T) {
 	}
 }
 
-// Rollout bug 5: PowerShell 5.1 killed the notifier at its first stderr line
-// under Stop, so there was no log and no enrollment. The notifier must be
-// started directly by the service manager, not through a PowerShell wrapper.
+// PowerShell 5.1 ends a program at its first stderr line under Stop, which
+// leaves no log and no enrollment. The notifier is started directly by the
+// service manager, not through a PowerShell wrapper.
 func TestNotifierStartsWithoutPowerShellWrapper(t *testing.T) {
 	agent := code(read(t, filepath.Join("agent", "install-agent.ps1")))
 	if strings.Contains(agent, "powershell.exe") || strings.Contains(agent, "$starterText") {
@@ -422,11 +423,11 @@ func TestNotifierStartsWithoutPowerShellWrapper(t *testing.T) {
 	}
 }
 
-// Live finding 2026-12-07: icacls resolves "*SID" to an account name
-// and refuses the SID of NT SERVICE\NAME before that service exists, so the
-// first install of the per-port front door accounts stopped half way. Grants
-// and removals for a service account's SID go through Set-SidAccess (the
-// access list API), never icacls.
+// icacls resolves "*SID" to an account name and refuses the SID of
+// NT SERVICE\NAME before that service exists, as on the first install of
+// the per-port front door accounts. Grants and removals for a service
+// account's SID go through Set-SidAccess (the access list API), never
+// icacls.
 func TestServiceSidsAreNotGrantedWithIcacls(t *testing.T) {
 	re := regexp.MustCompile(`icacls\.exe[^\n]*\*\$(\(\$door\.Sid\)|\{?sid\}?)`)
 	for _, name := range []string{"install.ps1", "uninstall.ps1", filepath.Join("agent", "install-agent.ps1"), filepath.Join("agent", "uninstall-agent.ps1")} {
@@ -440,8 +441,8 @@ func TestServiceSidsAreNotGrantedWithIcacls(t *testing.T) {
 	}
 }
 
-// Live finding 2026-12-07: the front door withholds its health
-// answer while it waits for the public port (WEA-050), and the site leaves the
+// The front door withholds its health
+// answer while it waits for the public port, and the site leaves the
 // port only at the move, so an installer that waits for health before the
 // move never moves. Before the move it waits for the health listener to
 // accept; after the move it waits for the full answer and puts the site back
@@ -533,7 +534,7 @@ func TestUninstallRemovesRollbackCopies(t *testing.T) {
 
 // The default probes go to the web server's loopback port. The public port
 // is the front door after the attach, and it refuses Host 127.0.0.1 when the
-// pack lists site hosts (live finding 2026-12-09: setup stopped there).
+// pack lists site hosts, so a probe there would stop setup.
 func TestSetupProbesTheWebServer(t *testing.T) {
 	text := code(read(t, "setup.ps1"))
 	if !strings.Contains(text, `$Probes += "http://127.0.0.1:$($pair.Loopback)/"`) {
@@ -541,5 +542,22 @@ func TestSetupProbesTheWebServer(t *testing.T) {
 	}
 	if strings.Contains(text, `$Probes += "http://127.0.0.1:$($pair.Public)/"`) {
 		t.Error("setup.ps1 still probes the public port")
+	}
+}
+
+// The files of the tree say where a test runs by what the machine is for,
+// and name no place of anybody's own.
+func TestTreeNamesNoPlaceOfItsOwn(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, name := range []string{
+		"deploy/windows/deploy_test.go", "deploy/windows/test/Test-Services.ps1", "scripts/package-linux.sh", "scripts/package-windows.sh",
+	} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if regexp.MustCompile(`(?i)\bla` + `b (host|build)\b`).Match(data) {
+			t.Errorf("%s names such a place", name)
+		}
 	}
 }

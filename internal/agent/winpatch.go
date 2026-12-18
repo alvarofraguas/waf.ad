@@ -17,7 +17,7 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// The Windows installer kinds (SPEC.md section 11, review A3).
+// The Windows installer kinds (SPEC.md section 11).
 //
 // winget: the snapshot names a package id and a version. The agent upgrades
 // that one package to that version and nothing else: a package that is not

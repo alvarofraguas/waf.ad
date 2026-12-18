@@ -394,7 +394,7 @@ func TestSuperviseStartWait(t *testing.T) {
 	}
 }
 
-// S-55: while the front door is up, the supervisor lists the redirect table
+// While the front door is up, the supervisor lists the redirect table
 // and compares it with the record. A table that is gone (a flushed ruleset)
 // or changed is loaded again, with a notice; a table that matches the
 // record is left alone.

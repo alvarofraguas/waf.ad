@@ -25,7 +25,7 @@ const (
 // alone is not the signal. When ready is not nil, the response is withheld
 // until it is true: a front door that is waiting for the port is not healthy.
 // When admit is not nil, a connection it refuses is closed at once and
-// takes no slot (S-16): on the unix socket only root, the supervisor, is
+// takes no slot: on the unix socket only root, the supervisor, is
 // served.
 func serveHealth(l net.Listener, ready *atomic.Bool, admit func(net.Conn) bool) {
 	slots := make(chan struct{}, healthConns)

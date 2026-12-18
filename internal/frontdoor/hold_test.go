@@ -41,7 +41,7 @@ func (c *client) readReply() reply {
 	return reply{Status: resp.StatusCode, Header: resp.Header, Body: string(body), Err: err}
 }
 
-// Review S-08: a Content-Length is a claim. The hold is taken as the bytes
+// A Content-Length is a claim. The hold is taken as the bytes
 // arrive, not for the whole claimed length.
 func TestHoldTakenAsBytesArrive(t *testing.T) {
 	s := newSite(t, nil)
@@ -54,7 +54,7 @@ func TestHoldTakenAsBytesArrive(t *testing.T) {
 	}
 }
 
-// Review S-08: one source takes only its share of the hold; another source
+// One source takes only its share of the hold; another source
 // still has its bodies held and read.
 func TestHoldSourceShare(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) { p.Site.Thresholds["hold-source-bytes"] = 32 << 10 })
@@ -76,7 +76,7 @@ func TestHoldSourceShare(t *testing.T) {
 	want(t, s.do(srcA, post("/login", "application/x-www-form-urlencoded", []byte("username=alice&password=x"))), 503)
 }
 
-// Review S-08: a body still arriving after hold-seconds gives its hold back:
+// A body still arriving after hold-seconds gives its hold back:
 // it is streamed, or refused on a path that refuses bodies it cannot hold.
 func TestHoldDeadline(t *testing.T) {
 	s := newSite(t, nil)
@@ -111,7 +111,7 @@ func TestHoldDeadline(t *testing.T) {
 	}
 }
 
-// Review S-08: a path whose body the front door reads for more than patterns
+// A path whose body the front door reads for more than patterns
 // (login, forbidden fields) refuses a body it cannot hold by default; the
 // site may let such bodies stream; a path marked upload always streams.
 func TestCheckedPathsRefuseUnheldBodies(t *testing.T) {
@@ -136,8 +136,8 @@ func TestCheckedPathsRefuseUnheldBodies(t *testing.T) {
 	want(t, s.do(srcA, post("/login", form, []byte("username=alice&password=x"))), 503)
 	s.srv.Hold().Release(s.cfg.HoldTotal)
 
-	// Room for the body but not for the copy its fields are read into
-	// (review S-14): the body goes on unread, or is refused on a checked
+	// Room for the body but not for the copy its fields are read into:
+	// the body goes on unread, or is refused on a checked
 	// path, and a pattern found at its end is still refused.
 	if !s.srv.Hold().Reserve(s.cfg.HoldTotal - 32<<10) {
 		t.Fatal("could not fill the hold")

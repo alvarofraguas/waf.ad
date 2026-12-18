@@ -1,0 +1,9 @@
+# Commands that are also ordinary words: kept in the place of a command only
+# with an argument written as one, or as the whole of a substitution.
+arp
+for
+php
+route
+set
+tree
+where

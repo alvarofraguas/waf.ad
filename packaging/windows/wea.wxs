@@ -78,6 +78,11 @@
         <File Id="FileSha256Sums" Name="SHA256SUMS" Source="$(var.ReleaseDir)/SHA256SUMS" KeyPath="yes" />
         <File Id="FileSha256SumsSig" Name="SHA256SUMS.sig" Source="$(var.ReleaseDir)/SHA256SUMS.sig" />
         <File Id="FileReleasePub" Name="release.pub" Source="$(var.ReleaseDir)/release.pub" />
+        <!-- The two public keys the signed manifest lists: the installer
+             looks for the first beside the programs and for the second
+             beside the manifest, and both are this folder. -->
+        <File Id="FileTelemetryPub" Name="telemetry.pub" Source="$(var.BinDir)/telemetry.pub" />
+        <File Id="FileRulesAutoPub" Name="rules-auto.pub" Source="$(var.ReleaseDir)/rules-auto.pub" />
       </Component>
     </DirectoryRef>
 

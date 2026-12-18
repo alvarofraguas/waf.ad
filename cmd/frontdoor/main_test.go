@@ -290,7 +290,7 @@ type peerConn struct {
 
 func (c peerConn) RemoteAddr() net.Addr { return c.remote }
 
-// WEA-040: a web server that accepts the connection and then says nothing
+// A web server that accepts the connection and then says nothing
 // does not hold the request. The TLS handshake has a deadline, the dial
 // fails inside it, and the client is answered 502.
 func TestBackendHandshakeTimesOut(t *testing.T) {

@@ -422,7 +422,7 @@ func TestParseUpdatesRefuses(t *testing.T) {
 	}
 }
 
-// S-40: the message names the exact item a button approves, so the operator
+// The message names the exact item a button approves, so the operator
 // can compare it before the tap: the signing key id, the package and its
 // version, the persistence item.
 func TestComposeShowsTheItemTheButtonApproves(t *testing.T) {
@@ -455,7 +455,7 @@ func TestComposeShowsTheItemTheButtonApproves(t *testing.T) {
 	}
 }
 
-// S-25: a notice field with a bidi override, a line or paragraph separator
+// A notice field with a bidi override, a line or paragraph separator
 // or a C1 control is not plain text; Visible writes such runes out.
 func TestHiddenRunesAreNotPlainAndVisibleWritesThemOut(t *testing.T) {
 	r := newRegistry(t)
@@ -483,7 +483,7 @@ func TestHiddenRunesAreNotPlainAndVisibleWritesThemOut(t *testing.T) {
 	}
 }
 
-// S-41: Telegram picks the next update id at random after a quiet week, so
+// Telegram picks the next update id at random after a quiet week, so
 // it can be lower than the last one. A tap with such an id still counts; a
 // repeated id is still a replay; and after a gap longer than Telegram keeps
 // updates, the offset does not skip the new, lower ids.

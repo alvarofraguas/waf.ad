@@ -1231,7 +1231,7 @@ func TestTLSWithoutH2IsHTTP1(t *testing.T) {
 	}
 }
 
-// Live finding: an HTTP/1.0 client that asks to keep the connection is told
+// An HTTP/1.0 client that asks to keep the connection is told
 // it is kept, with a length, and the connection is.
 func TestHTTP10KeepAlive(t *testing.T) {
 	s := newSite(t, nil)

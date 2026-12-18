@@ -22,7 +22,7 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// Production-readiness audit P-C8 (WEA-049): the front door records the pack
+// The front door records the pack
 // it put in force, keeps a copy of it, starts on that copy when the pack
 // file it was given cannot be loaded, and keeps its sequence floor across a
 // restart.
@@ -362,7 +362,7 @@ func TestSequenceFloorSurvivesRestart(t *testing.T) {
 	}
 }
 
-// S-19: at start, a pack file with the sequence number of the pack last in
+// At start, a pack file with the sequence number of the pack last in
 // force but other contents is refused, as it is on a reload; the front door
 // starts on the kept copy of the pack in force.
 func TestStartRefusesAnotherPackWithTheRecordedSequence(t *testing.T) {

@@ -65,6 +65,14 @@ type extra struct {
 	Detail string `json:"detail,omitempty"`
 	// Posture is the key of the posture record the case stands for.
 	Posture string `json:"posture,omitempty"`
+	// RefusedWhere is the place of the value a pattern rule refused, and
+	// Refused the name the shape of that value is kept under (misses.go).
+	// The value itself is not kept anywhere.
+	RefusedWhere string `json:"refused_where,omitempty"`
+	Refused      string `json:"refused,omitempty"`
+	// Wrong is set when the operator marked the refusal as wrong, so the
+	// case offers that once.
+	Wrong bool `json:"wrong,omitempty"`
 	// Fix is the code fix the case holds.
 	Fix *fixRecord `json:"fix,omitempty"`
 	// PrevVersion is the version that was installed before an auto or
@@ -163,6 +171,8 @@ type savedState struct {
 	CVE cveState `json:"cve,omitzero"`
 	// Rules is the state of the rules updates (rules.go).
 	Rules rulesState `json:"rules,omitzero"`
+	// RulesAuto is the state of the automated rules updates.
+	RulesAuto rulesState `json:"rules_auto,omitzero"`
 	// DroppedHits counts the hits that were not filed because the book held
 	// its limit of cases.
 	DroppedHits uint64 `json:"dropped_hits,omitempty"`

@@ -1,0 +1,16 @@
+cmdi
+deser
+ldap
+nosql
+rfi
+scanner
+secretfile
+sqli
+ssi
+ssrf
+ssti
+traversal
+webshell
+xpath
+xss
+xxe

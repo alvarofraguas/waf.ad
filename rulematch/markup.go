@@ -1,10 +1,4 @@
-package frontdoor
-
-import (
-	"strings"
-
-	"web-edge-agent/internal/pack"
-)
+package rulematch
 
 // The markup view. A pattern for a tag is a few literal bytes, "<img " or
 // "<meta http-equiv", and HTML lets the same tag be written in more ways
@@ -41,10 +35,10 @@ import (
 // tagNameMax is the longest tag name the view keeps to write again.
 const tagNameMax = 16
 
-// markupPrefix is the category whose patterns are matched on the markup
-// view whether or not they hold a tag (an event handler attribute holds
-// none).
-const markupPrefix = "xss."
+// markupFamily is the family whose patterns are matched on the markup view
+// whether or not they hold a tag (an event handler attribute holds none).
+// The family of a pattern is read from its id (Family).
+const markupFamily = "xss"
 
 const (
 	mText        = iota // outside a tag
@@ -123,7 +117,7 @@ func (r *tagReader) attribute(dst []byte, c byte) []byte {
 }
 
 // read appends the markup view of src to dst. It always reads all of src;
-// the signature is that of a transform.
+// the signature is that of a Transform.
 func (r *tagReader) read(dst, src []byte, _ bool) ([]byte, int) {
 	for _, c := range src {
 		switch r.state {
@@ -297,8 +291,8 @@ func tagBare(v []byte) string {
 // markupPattern is pattern p written for the markup view, or nil when the
 // pattern is not matched there: it is not of the markup category and holds
 // no tag, or nothing but white space is left of it.
-func markupPattern(p pack.Pattern) []byte {
-	if !strings.HasPrefix(p.ID, markupPrefix) {
+func markupPattern(p Pattern) []byte {
+	if Family(p.ID) != markupFamily {
 		tag := false
 		for i := 0; i+1 < len(p.Match); i++ {
 			if c := p.Match[i+1] | 0x20; p.Match[i] == '<' && c >= 'a' && c <= 'z' {

@@ -1,0 +1,23 @@
+# Names of tools as a client names itself: kept before "/" and a version
+# number, between "(" and ")", or at the start of the value before a
+# version. A name of several words is kept between the marks of a comment.
+acunetix
+arachni
+dirbuster
+feroxbuster
+gobuster
+havij
+hydra
+masscan
+nessus
+netsparker
+nikto
+nmap
+nmap scripting engine
+nuclei
+openvas
+sqlmap
+wfuzz
+whatweb
+wpscan
+zgrab

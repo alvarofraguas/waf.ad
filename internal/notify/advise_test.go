@@ -41,6 +41,10 @@ func updatesFixture(t *testing.T, name string) string {
 	return string(data)
 }
 
+// redirectsTo starts the body of an address that answers with a redirect to
+// what follows it.
+const redirectsTo = "redirect:"
+
 func newSources(t *testing.T) *sources {
 	t.Helper()
 	s := &sources{t: t, down: map[string]bool{}, body: map[string]string{
@@ -72,6 +76,11 @@ func newSources(t *testing.T) *sources {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if to, ok := strings.CutPrefix(body, redirectsTo); ok {
+			// The address answers with a redirect.
+			http.Redirect(w, r, to, http.StatusFound)
+			return
+		}
 		w.Write([]byte(body))
 	}))
 	t.Cleanup(s.srv.Close)
@@ -94,6 +103,9 @@ func adviser(t *testing.T, s *sources, now *time.Time) (*Notifier, *bytes.Buffer
 		t.Fatal(err)
 	}
 	n.advice.kev, n.advice.dsa, n.advice.dla, n.advice.ubuntu = s.srv.URL+"/kev.json", s.srv.URL+"/DSA/list", s.srv.URL+"/DLA/list", s.srv.URL+"/notices.json"
+	// Nothing in a test reaches the project's own addresses.
+	n.advice.rulesOwn, n.advice.rules, n.advice.telemetry = s.srv.URL+"/v1/rules", s.srv.URL+"/core.rules", s.srv.URL+"/v1/batch"
+	n.advice.rulesAuto = s.srv.URL + "/v1/rules-auto"
 	return n, log
 }
 

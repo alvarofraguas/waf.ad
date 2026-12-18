@@ -263,7 +263,7 @@ func TestPosturePlanTheFrontDoorRefuses(t *testing.T) {
 	}
 }
 
-// The live finding: a web server service whose every process runs as root
+// A web server service whose every process runs as root
 // (Linux) or whose account is LocalSystem (Windows) is reported, once, and
 // nothing is changed for it.
 func TestServiceRunningAsRootIsReportedOnly(t *testing.T) {

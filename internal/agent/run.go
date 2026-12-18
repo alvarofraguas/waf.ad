@@ -25,7 +25,7 @@ type notifierListener interface {
 }
 
 // errPeerRefused is the error Accept returns for a connection whose peer is
-// not one the socket is for (S-43). The connection is closed; the listener
+// not one the socket is for. The connection is closed; the listener
 // goes on, and Run logs the refusal.
 var errPeerRefused = errors.New("notifier socket: connection refused")
 
@@ -55,12 +55,15 @@ type runStatus struct {
 	Drift     []string `json:"drift,omitempty"`
 	// Rings holds, per site, what the front door's ring last showed.
 	Rings map[string]RingRate `json:"rings,omitempty"`
+	// AutoRules is what the front doors last said of the patterns of the
+	// automated rules update; nil when none is in force.
+	AutoRules *AutoRulesStatus `json:"auto_rules,omitempty"`
 }
 
 // runStatus returns what "agent run" writes for "agent status".
 func (a *Agent) runStatus(now time.Time) runStatus {
 	return runStatus{PID: a.env.pid(), At: now.UTC(), NotifierConnected: a.link != nil, NotifierSending: a.link != nil && a.sending,
-		Version: build.Stamp(), BinaryHash: a.binaryHash, Integrity: a.Heartbeat(now).Integrity, Drift: a.drift, Rings: a.rates}
+		Version: build.Stamp(), BinaryHash: a.binaryHash, Integrity: a.Heartbeat(now).Integrity, Drift: a.drift, Rings: a.rates, AutoRules: a.autoRules}
 }
 
 // Tick is one pass of the agent. slow also runs the passes that read a log
@@ -72,6 +75,7 @@ func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 	a.watchCgroups(ctx, now)
 	a.retain(now)
 	a.PollHits(now)
+	a.pollMisses(ctx, now, slow)
 	a.pollFeed(ctx, now)
 	a.expireWatching(now)
 	a.endBlocks(ctx, now)
@@ -86,7 +90,9 @@ func (a *Agent) Tick(ctx context.Context, now time.Time, slow bool) {
 		a.checkReleases(ctx, now)
 		a.watchFixes(ctx, now)
 		a.measureRings(now)
+		a.pollProbation(now)
 		a.recheckEgressSIDs(ctx, now)
+		a.pollSending(ctx, now)
 	}
 	every := a.cfg.checksEvery()
 	if every <= 0 {
@@ -123,7 +129,7 @@ type lineFrom struct {
 	eof  bool
 }
 
-// The lines a notifier sends are metered (S-43): each costs one unit, and a
+// The lines a notifier sends are metered: each costs one unit, and a
 // line longer than wire.MaxLine one more per MaxLine it holds. meterBurst
 // units are taken at once, then meterRate a second. A notifier sends a few
 // lines a minute (acks, taps, drafts); one that sends more is read more
@@ -322,6 +328,17 @@ func Status(dir string, w io.Writer, now time.Time) error {
 	fmt.Fprintf(w, "host: %s\n", orDash(host.Host))
 	fmt.Fprintf(w, "host state: %s\n", orDash(host.State))
 	fmt.Fprintf(w, "pack sequence: %s\n", sequence)
+	if u, err := RulesInForce(dir); err == nil && u != nil {
+		fmt.Fprintf(w, "rules update: %d\n", u.Sequence)
+	}
+	if u, err := AutoRulesInForce(dir); err == nil && u != nil {
+		line := fmt.Sprintf("automated rules update: %d", u.Sequence)
+		var run runStatus
+		if ok, _ := readJSON(filepath.Join(dir, FileRun), &run); ok && run.AutoRules != nil && run.AutoRules.Sequence == u.Sequence {
+			line += " (" + run.AutoRules.String() + ")"
+		}
+		fmt.Fprintln(w, line)
+	}
 	fmt.Fprintf(w, "open cases: %d\n", open)
 	for _, s := range cases.States() {
 		if counts[s] > 0 {
@@ -362,6 +379,8 @@ func Status(dir string, w io.Writer, now time.Time) error {
 		fmt.Fprintf(w, "notices waiting: %d\n", len(out.Entries))
 		fmt.Fprintf(w, "notices dropped: %d\n", out.Dropped)
 	}
+	printSending(dir, w, now)
+	printAutoKey(dir, w)
 	fmt.Fprintf(w, "cases held: %d\n", len(st.Cases))
 	fmt.Fprintf(w, "hits dropped at the case limit: %d\n", st.DroppedHits)
 	return nil

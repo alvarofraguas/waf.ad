@@ -57,18 +57,19 @@ msi_version="$major.$minor.$build"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The deploy scripts a package carries come from this checkout: they must be
-# the tag's. --test-build skips this for a lab build of an unreleased tree.
+# the tag's. --test-build skips this for a test build of an unreleased tree.
 if ((!test_build)); then
-	git -C "$root" rev-parse -q --verify "$version^{commit}" >/dev/null || die "no tag $version here (--test-build for a lab build)"
+	git -C "$root" rev-parse -q --verify "$version^{commit}" >/dev/null || die "no tag $version here (--test-build for a test build)"
 	git -C "$root" diff --quiet "$version" -- deploy ||
-		die "deploy/ differs from $version; check out the tag (--test-build for a lab build)"
+		die "deploy/ differs from $version; check out the tag (--test-build for a test build)"
 fi
 dist=$(cd "$dist" && pwd) || die "no directory $dist"
 out=${out:-$dist/packages}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 bin="$dist/windows-amd64"
-for f in "$bin/frontdoor.exe" "$bin/attach.exe" "$bin/agent.exe" "$bin/packsign.exe" "$dist/SHA256SUMS" "$dist/SHA256SUMS.sig" "$dist/release.pub"; do
+for f in "$bin/frontdoor.exe" "$bin/attach.exe" "$bin/agent.exe" "$bin/packsign.exe" "$dist/SHA256SUMS" "$dist/SHA256SUMS.sig" "$dist/release.pub" \
+	"$bin/telemetry.pub" "$dist/rules-auto.pub"; do
 	[[ -f $f ]] || die "$f is missing"
 done
 # Whether the signature verifies is for the signer to check, against the

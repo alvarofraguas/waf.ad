@@ -363,3 +363,14 @@ func quoteOperator(v []byte) bool {
 	}
 	return false
 }
+
+// pathShapeRule reports a rule of the front door that reads the shape of a
+// path: with the rules of fieldShapes, the shape rules a message of
+// telemetry may name (batch.ShapeRules).
+func pathShapeRule(rule string) bool {
+	switch rule {
+	case RulePathDots, RulePathCookieless, RulePathSeparator, RulePathLong, RulePathQuote:
+		return true
+	}
+	return false
+}

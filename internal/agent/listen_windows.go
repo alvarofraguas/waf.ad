@@ -80,8 +80,7 @@ func connectPipe(h syscall.Handle) error {
 // pairTimeout bounds the wait for a notifier's second pipe (taps) after it
 // opened the first (notices). A notifier that gave up between the two must
 // not leave the notices pipe connected to nobody: with one instance, every
-// later notifier would then be told "all pipe instances are busy" for ever
-// (live finding, 2026-12-07).
+// later notifier would then be told "all pipe instances are busy" for ever.
 var pairTimeout = 5 * time.Second
 
 type pipeListener struct {
@@ -130,7 +129,7 @@ func (l *pipeListener) Accept() (io.ReadWriteCloser, error) {
 		// A client that opened and closed the pipe before this call leaves
 		// it "being closed" (ERROR_NO_DATA). Until it is disconnected every
 		// retry gets the same error and every client "all pipe instances
-		// are busy" (live finding, 2026-12-07).
+		// are busy".
 		procDisconnectNamedPipe.Call(uintptr(l.out))
 		l.idle <- struct{}{}
 		return nil, err
@@ -196,7 +195,7 @@ func listenNotifier(dir string, cfg *Config) (notifierListener, error) {
 	if sid == "" {
 		// No default account (it was LOCAL SERVICE, which every service
 		// that runs as it shares): the pipes are for the notifier's own
-		// account only, and agent.json must name it (S-43).
+		// account only, and agent.json must name it.
 		return nil, errors.New("notifier_sid is not set in agent.json: the notifier pipes are not opened; set it to the SID of the notifier's service account (install-agent.ps1 writes it)")
 	}
 	if !sidRE.MatchString(sid) {

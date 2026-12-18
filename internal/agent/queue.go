@@ -91,7 +91,7 @@ func readQueue(r io.ReaderAt, size int64, cursor uint64, limit int) (recs []fron
 	}
 	written := le.Uint64(head[offNext:])
 	// The "next" word is the writer's, and is checked against the slots
-	// before it moves the cursor (S-20): it may not run ahead of the
+	// before it moves the cursor: it may not run ahead of the
 	// records the slots hold, and it may go back only for a queue that
 	// was really laid out again.
 	if err := checkNext(r, slots, slotSize, written, cursor > written); err != nil {

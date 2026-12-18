@@ -20,6 +20,13 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
+// Stand-ins for the two public keys of a release: the script copies and
+// compares them and never reads one.
+const (
+	fixtureTelemetryKey = "a fixture, not the telemetry key\n"
+	fixtureAutoKey      = "a fixture, not the automation key\n"
+)
+
 // publishFixture is an operator's build directory, the draft release the CI
 // job left (served by a stand-in for gh), and a stand-in for osslsigncode
 // that says every program verifies. Nothing is contacted.
@@ -62,6 +69,9 @@ func newPublishFixture(t *testing.T) *publishFixture {
 		"linux-amd64/agent": "agent amd64", "linux-amd64/frontdoor": "frontdoor amd64",
 		"linux-arm64/agent": "agent arm64", "linux-arm64/frontdoor": "frontdoor arm64",
 		"windows-amd64/agent.exe": "agent windows", "windows-amd64/frontdoor.exe": "frontdoor windows",
+		// The two public keys of a release, as scripts/release.sh ships them.
+		"linux-amd64/telemetry.pub": fixtureTelemetryKey, "linux-arm64/telemetry.pub": fixtureTelemetryKey,
+		"windows-amd64/telemetry.pub": fixtureTelemetryKey, "rules-auto.pub": fixtureAutoKey,
 		"deploy/linux/install.sh": "#!/bin/sh\n", "RELEASE": "tag " + publishTag + "\n", "sbom.cdx.json": "{}\n",
 	}
 	var names []string
@@ -91,7 +101,8 @@ func newPublishFixture(t *testing.T) *publishFixture {
 	// The draft: the Linux manifest and one archive per Linux target.
 	writeFile(t, filepath.Join(f.draft, "SHA256SUMS"), linux.String(), 0o644)
 	for _, target := range []string{"linux-amd64", "linux-arm64"} {
-		content := map[string]string{"RELEASE": files["RELEASE"], "sbom.cdx.json": files["sbom.cdx.json"], "SHA256SUMS": linux.String()}
+		content := map[string]string{"RELEASE": files["RELEASE"], "sbom.cdx.json": files["sbom.cdx.json"], "SHA256SUMS": linux.String(),
+			"rules-auto.pub": files["rules-auto.pub"]}
 		for name, text := range files {
 			if strings.HasPrefix(name, target+"/") {
 				content[name] = text
@@ -155,7 +166,7 @@ func (f *publishFixture) published() bool {
 	return strings.Contains(string(data), "edit") || strings.Contains(string(data), "upload")
 }
 
-// S-50: the archives people download are covered by a release signature
+// The archives people download are covered by a release signature
 // (SHA256SUMS.archives.sig), and the archives the CI job left in the draft
 // are checked file by file against the operator's signed build before
 // anything is published.
@@ -178,6 +189,32 @@ func TestPublishSignsTheArchivesAndChecksTheDraft(t *testing.T) {
 		for _, name := range []string{"linux-amd64", "linux-arm64", "windows-amd64"} {
 			if !strings.Contains(string(sums), "web-edge-agent-"+publishTag+"-"+name+".tar.gz") {
 				t.Errorf("SHA256SUMS.archives does not cover the %s archive:\n%s", name, sums)
+			}
+		}
+		// The Windows archive holds both public keys where the installer
+		// looks for them, and the automation key is published by itself too.
+		listing, err := exec.Command("tar", "-tzf", filepath.Join(uploaded, "web-edge-agent-"+publishTag+"-windows-amd64.tar.gz")).CombinedOutput()
+		if err != nil {
+			t.Fatalf("the Windows archive: %v\n%s", err, listing)
+		}
+		for _, want := range []string{"windows-amd64/telemetry.pub", "rules-auto.pub", "SHA256SUMS", "SHA256SUMS.sig"} {
+			if !strings.Contains("\n"+string(listing), "\n"+want+"\n") {
+				t.Errorf("the Windows archive has no %s:\n%s", want, listing)
+			}
+		}
+		if data, err := os.ReadFile(filepath.Join(uploaded, "rules-auto.pub")); err != nil || string(data) != fixtureAutoKey {
+			t.Errorf("rules-auto.pub was not uploaded as the build has it: %v", err)
+		}
+	})
+
+	t.Run("a build directory without a public key of the release", func(t *testing.T) {
+		for _, gone := range []string{"rules-auto.pub", "windows-amd64/telemetry.pub"} {
+			f := newPublishFixture(t)
+			if err := os.Remove(filepath.Join(f.dir, filepath.FromSlash(gone))); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := f.run("--sign", f.key); err == nil || f.published() || !strings.Contains(out, "not a build of scripts/release.sh") {
+				t.Fatalf("published without %s: %v\n%s", gone, err, out)
 			}
 		}
 	})
@@ -204,18 +241,23 @@ func TestPublishSignsTheArchivesAndChecksTheDraft(t *testing.T) {
 		change func(c map[string]string)
 		want   string
 	}{
-		"a program in the draft archive differs": {func(c map[string]string) { c["linux-amd64/agent"] = "something else" }, "is not the file of this build"},
-		"the draft archive holds an extra file":  {func(c map[string]string) { c["linux-amd64/extra"] = "x" }, "is not the file of this build"},
-		"the draft archive lacks a program":      {func(c map[string]string) { delete(c, "linux-amd64/frontdoor") }, "the signed SHA256SUMS lists"},
-		"the draft archive's SHA256SUMS differs": {func(c map[string]string) { c["SHA256SUMS"] = "0  x\n" }, "is not the draft's"},
-		"the draft archive holds another file":   {func(c map[string]string) { c["notes.txt"] = "x" }, "which is not part of"},
+		"a program in the draft archive differs":     {func(c map[string]string) { c["linux-amd64/agent"] = "something else" }, "is not the file of this build"},
+		"the draft archive holds an extra file":      {func(c map[string]string) { c["linux-amd64/extra"] = "x" }, "is not the file of this build"},
+		"the draft archive lacks a program":          {func(c map[string]string) { delete(c, "linux-amd64/frontdoor") }, "the signed SHA256SUMS lists"},
+		"the draft archive's SHA256SUMS differs":     {func(c map[string]string) { c["SHA256SUMS"] = "0  x\n" }, "is not the draft's"},
+		"the draft archive holds another file":       {func(c map[string]string) { c["notes.txt"] = "x" }, "which is not part of"},
+		"the draft archive lacks the telemetry key":  {func(c map[string]string) { delete(c, "linux-amd64/telemetry.pub") }, "the signed SHA256SUMS lists"},
+		"the draft archive lacks the automation key": {func(c map[string]string) { delete(c, "rules-auto.pub") }, "lacks rules-auto.pub"},
+		"the draft archive's automation key differs": {func(c map[string]string) { c["rules-auto.pub"] = "another key\n" }, "is not the file of this build"},
+		"the draft archive's telemetry key differs":  {func(c map[string]string) { c["linux-amd64/telemetry.pub"] = "another key\n" }, "is not the file of this build"},
 	} {
 		change, want := c.change, c.want
 		t.Run(name, func(t *testing.T) {
 			f := newPublishFixture(t)
 			sums, _ := os.ReadFile(filepath.Join(f.draft, "SHA256SUMS"))
 			content := map[string]string{"RELEASE": "tag " + publishTag + "\n", "sbom.cdx.json": "{}\n", "SHA256SUMS": string(sums),
-				"linux-amd64/agent": "agent amd64", "linux-amd64/frontdoor": "frontdoor amd64"}
+				"linux-amd64/agent": "agent amd64", "linux-amd64/frontdoor": "frontdoor amd64",
+				"linux-amd64/telemetry.pub": fixtureTelemetryKey, "rules-auto.pub": fixtureAutoKey}
 			change(content)
 			f.archive("linux-amd64", content)
 			if out, err := f.run("--sign", f.key); err == nil || f.published() || !strings.Contains(out, want) {
@@ -233,7 +275,7 @@ func TestPublishSignsTheArchivesAndChecksTheDraft(t *testing.T) {
 	})
 }
 
-// S-57: "release.sh --sign" signs with the packsign of the build or one
+// "release.sh --sign" signs with the packsign of the build or one
 // built from the tree, never with a packsign found on PATH.
 func TestReleaseSignsWithItsOwnPacksign(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release.sh"))

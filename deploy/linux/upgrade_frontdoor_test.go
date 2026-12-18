@@ -349,9 +349,9 @@ func readLog(t *testing.T, path string) string {
 	return string(data)
 }
 
-// The rc.17 rollout: after upgrade-frontdoor.sh the agent reported the two
-// programs as drift until "integrity -accept". The script now records the
-// programs it replaced, and only those.
+// After upgrade-frontdoor.sh the integrity record holds the two programs as
+// they are now: the script records the programs it replaced, and only
+// those, so the agent reports no drift for the upgrade.
 func TestUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 	h := newUpgradeHost(t)
 	agentArgs, log := h.withAgent()
@@ -398,7 +398,7 @@ func TestUpgradeFrontdoorRecordsIntegrity(t *testing.T) {
 	}
 }
 
-// S-51: after a package upgrade the new programs are already in place, so
+// After a package upgrade the new programs are already in place, so
 // the hashes match and the script used to stop there: the services kept
 // running the old programs. --restart restarts and checks them.
 func TestUpgradeFrontdoorRestartWhenAlreadyInPlace(t *testing.T) {

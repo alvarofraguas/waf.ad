@@ -7,7 +7,7 @@ import (
 )
 
 func TestRulesMessages(t *testing.T) {
-	line, err := EncodeRulesGet(4, 12)
+	line, err := EncodeRulesGet(4, 12, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,19 @@ func TestRulesMessages(t *testing.T) {
 	if _, err := DecodeFromNotifier(bytes.TrimSpace(line)); err == nil {
 		t.Fatal("the agent's question was read as an answer")
 	}
-	if _, err := EncodeRulesGet(0, 1); err == nil {
+	// The question for the automated update says so, and only then.
+	if bytes.Contains(line, []byte("auto")) {
+		t.Fatalf("the question for the release update: %s", line)
+	}
+	line, err = EncodeRulesGet(5, 40, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err = DecodeFromAgent(bytes.TrimSpace(line))
+	if q, ok := m.(RulesGet); err != nil || !ok || q.ID != 5 || q.Have != 40 || !q.Auto {
+		t.Fatalf("rulesget for the automated update: %+v, %v", m, err)
+	}
+	if _, err := EncodeRulesGet(0, 1, false); err == nil {
 		t.Fatal("a question with no id")
 	}
 

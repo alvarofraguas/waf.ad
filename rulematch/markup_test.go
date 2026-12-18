@@ -1,9 +1,7 @@
-package frontdoor
+package rulematch
 
 import (
 	"testing"
-
-	"web-edge-agent/internal/pack"
 )
 
 func TestMarkupViewReadsATagAsAParserDoes(t *testing.T) {
@@ -67,18 +65,18 @@ func TestMarkupViewReadsATagAsAParserDoes(t *testing.T) {
 // Tag patterns hold for every way HTML lets the tag be written, in the
 // query, in a form body and in a body cut into small windows.
 func TestTagPatternsHoldForEverySpelling(t *testing.T) {
-	var patterns []pack.Pattern
+	var patterns []Pattern
 	for id, match := range map[string]string{
 		"xss.fixture-space": "<fixa ", "xss.fixture-attr": "<fixb data-x", "xss.fixture-bare": "<fixc>",
 		"xss.fixture-handler": " onfixture=", "other.fixture-tag": "<fixd data-y",
 	} {
-		patterns = append(patterns, pack.Pattern{ID: id + "-query", Where: "query", Match: []byte(match)},
-			pack.Pattern{ID: id + "-body", Where: "body", Match: []byte(match)})
+		patterns = append(patterns, Pattern{ID: id + "-query", Where: "query", Match: []byte(match)},
+			Pattern{ID: id + "-body", Where: "body", Match: []byte(match)})
 	}
 	m := NewMatcher(patterns)
 	hit := func(value string) map[string]bool {
 		found := map[string]bool{}
-		for _, h := range m.MatchHead(&Request{Method: "GET", Path: "/a", RawQuery: "v=" + escapeValue(value)}) {
+		for _, h := range m.MatchHead(&Head{Method: "GET", Path: "/a", RawQuery: "v=" + escapeValue(value)}) {
 			found[h.ID] = true
 		}
 		for _, window := range []int{1 << 16, 3} {

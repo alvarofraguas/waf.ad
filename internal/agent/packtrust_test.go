@@ -48,7 +48,7 @@ func offer(t *testing.T, raw []byte) string {
 	return file
 }
 
-// S-30: the host's own configuration says how many operators must sign a
+// The host's own configuration says how many operators must sign a
 // pack (both parts). The default of 1 changes nothing.
 func TestPackSignaturesSettingRequiresCosign(t *testing.T) {
 	f := newFixture(t)
@@ -124,7 +124,7 @@ func TestPackSignaturesAboveAcceptedKeysSaysSo(t *testing.T) {
 	}
 }
 
-// S-31: "agent restore" of an older backup does not bring back a key the
+// "agent restore" of an older backup does not bring back a key the
 // operator retired since, does not lower the sequence floor, and does not
 // lower the number of signatures a new pack needs.
 func TestRestoreKeepsRetirementsAndFloor(t *testing.T) {
@@ -189,7 +189,7 @@ func TestRestoreOntoEmptyDirectory(t *testing.T) {
 	}
 }
 
-// S-37: the pack lock is held by the operating system for as long as its
+// The pack lock is held by the operating system for as long as its
 // holder lives. An old lock file does not let a second writer in while the
 // first still holds it, and a file left by a writer that died is no lock.
 func TestPackLockAdmitsOneWriter(t *testing.T) {
@@ -230,7 +230,7 @@ func TestPackLockAdmitsOneWriter(t *testing.T) {
 	left()
 }
 
-// S-32: nft resolves a unit's cgroup when the table loads. A unit that is
+// Nft resolves a unit's cgroup when the table loads. A unit that is
 // not running has no cgroup, and the whole load used to fail for it; a unit
 // that restarted has a new cgroup, and the deny no longer matched it until
 // the next scheduled pass. A unit with no cgroup is now left out of the
@@ -347,7 +347,7 @@ func probed(t *testing.T, a *Agent, id uint64, status ...int) {
 	a.HandleLine(context.Background(), line, t0.Add(time.Minute))
 }
 
-// S-24: a package rollback runs the installer's simulation first, like an
+// A package rollback runs the installer's simulation first, like an
 // install, and downgrades nothing when it would change another package.
 func TestUndoInstallSimulatesFirst(t *testing.T) {
 	f, a, c := autoInstalled(t)
@@ -374,7 +374,7 @@ func TestUndoInstallSimulatesFirst(t *testing.T) {
 	}
 }
 
-// S-24: the automatic rollback is triggered by the notifier's answer to the
+// The automatic rollback is triggered by the notifier's answer to the
 // agent's probe. An answer that does not hold one status per address the
 // agent probed is not taken; a well-formed failing answer rolls back, after
 // the simulation.

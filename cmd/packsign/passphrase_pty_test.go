@@ -43,7 +43,7 @@ func echoOn(t *testing.T, f *os.File) bool {
 	return tio.Lflag&unix.ECHO != 0
 }
 
-// S-36: a passphrase typed at a terminal is not echoed, and the terminal is
+// A passphrase typed at a terminal is not echoed, and the terminal is
 // put back as it was afterwards.
 func TestPassphraseIsNotEchoed(t *testing.T) {
 	term, typist := openPTY(t)

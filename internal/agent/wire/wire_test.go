@@ -70,7 +70,7 @@ func TestBadNoticesAreDropped(t *testing.T) {
 		"twice a button": func(n *Notice) { n.Offer = []string{"acknowledge", "acknowledge"} },
 		"no host":        func(n *Notice) { n.Host = "" },
 		"long field":     func(n *Notice) { n.Unit = strings.Repeat("u", 300) },
-		// S-25: runes that reorder or break the line are not plain text.
+		// Runes that reorder or break the line are not plain text.
 		"bidi override":  func(n *Notice) { n.Path = "a\u202egnp.php" },
 		"line separator": func(n *Notice) { n.Detail = "a\u2028b" },
 		"C1 control":     func(n *Notice) { n.Item = "a\u0085b" },

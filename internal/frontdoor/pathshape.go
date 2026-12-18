@@ -48,13 +48,7 @@ func pathShapes(path, query string, max int, quotes bool) []pathShape {
 		// front door reads the segment of dots out of what is the query
 		// here. Only that shape is looked for in the query: its text is
 		// the visitor's.
-		q, _ := percentDecode(nil, []byte(query), false, true)
-		dots = dotRun(q, true)
-		if !dots {
-			if q2, _ := percentDecode(nil, q, false, true); !bytes.Equal(q2, q) {
-				dots = dotRun(q2, true)
-			}
-		}
+		dots = queryDots(query)
 		where = "query"
 	}
 	var out []pathShape
@@ -74,6 +68,16 @@ func pathShapes(path, query string, max int, quotes bool) []pathShape {
 		out = append(out, pathShape{RulePathQuote, ""})
 	}
 	return out
+}
+
+// queryDots reports the segment of dots in a query, decoded once or twice.
+func queryDots(query string) bool {
+	q, _ := percentDecode(nil, []byte(query), false, true)
+	if dotRun(q, true) {
+		return true
+	}
+	q2, _ := percentDecode(nil, q, false, true)
+	return !bytes.Equal(q2, q) && dotRun(q2, true)
 }
 
 func isSlash(c byte) bool { return c == '/' || c == '\\' }

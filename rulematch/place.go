@@ -1,12 +1,10 @@
-package frontdoor
+package rulematch
 
 import (
 	"bytes"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"web-edge-agent/internal/pack"
 )
 
 // A pattern judged by its place. Two kinds of pattern are a few bytes that
@@ -43,8 +41,8 @@ var placedSchemes = map[string]bool{"javascript:": true, "vbscript:": true}
 
 // schemePattern is the scheme p matches, in lower case, when p is a script
 // scheme pattern of the query; nil for any other pattern.
-func schemePattern(p pack.Pattern) []byte {
-	if p.Where != "query" || !strings.HasPrefix(p.ID, "xss.") {
+func schemePattern(p Pattern) []byte {
+	if p.Where != "query" || Family(p.ID) != markupFamily {
 		return nil
 	}
 	if f := lowerASCII(nil, p.Match); placedSchemes[string(f)] {
@@ -55,9 +53,9 @@ func schemePattern(p pack.Pattern) []byte {
 
 // drivePattern reports a pattern of the body that is the start of a value
 // and a drive: "=", a letter, ":" and a path separator.
-func drivePattern(p pack.Pattern) bool {
+func drivePattern(p Pattern) bool {
 	m := p.Match
-	return p.Where == "body" && strings.HasPrefix(p.ID, "traversal.") && len(m) == 4 &&
+	return p.Where == "body" && Family(p.ID) == "traversal" && len(m) == 4 &&
 		m[0] == '=' && asciiLetter(m[1]) && m[2] == ':' && (m[3] == '\\' || m[3] == '/')
 }
 
@@ -233,9 +231,9 @@ func personalDrives(v []byte, whole bool) (found, personal bool) {
 // the markup view.
 func (s *patternSet) readings(data []byte, each func([]byte)) {
 	each(data)
-	each(foldBytes(nil, data))
+	each(FoldBytes(nil, data))
 	if bytes.Contains(data, commentOpen) {
-		each(foldKept(nil, data))
+		each(FoldKept(nil, data))
 	}
 	if s.markup != nil {
 		each(markupBytes(nil, data, s.again, s.bare))
@@ -252,8 +250,8 @@ func (s *patternSet) readings(data []byte, each func([]byte)) {
 // still there in the content as sent, and is judged there.
 func (s *patternSet) bodyReadings(data []byte, each func([]byte)) {
 	each(data)
-	s.readings(decodeTwice(data, true), each)
-	q, _ := jsonUnescape(nil, data, true)
+	s.readings(DecodeTwice(data, true), each)
+	q, _ := JSONUnescape(nil, data, true)
 	if bytes.IndexAny(q, "\b\f\n\r\t") >= 0 {
 		back := make([]byte, 0, len(q)+8)
 		for _, c := range q {
@@ -291,10 +289,10 @@ func (m *Matcher) proseSchemes(rawQuery string) bool {
 	// What is matched as sent is read here decoded once: a scheme written
 	// out stands in both, and what comes before it is read as the page
 	// reads it.
-	once, _ := percentDecode(nil, []byte(rawQuery), true, true)
+	once, _ := PercentDecode(nil, []byte(rawQuery), true, true)
 	each(once)
-	m.query.readings(decodeTwice([]byte(rawQuery), true), each)
-	for _, f := range formFields([]byte(rawQuery)) {
+	m.query.readings(DecodeTwice([]byte(rawQuery), true), each)
+	for _, f := range FormFields([]byte(rawQuery)) {
 		if !prose {
 			break
 		}
@@ -372,3 +370,19 @@ func (s *BodyScan) Excuse(held []byte, fields []Field) bool {
 	s.list.later = nil
 	return true
 }
+
+// lowerASCII appends src to dst with its ASCII letters in lower case.
+func lowerASCII(dst, src []byte) []byte {
+	n := len(dst)
+	dst = append(dst, src...)
+	for i, c := range dst[n:] {
+		if c >= 'A' && c <= 'Z' {
+			dst[n+i] = c + 'a' - 'A'
+		}
+	}
+	return dst
+}
+
+func asciiLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func alnum(c byte) bool { return asciiLetter(c) || c >= '0' && c <= '9' }

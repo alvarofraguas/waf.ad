@@ -10,8 +10,7 @@ import (
 // by what it takes away: a condition, an early return or throw, a call that
 // checks a login, a session, a permission, a token or an input, or one that
 // escapes output. RemovedCheck finds those. A fix that removes one is never
-// applied without the operator's tap, in auto mode or as an armed template
-// (review S-33).
+// applied without the operator's tap, in auto mode or as an armed template.
 
 // changeRun is one run of changed lines in a hunk: the lines removed and
 // the lines added between two context lines. A line rewritten in place is a

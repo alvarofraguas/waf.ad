@@ -784,6 +784,12 @@ resolve_bin_dir() {
     ln -s "$sys_bin/wea-frontdoor" "$staged_bin_tmp/frontdoor"
     ln -s "$sys_bin/wea-attach" "$staged_bin_tmp/attach"
     ln -s "$sys_bin/wea-agent" "$staged_bin_tmp/agent"
+    # The key telemetry is sealed to ships in the package beside these
+    # scripts' directory, as a release ships it beside its programs: the
+    # installer finds it with them and checks it against the manifest.
+    if [ -f "$root/usr/share/web-edge-agent/telemetry.pub" ]; then
+      ln -s "$root/usr/share/web-edge-agent/telemetry.pub" "$staged_bin_tmp/telemetry.pub"
+    fi
     if [ -x "$sys_bin/wea-packsign" ]; then
       ln -s "$sys_bin/wea-packsign" "$staged_bin_tmp/packsign"
     elif command -v packsign >/dev/null 2>&1; then
@@ -796,7 +802,7 @@ resolve_bin_dir() {
 }
 
 # verify_bundle: the programs in bin_dir are the release's, by the signed
-# manifest, before anything on the host changes (S-49). Verification is the
+# manifest, before anything on the host changes. Verification is the
 # default; --unverified is the operator saying they install their own build.
 verify_bundle() {
   if [ -n "$manifest" ]; then
@@ -807,6 +813,12 @@ verify_bundle() {
     # shellcheck disable=SC2034 # read by verify_release
     vr_name=wea-setup
     verify_release "$bin_dir" "$here" -- "$bin_dir/frontdoor" "$bin_dir/attach" "$bin_dir/agent"
+    # Every key of the release is checked here, before anything on the host
+    # changes: the key telemetry is sealed to (SPEC section 6.11) and the
+    # automation key of a release that has one (SPEC section 11.6). The
+    # agent's installer checks them again before it places them.
+    vr_telemetry_key "$bin_dir" "$bin_dir/agent"
+    vr_auto_key
   elif [ "$unverified" -eq 1 ]; then
     [ -z "$release_pub" ] || die "--release-pub requires --manifest"
     warn "--unverified: the programs in $bin_dir are installed without a signed release manifest"
@@ -902,13 +914,23 @@ if [ "$action" = "upgrade" ]; then
     fd_sum="$(hash_of "$bin_dir/frontdoor")"
     at_sum="$(hash_of "$bin_dir/attach")"
     # --restart: after a package upgrade the programs are in place already
-    # and the services still run the old ones (S-51).
+    # and the services still run the old ones.
     bash "$here/upgrade-frontdoor.sh" --restart \
       --sha256-frontdoor "$fd_sum" --sha256-attach "$at_sum" --bin "$bin_dir"
   fi
   if [ -f "$here/agent/upgrade-agent.sh" ] && [ -f "$root/etc/wea-agent/agent.json" ]; then
-    ag_sum="$(hash_of "$bin_dir/agent")"
-    bash "$here/agent/upgrade-agent.sh" --restart --sha256 "$ag_sum" --bin "$bin_dir"
+    if [ -n "$manifest" ]; then
+      # The release that was verified is handed on, so the agent's upgrade
+      # verifies it too and places its keys: the release key rules updates
+      # are verified with, the key telemetry is sealed to, and the
+      # automation key of a release that has one.
+      up_verify=()
+      while IFS= read -r arg; do up_verify+=("$arg"); done < <(verify_args)
+      bash "$here/agent/upgrade-agent.sh" --restart --bin "$bin_dir" "${up_verify[@]}"
+    else
+      ag_sum="$(hash_of "$bin_dir/agent")"
+      bash "$here/agent/upgrade-agent.sh" --restart --sha256 "$ag_sum" --bin "$bin_dir"
+    fi
   fi
   if [ -x "$root/usr/local/bin/wea-agent" ] && [ -f "$root/etc/wea-agent/agent.json" ]; then
     # Only what this upgrade put in place is recorded. With no record yet
@@ -1254,7 +1276,7 @@ fi
 # set_env_kv FILE KEY VALUE: set one line of an environment file and keep the
 # others. Only shell builtins see VALUE: a bot token or an API key on the
 # command line of awk or sed would be in the audit log, since the execve rule
-# install-agent.sh loads records every argv (S-48). The temporary file is made
+# install-agent.sh loads records every argv. The temporary file is made
 # by mktemp, mode 0600.
 set_env_kv() {
   local file="$1" key="$2" val="$3" tmp line seen=0

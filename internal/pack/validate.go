@@ -111,7 +111,7 @@ var osRules = map[string]bool{
 	"exec_feed_missing": true, "attachment_drift": true, "new_persistence": true,
 	"db_audit_missing": true, "db_forbidden_statement": true, "db_audit_entry_unusable": true,
 	"egress.deny": true, "egress.new-destination": true,
-	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "rules.update": true, "version.security-updates": true, "version.attacked-cve": true,
+	"frontdoor.bypassed": true, "pack.front-door-copy": true, "version.fixed-available": true, "host.setting-changed": true, "host.telemetry-on": true, "rules.update": true, "version.security-updates": true, "version.attacked-cve": true,
 	"pack.expired": true, "pack.new-signing-key": true, "pack.problems": true, "pack.signatures": true,
 	// The agent's own state and the ring measurement.
 	"agent_integrity": true, "ring_too_small": true, "case_limit_reached": true,
@@ -156,6 +156,15 @@ func (v *validator) arming() {
 		}
 		if !entry.InBuild {
 			v.add(key, "action %s is in the catalog but not in this build", action)
+			continue
+		}
+		if strings.HasPrefix(rule, AutoPrefix) {
+			// The id of a pattern an automated rules update may bring.
+			// The pack does not hold it, so it cannot be looked up here;
+			// what a site may say of it is that it only alerts there.
+			if action != cases.AlertOnly {
+				v.add(key, "a pattern of an automated rules update can only be set to alert_only, not %s", action)
+			}
 			continue
 		}
 		src, ok := v.ruleSource(rule)
@@ -283,6 +292,9 @@ var thresholdRanges = map[string][2]uint64{
 	// Whether the host takes the project's signed rules updates by itself
 	// (SPEC section 11.6): off or on.
 	"rule-updates": {0, 1},
+	// What the host does with the shape of a request that passed after a
+	// refusal (SPEC section 6.11): none, kept on the host, or also sent.
+	"telemetry": {0, 2},
 }
 
 func (v *validator) thresholds() {

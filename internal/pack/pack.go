@@ -14,9 +14,12 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/rulematch"
+	"web-edge-agent/rulematch/autorules"
 )
 
 // Format names the envelope version. It is part of every signed message.
@@ -189,15 +192,10 @@ func decodeStrict(data []byte, v any) error {
 }
 
 var (
-	idRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	nameRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:@~-]{0,127}$`)
-	hashRE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	headerRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	idRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:@~-]{0,127}$`)
+	hashRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
-
-var patternWhere = map[string]bool{
-	"method": true, "host": true, "path": true, "query": true, "query-end": true, "header": true, "body": true,
-}
 
 // installers is the fixed list inside the agent (SPEC.md section 11).
 var installers = map[string]bool{"apt": true, "dnf": true}
@@ -229,6 +227,28 @@ func header(seq uint64, expires time.Time) error {
 	return nil
 }
 
+// check says whether a pattern with a well-formed id names a place the
+// front door reads and something to look for there.
+func (p Pattern) check() error {
+	return p.checkFrom(false)
+}
+
+// checkFrom is check for a pattern of an automated rules update (auto) or
+// of a pack or a release-key update. The id says which of the two a
+// pattern is: one that starts with AutoPrefix is an automated pattern and
+// no other is, so the two never share an id.
+func (p Pattern) checkFrom(auto bool) error {
+	if strings.HasPrefix(p.ID, AutoPrefix) != auto {
+		if auto {
+			return invalid("pattern %s: the id of an automated pattern starts with %q", p.ID, AutoPrefix)
+		}
+		return invalid("pattern %s: an id that starts with %q is kept for automated patterns", p.ID, AutoPrefix)
+	}
+	// Where a pattern looks and what for is checked as the public package
+	// checks it for anybody who prepares one.
+	return fromAuto(autorules.CheckPlace(rulematch.Pattern(p)))
+}
+
 // Validate checks a rule part.
 func (r *RulePart) Validate() error {
 	if err := header(r.Sequence, r.Expires); err != nil {
@@ -243,14 +263,8 @@ func (r *RulePart) Validate() error {
 			return invalid("pattern id %q is malformed or repeated", p.ID)
 		}
 		seen["p:"+p.ID] = true
-		if !patternWhere[p.Where] {
-			return invalid("pattern %s: unknown location %q", p.ID, p.Where)
-		}
-		if (p.Where == "header") != (p.Header != "") || (p.Header != "" && p.Header != AnyHeader && !headerRE.MatchString(p.Header)) {
-			return invalid("pattern %s: header name is required for a header pattern and only there", p.ID)
-		}
-		if len(p.Match) == 0 || len(p.Match) > MaxPattern {
-			return invalid("pattern %s: match must be 1 to %d bytes", p.ID, MaxPattern)
+		if err := p.check(); err != nil {
+			return err
 		}
 	}
 	for _, p := range r.Profiles {

@@ -1,6 +1,6 @@
 package summary
 
-import "strings"
+import cases "web-edge-agent/internal/case"
 
 // Describe says what a rule detects, in the product's own fixed words. The
 // text is written here, not read from a pack or a request, so it is safe to
@@ -9,8 +9,7 @@ func Describe(rule string) string {
 	if d, ok := ruleWords[rule]; ok {
 		return d
 	}
-	family, _, _ := strings.Cut(rule, ".")
-	return familyWords[family]
+	return familyWords[cases.Family(rule)]
 }
 
 // familyWords describe a rule by the part of its id before the first dot.
@@ -58,6 +57,7 @@ var ruleWords = map[string]string{
 	"site.new-script":              "a process of the web service created a script file inside the site",
 	"script_hash_changed":          "a script the site already served changed outside an approved deploy",
 	"host.setting-changed":         "a setting of the agent was changed on the host",
+	"host.telemetry-on":            "telemetry is on at this host: what is sent, when the first messages leave and how to turn it off",
 	"rules.update":                 "a signed rules update took force on the host, or one was refused",
 	"exec_feed_missing":            "the operating system feed of process and connection events is not running or lacks its rules",
 	"ring_too_small":               "the front door's request record fills faster than events can be matched against it",

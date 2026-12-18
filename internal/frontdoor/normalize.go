@@ -13,212 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// The normalizer works on a copy. The forwarded request is never changed by
-// it (section 6.5).
-
-func unhex(c byte) (byte, bool) {
-	switch {
-	case c >= '0' && c <= '9':
-		return c - '0', true
-	case c >= 'a' && c <= 'f':
-		return c - 'a' + 10, true
-	case c >= 'A' && c <= 'F':
-		return c - 'A' + 10, true
-	}
-	return 0, false
-}
-
-// percentDecode appends the percent-decoding of src to dst. An escape that
-// is not two hex digits is kept as written. "%uXXXX", which IIS and ASP.NET
-// decode, is the UTF-8 of that code unit (review S-09); a lone surrogate is
-// U+FFFD. With plus, "+" becomes a space. When final is false, an escape cut
-// off by the end of src is left unconsumed; the second result is the number
-// of bytes consumed. The result is never longer than src.
-func percentDecode(dst, src []byte, plus, final bool) ([]byte, int) {
-	i := 0
-	for i < len(src) {
-		c := src[i]
-		if c == '+' && plus {
-			dst = append(dst, ' ')
-			i++
-			continue
-		}
-		if c != '%' {
-			dst = append(dst, c)
-			i++
-			continue
-		}
-		if i+1 < len(src) && (src[i+1] == 'u' || src[i+1] == 'U') {
-			r, ok, more := hex4(src[i+2:])
-			if ok {
-				dst = utf8.AppendRune(dst, r)
-				i += 6
-				continue
-			}
-			if more && !final {
-				return dst, i
-			}
-			dst = append(dst, c)
-			i++
-			continue
-		}
-		if i+2 >= len(src) && !final {
-			if i+1 >= len(src) {
-				return dst, i
-			}
-			if _, ok := unhex(src[i+1]); ok {
-				return dst, i
-			}
-		}
-		if i+2 < len(src) {
-			hi, ok1 := unhex(src[i+1])
-			lo, ok2 := unhex(src[i+2])
-			if ok1 && ok2 {
-				dst = append(dst, hi<<4|lo)
-				i += 3
-				continue
-			}
-		}
-		dst = append(dst, c)
-		i++
-	}
-	return dst, i
-}
-
-// hex4 reads four hex digits. more is true when src is a prefix that could
-// still become four hex digits.
-func hex4(src []byte) (r rune, ok, more bool) {
-	for i := 0; i < 4; i++ {
-		if i >= len(src) {
-			return 0, false, true
-		}
-		v, isHex := unhex(src[i])
-		if !isHex {
-			return 0, false, false
-		}
-		r = r<<4 | rune(v)
-	}
-	return r, true, false
-}
-
-// jsonUnescape appends src to dst with JSON string escapes replaced by the
-// bytes they stand for. Anything that is not an escape is kept. When final
-// is false, an escape cut off by the end of src is left unconsumed.
-func jsonUnescape(dst, src []byte, final bool) ([]byte, int) {
-	i := 0
-	for i < len(src) {
-		c := src[i]
-		if c != '\\' {
-			dst = append(dst, c)
-			i++
-			continue
-		}
-		if i+1 >= len(src) {
-			if !final {
-				return dst, i
-			}
-			dst = append(dst, c)
-			i++
-			continue
-		}
-		switch e := src[i+1]; e {
-		case '"', '\\', '/':
-			dst = append(dst, e)
-			i += 2
-		case 'n':
-			dst = append(dst, '\n')
-			i += 2
-		case 'r':
-			dst = append(dst, '\r')
-			i += 2
-		case 't':
-			dst = append(dst, '\t')
-			i += 2
-		case 'b':
-			dst = append(dst, '\b')
-			i += 2
-		case 'f':
-			dst = append(dst, '\f')
-			i += 2
-		case 'u':
-			r, ok, more := hex4(src[i+2:])
-			if !ok {
-				if more && !final {
-					return dst, i
-				}
-				dst = append(dst, c)
-				i++
-				continue
-			}
-			n := 6
-			if utf16.IsSurrogate(r) {
-				// A high surrogate may be completed by the escape
-				// that follows it.
-				rest := src[i+6:]
-				switch {
-				case len(rest) >= 2 && rest[0] == '\\' && rest[1] == 'u':
-					r2, ok2, more2 := hex4(rest[2:])
-					if !ok2 && more2 && !final {
-						return dst, i
-					}
-					if ok2 {
-						if d := utf16.DecodeRune(r, r2); d != utf8.RuneError {
-							r, n = d, 12
-						}
-					}
-				case !final && (len(rest) == 0 || (len(rest) == 1 && rest[0] == '\\')):
-					return dst, i
-				}
-			}
-			dst = utf8.AppendRune(dst, r)
-			i += n
-		default:
-			dst = append(dst, c)
-			i++
-		}
-	}
-	return dst, i
-}
-
-// Field is one named value split out of a query, a form, a multipart body,
-// or a JSON document.
-type Field struct {
-	Name  string
-	Value []byte
-	// Key marks the entry jsonFields makes for the key of a JSON member:
-	// it has no value of its own, the member's values follow as entries
-	// of the same name. Bare marks a JSON value written without quotes: a
-	// number, true, false or null.
-	Key, Bare bool
-}
-
-const maxFields = 1024
-
-// formFields splits application/x-www-form-urlencoded data and unescapes
-// each name and value once.
-func formFields(data []byte) []Field {
-	var out []Field
-	for len(data) > 0 && len(out) < maxFields {
-		var pair []byte
-		if i := bytes.IndexAny(data, "&;"); i >= 0 {
-			pair, data = data[:i], data[i+1:]
-		} else {
-			pair, data = data, nil
-		}
-		if len(pair) == 0 {
-			continue
-		}
-		name, value := pair, []byte(nil)
-		if i := bytes.IndexByte(pair, '='); i >= 0 {
-			name, value = pair[:i], pair[i+1:]
-		}
-		n, _ := percentDecode(nil, name, true, true)
-		v, _ := percentDecode(nil, value, true, true)
-		out = append(out, Field{Name: string(n), Value: v})
-	}
-	return out
-}
-
 // multipartBoundary returns the boundary of a multipart content type.
 func multipartBoundary(contentType string) string {
 	if !strings.HasPrefix(mediaType(contentType), "multipart/") {
@@ -245,16 +39,94 @@ func contentParam(contentType, key string) string {
 	return ""
 }
 
+// What the splitters say of a field beside its name, for the code that must
+// not read some of them (misses.go). up holds one entry for each field: the
+// index of the field that is the key of the JSON object or list the field
+// is in, upRoot when it is in none, and upUnread for a field that is not to
+// be read whatever its name: the content of an uploaded file, and a JSON
+// value nested deeper than maxKeyDepth.
+const (
+	upRoot      = -1
+	upUnread    = -2
+	maxKeyDepth = 64
+)
+
 // multipartFields splits a multipart body into its parts. A part's file
 // name, when it has one, is returned as a field named "filename".
 func multipartFields(body []byte, boundary string) []Field {
+	return multipartFieldsUp(body, boundary, nil)
+}
+
+// multipartFieldsUp is multipartFields. With up not nil it also says which
+// fields are the content of a file, or the file name of a part whose name
+// says it holds a secret.
+func multipartFieldsUp(body []byte, boundary string, up *[]int32) []Field {
 	if boundary == "" || len(boundary) > 200 {
 		return nil
 	}
-	delim := []byte("--" + boundary)
 	var out []Field
+	multipartWalk(body, boundary, func(p multipartPart, content []byte) bool {
+		if len(out) >= maxFields {
+			return false
+		}
+		out = append(out, Field{Name: p.name, Value: content})
+		if up != nil {
+			if p.filename != "" {
+				*up = append(*up, upUnread)
+			} else {
+				*up = append(*up, upRoot)
+			}
+		}
+		if p.filename != "" {
+			out = append(out, Field{Name: "filename", Value: []byte(p.filename)})
+			if up != nil {
+				if secretName([]byte(p.name)) {
+					*up = append(*up, upUnread)
+				} else {
+					*up = append(*up, upRoot)
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// multipartPart is one part of a multipart body: its name and file name,
+// and where the part (all that stands between two delimiters) and its
+// content stand in the body.
+type multipartPart struct {
+	name, filename string
+	part, content  [2]int
+}
+
+// multipartParts returns the parts of a multipart body. whole is false when
+// the body has more parts than are split, or no usable boundary.
+func multipartParts(body []byte, boundary string) (parts []multipartPart, whole bool) {
+	if boundary == "" || len(boundary) > 200 {
+		return nil, false
+	}
+	fields := 0
+	whole = multipartWalk(body, boundary, func(p multipartPart, _ []byte) bool {
+		if fields >= maxFields {
+			return false
+		}
+		if fields++; p.filename != "" {
+			fields++
+		}
+		parts = append(parts, p)
+		return true
+	})
+	return parts, whole && fields < maxFields
+}
+
+// multipartWalk calls fn for each part of a multipart body, with its
+// content. fn returns false to stop; the walk reports whether it reached the
+// end of the body.
+func multipartWalk(body []byte, boundary string, fn func(p multipartPart, content []byte) bool) bool {
+	delim := []byte("--" + boundary)
 	start := bytes.Index(body, delim)
-	for start >= 0 && len(out) < maxFields {
+	for start >= 0 {
 		rest := body[start+len(delim):]
 		if bytes.HasPrefix(rest, []byte("--")) {
 			break
@@ -264,21 +136,29 @@ func multipartFields(body []byte, boundary string) []Field {
 		if next >= 0 {
 			part = rest[:next]
 		}
-		part = bytes.TrimLeft(part, " \t")
-		part = bytes.TrimPrefix(part, []byte("\r"))
-		part = bytes.TrimPrefix(part, []byte("\n"))
+		at := start + len(delim)
+		var p multipartPart
+		p.part = [2]int{at, at + len(part)}
+		trimmed := bytes.TrimLeft(part, " \t")
+		trimmed = bytes.TrimPrefix(trimmed, []byte("\r"))
+		trimmed = bytes.TrimPrefix(trimmed, []byte("\n"))
+		at += len(part) - len(trimmed)
+		part = trimmed
 		head, content := part, []byte(nil)
+		p.content = [2]int{at + len(part), at + len(part)}
 		if i := bytes.Index(part, []byte("\r\n\r\n")); i >= 0 {
 			head, content = part[:i], part[i+4:]
+			p.content[0] = at + i + 4
 		} else if i := bytes.Index(part, []byte("\n\n")); i >= 0 {
 			head, content = part[:i], part[i+2:]
+			p.content[0] = at + i + 2
 		}
 		content = bytes.TrimSuffix(content, []byte("\n"))
 		content = bytes.TrimSuffix(content, []byte("\r"))
+		p.content[1] = p.content[0] + len(content)
 		name, filename := "", ""
 		// The head is read line by line in place: no copy of it is made, so
-		// a part with no blank line costs nothing beyond the held body
-		// (review S-14).
+		// a part with no blank line costs nothing beyond the held body.
 		for rest := head; len(rest) > 0; {
 			var line []byte
 			line, rest, _ = bytes.Cut(rest, []byte("\n"))
@@ -289,28 +169,74 @@ func multipartFields(body []byte, boundary string) []Field {
 			disposition := string(v)
 			name, filename = contentParam(disposition, "name"), contentParam(disposition, "filename")
 		}
-		out = append(out, Field{Name: name, Value: content})
-		if filename != "" {
-			out = append(out, Field{Name: "filename", Value: []byte(filename)})
+		p.name, p.filename = name, filename
+		if !fn(p, content) {
+			return false
 		}
 		if next < 0 {
 			break
 		}
 		start += len(delim) + next
 	}
-	return out
+	return true
 }
 
 // jsonFields walks a JSON document without requiring it to be valid. Every
 // string is unescaped. A string that is an object key names the scalar that
 // follows it; any other string is returned under the key in force.
-func jsonFields(data []byte) []Field {
+func jsonFields(data []byte) []Field { return jsonFieldsUp(data, nil) }
+
+// jsonFieldsUp is jsonFields. With up not nil it also says, for each field,
+// which field is the key of the object or list it is in, so that every key
+// around a value can be asked for.
+func jsonFieldsUp(data []byte, up *[]int32) []Field { return jsonWalk(data, up, nil) }
+
+// jsonWalk is jsonFieldsUp. With spans not nil it also says where each
+// field stands in data: the text of a string between its quotes, and a
+// bare value as it is written.
+func jsonWalk(data []byte, up *[]int32, spans *[][2]int) []Field {
 	var out []Field
+	span := func(from, to int) {
+		if spans != nil {
+			*spans = append(*spans, [2]int{from, to})
+		}
+	}
 	key := ""
+	// last is the index of the key read last, in is the key of the object
+	// or list being read and stack the keys of those around it. deeper
+	// counts the levels below maxKeyDepth, which are not followed.
+	last, in, deeper := int32(upRoot), int32(upRoot), 0
+	var stack []int32
+	note := func() {
+		if up == nil {
+			return
+		}
+		if deeper > 0 {
+			*up = append(*up, upUnread)
+		} else {
+			*up = append(*up, in)
+		}
+	}
 	i := 0
 	for i < len(data) && len(out) < maxFields {
 		c := data[i]
 		switch {
+		case up != nil && (c == '{' || c == '['):
+			if len(stack) >= maxKeyDepth {
+				deeper++
+			} else {
+				stack = append(stack, in)
+				in = last
+			}
+			i++
+		case up != nil && (c == '}' || c == ']'):
+			if deeper > 0 {
+				deeper--
+			} else if n := len(stack); n > 0 {
+				last, in = in, stack[n-1]
+				stack = stack[:n-1]
+			}
+			i++
 		case c == '"':
 			j := i + 1
 			for j < len(data) && data[j] != '"' {
@@ -323,6 +249,7 @@ func jsonFields(data []byte) []Field {
 				j = len(data)
 			}
 			s, _ := jsonUnescape(nil, data[i+1:j], true)
+			span(i+1, j)
 			i = j + 1
 			k := i
 			for k < len(data) && (data[k] == ' ' || data[k] == '\t' || data[k] == '\r' || data[k] == '\n') {
@@ -330,10 +257,13 @@ func jsonFields(data []byte) []Field {
 			}
 			if k < len(data) && data[k] == ':' {
 				key = string(s)
+				last = int32(len(out))
 				out = append(out, Field{Name: key, Key: true})
+				note()
 				i = k + 1
 			} else {
 				out = append(out, Field{Name: key, Value: s})
+				note()
 			}
 		case c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'):
 			j := i
@@ -341,6 +271,8 @@ func jsonFields(data []byte) []Field {
 				j++
 			}
 			out = append(out, Field{Name: key, Value: data[i:j], Bare: true})
+			span(i, j)
+			note()
 			i = j
 		default:
 			i++
@@ -388,7 +320,7 @@ func inflate(body []byte, encoding string, limit int64) ([]byte, bool) {
 }
 
 // mediaType is the media type of a Content-Type value, lower case, without
-// its parameters: what a web server dispatches on (review S-09).
+// its parameters: what a web server dispatches on.
 func mediaType(contentType string) string {
 	mt, _, _ := strings.Cut(contentType, ";")
 	return strings.ToLower(strings.TrimSpace(mt))
@@ -402,7 +334,7 @@ func jsonMedia(mt string) bool {
 
 // inflateEach decodes a gzip or deflate request body, up to limit bytes, and
 // hands each decoded window to fn as it is decoded: the decoded body is never
-// held whole (review S-14). It reports false when the coding is not one it
+// held whole. It reports false when the coding is not one it
 // reads or the body does not start as one.
 func inflateEach(body []byte, encoding string, limit int64, fn func([]byte)) bool {
 	var r io.Reader
@@ -434,23 +366,59 @@ func inflateEach(body []byte, encoding string, limit int64, fn func([]byte)) boo
 // bodyFields splits a held body by its media type. A body with no usable
 // media type is tried as JSON when it looks like JSON, otherwise as a form.
 func bodyFields(body []byte, contentType string) []Field {
+	return bodyFieldsUp(body, contentType, nil)
+}
+
+// bodyFieldsUp is bodyFields. With up not nil it appends one entry for each
+// field it returns (see upRoot); an entry that is an index counts from the
+// first field of this call.
+func bodyFieldsUp(body []byte, contentType string, up *[]int32) (fields []Field) {
 	mt := mediaType(contentType)
+	json := false
 	switch {
 	case strings.HasPrefix(mt, "multipart/"):
-		return multipartFields(body, multipartBoundary(contentType))
+		return multipartFieldsUp(body, multipartBoundary(contentType), up)
 	case jsonMedia(mt):
-		return jsonFields(body)
+		json = true
 	case mt == "application/x-www-form-urlencoded":
-		return formFields(body)
+	default:
+		t := bytes.TrimLeft(body, " \t\r\n")
+		json = len(t) > 0 && (t[0] == '{' || t[0] == '[')
 	}
-	if t := bytes.TrimLeft(body, " \t\r\n"); len(t) > 0 && (t[0] == '{' || t[0] == '[') {
-		return jsonFields(body)
+	if json {
+		return jsonFieldsUp(body, up)
 	}
-	return formFields(body)
+	fields = formFields(body)
+	if up != nil {
+		for range fields {
+			*up = append(*up, upRoot)
+		}
+	}
+	return fields
+}
+
+// fieldUnread reports whether the value of field i must not be read for a
+// shape: its name, or the key of a JSON object or list around it, says it
+// holds a secret, or it is the content of an uploaded file. up is what the
+// splitter said of the fields, or nil when it said nothing.
+func fieldUnread(fields []Field, up []int32, i int) bool {
+	if secretName([]byte(fields[i].Name)) {
+		return true
+	}
+	if i >= len(up) {
+		return false
+	}
+	for p := up[i]; p != upRoot; p = up[p] {
+		if p < 0 || int(p) >= i || secretName([]byte(fields[p].Name)) {
+			return true
+		}
+		i = int(p)
+	}
+	return false
 }
 
 // How the front door reads a body in the character set its Content-Type
-// names (review S-09).
+// names.
 const (
 	// charsetASCII: an ASCII byte is that character, and no other bytes
 	// decode to one, so the body is read as it was sent.
@@ -566,8 +534,7 @@ func decodeUnits(body []byte, width int, little bool) []byte {
 	return out
 }
 
-// fieldKeys are the names a web server may read a field name as (review
-// S-09): in lower case (ASP.NET reads names without regard to case), and as
+// fieldKeys are the names a web server may read a field name as: in lower case (ASP.NET reads names without regard to case), and as
 // PHP names its variable, with leading spaces dropped, an array suffix
 // "[...]" dropped, and a space, a dot or an unmatched "[" turned to "_".
 func fieldKeys(name string) (lower, php string) {
@@ -645,36 +612,6 @@ func cookies(values []string) []Field {
 	return out
 }
 
-// cookieUnquoted returns the value of a quoted cookie with its backslash
-// escapes read: "\ooo" is the byte with that octal number and "\c" is c.
-// Some cookie parsers read a quoted value this way, so the application may
-// be handed bytes that are not in the header as sent. ok is false when the
-// value is not quoted or has no escape.
-func cookieUnquoted(v string) (out string, ok bool) {
-	if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' || strings.IndexByte(v, '\\') < 0 {
-		return "", false
-	}
-	v = v[1 : len(v)-1]
-	b := make([]byte, 0, len(v))
-	for i := 0; i < len(v); i++ {
-		c := v[i]
-		if c != '\\' || i+1 >= len(v) {
-			b = append(b, c)
-			continue
-		}
-		if i+3 < len(v) && v[i+1] >= '0' && v[i+1] <= '3' && isOctal(v[i+2]) && isOctal(v[i+3]) {
-			b = append(b, (v[i+1]-'0')<<6|(v[i+2]-'0')<<3|(v[i+3]-'0'))
-			i += 3
-			continue
-		}
-		b = append(b, v[i+1])
-		i++
-	}
-	return string(b), true
-}
-
-func isOctal(c byte) bool { return c >= '0' && c <= '7' }
-
 // cookieValues returns the value of each cookie as the header carries it
 // and, for a quoted value with escapes, also as cookieUnquoted reads it.
 // Spaces and tabs around the name and around the value are not part of
@@ -695,187 +632,4 @@ func cookieValues(values []string) []string {
 		}
 	}
 	return out
-}
-
-// foldCommentMax is the longest inline comment, delimiters included, that the
-// folder collapses. A longer one, or one that never closes, is kept as
-// written. The bound is also the most the folder ever carries between two
-// windows.
-const foldCommentMax = 64
-
-func foldSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'
-}
-
-// folder folds the normalized copy for matching: ASCII letters go to lower
-// case, a run of whitespace becomes one space, and an inline SQL-style
-// comment "/*...*/" of at most foldCommentMax bytes becomes one space, which
-// joins the whitespace run around it. A "/" followed by more "/" or by "./"
-// becomes one "/", as a file system reads a path: "/a//b" and "/a/./b" are
-// "/a/b". A "^" is dropped, as the Windows command line drops it outside
-// quotes. "+" is not handled here: it is already
-// a space where the percent-decoding ahead of the folder treats the data as
-// a form or a query.
-//
-// A comment that starts "/*!" is not collapsed. MySQL runs the text inside
-// one, so it stays in the copy, folded like any other text.
-//
-// The folder is a stream: it keeps one flag and leaves an unfinished comment
-// of fewer than foldCommentMax bytes unconsumed for the next window, so the
-// result does not depend on where the windows are cut. It reads each byte a
-// bounded number of times and never writes more bytes than it consumed.
-//
-// With keep set, a comment is not collapsed: it is folded like any other
-// text. To a program that is not a database the comment is text, and a
-// pattern has to be found in it as anywhere else. Up to the first "/*" the
-// two foldings of a stream are the same bytes.
-type folder struct {
-	space bool // the last byte written was the space of a collapsed run
-	slash bool // the last byte written was a "/"
-	keep  bool // comments are kept
-}
-
-// commentOpen is what the two foldings differ on.
-var commentOpen = []byte("/*")
-
-// fold appends the folding of src to dst and returns the bytes consumed. When
-// final is false, a comment that could still close within the bound is left
-// unconsumed.
-func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
-	// searched: no "*/" starts in src[i+2:searched] for any comment opener
-	// i seen so far, so a later opener does not read those bytes again.
-	searched := 0
-	i := 0
-	for i < len(src) {
-		c := src[i]
-		if foldSpace(c) {
-			if !f.space {
-				dst = append(dst, ' ')
-				f.space = true
-			}
-			f.slash = false
-			i++
-			continue
-		}
-		if c == '^' {
-			// The Windows command line drops a caret outside quotes, so
-			// "who^ami" is the command "whoami".
-			i++
-			continue
-		}
-		if c == '.' && f.slash {
-			// "/./" names the same file as "/".
-			if i+1 >= len(src) && !final {
-				return dst, i
-			}
-			if i+1 < len(src) && src[i+1] == '/' {
-				i += 2
-				continue
-			}
-		}
-		if c == '/' && f.keep {
-			if i+1 >= len(src) && !final {
-				// Held back as the other folding holds it, so the
-				// two write a "/" in the same window.
-				return dst, i
-			}
-			if f.slash {
-				// "//" names the same file as "/".
-				i++
-				continue
-			}
-		} else if c == '/' {
-			if i+1 >= len(src) && !final {
-				return dst, i
-			}
-			if i+1 < len(src) && src[i+1] == '*' {
-				if i+2 >= len(src) && !final {
-					return dst, i
-				}
-				if i+2 < len(src) && src[i+2] == '!' {
-					dst = append(dst, c)
-					f.space, f.slash = false, true
-					i++
-					continue
-				}
-				// The comment closes within the bound when a "*/"
-				// ends at or before i+foldCommentMax.
-				limit := min(i+foldCommentMax, len(src))
-				from := max(i+2, searched)
-				end := -1
-				for j := from; j+1 < limit; j++ {
-					if src[j] == '*' && src[j+1] == '/' {
-						end = j + 2
-						break
-					}
-				}
-				if end >= 0 {
-					if !f.space {
-						dst = append(dst, ' ')
-						f.space = true
-					}
-					f.slash = false
-					i = end
-					continue
-				}
-				if limit-1 > searched {
-					searched = limit - 1
-				}
-				if len(src)-i < foldCommentMax && !final {
-					return dst, i
-				}
-			} else if f.slash {
-				// "//" names the same file as "/".
-				i++
-				continue
-			}
-		} else if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		dst = append(dst, c)
-		f.space, f.slash = false, c == '/'
-		i++
-	}
-	return dst, i
-}
-
-// foldBytes folds a complete value.
-func foldBytes(dst, src []byte) []byte {
-	var f folder
-	dst, _ = f.fold(dst, src, true)
-	return dst
-}
-
-// foldKept folds a complete value with its comments kept.
-func foldKept(dst, src []byte) []byte {
-	f := folder{keep: true}
-	dst, _ = f.fold(dst, src, true)
-	return dst
-}
-
-// keptPattern is foldPattern for the copy that keeps comments: a pattern
-// that holds "/*" is found there in any case.
-func keptPattern(match []byte) []byte {
-	out := foldKept(make([]byte, 0, len(match)), match)
-	for _, c := range out {
-		if c != ' ' {
-			return out
-		}
-	}
-	return nil
-}
-
-// foldPattern folds the bytes of a pattern the way the copy is folded, for
-// the normalized pass. A pattern with nothing left but the space of a
-// collapsed run (an empty comment, a line break) is not compiled for that
-// pass, because there it would match any whitespace; it still matches
-// exactly, as sent and decoded.
-func foldPattern(match []byte) []byte {
-	out := foldBytes(make([]byte, 0, len(match)), match)
-	for _, c := range out {
-		if c != ' ' {
-			return out
-		}
-	}
-	return nil
 }

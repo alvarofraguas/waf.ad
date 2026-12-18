@@ -18,7 +18,7 @@ var hopHeaders = map[string]bool{
 }
 
 // Headers a client may send to claim another source address, host or
-// scheme: the ones web servers, proxies and frameworks read (review S-13).
+// scheme: the ones web servers, proxies and frameworks read.
 // Names are compared folded by headerKey.
 var forwardingHeaders = map[string]bool{
 	"forwarded": true, "x-forwarded": true, "forwarded-for": true,
@@ -32,39 +32,17 @@ var forwardingHeaders = map[string]bool{
 	"wl-proxy-client-ip": true, "proxy-client-ip": true,
 }
 
+// relayHeader reports a header, by headerKey, that a proxy adds to a
+// request it passes on: one of forwardingHeaders, or Via. A source that is
+// no trusted hop and sends one is a relay, and its requests come from
+// others (probation.go).
+func relayHeader(key string) bool { return forwardingHeaders[key] || key == "via" }
+
 // pathOverrideHeaders tell IIS URL Rewrite, ASP.NET or a framework (Symfony,
 // Zend) to serve another path than the request line names. The front door
-// judges the request line, so they are never forwarded (review S-13).
+// judges the request line, so they are never forwarded.
 var pathOverrideHeaders = map[string]bool{
 	"x-original-url": true, "x-rewrite-url": true,
-}
-
-// methodOverrideHeaders name a method a framework serves the request as.
-// They are forwarded, and the front door judges the request as that method
-// too.
-var methodOverrideHeaders = []string{"x-http-method-override", "x-http-method", "x-method-override"}
-
-// headerKey folds a header name the way a CGI-style server names its
-// variable: case is ignored and "_" is "-" (X_Forwarded_For and
-// X-Forwarded-For are both HTTP_X_FORWARDED_FOR).
-func headerKey(name string) string {
-	return strings.ReplaceAll(strings.ToLower(name), "_", "-")
-}
-
-// methodOverrides returns the methods the request's override headers name.
-func methodOverrides(req *Request) []string {
-	var out []string
-	for _, h := range req.Headers {
-		key := headerKey(h.Name)
-		for _, name := range methodOverrideHeaders {
-			if key == name {
-				if v := strings.ToUpper(strings.TrimSpace(h.Value)); v != "" {
-					out = append(out, v)
-				}
-			}
-		}
-	}
-	return out
 }
 
 // RewriteOptions are the choices the front door makes for one outbound

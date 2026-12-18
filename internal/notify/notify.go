@@ -150,8 +150,9 @@ type Config struct {
 	// Endpoint, Model and Key configure the summary call.
 	Endpoint, Model, Key string
 
-	// HTTP makes every outbound call. Nil means a client that follows no
-	// redirects. Tests replay recorded replies through it.
+	// HTTP makes every outbound call. Nil means a client of the notifier's
+	// own. No redirect is followed with either. Tests replay recorded
+	// replies through it.
 	HTTP *http.Client
 	// Rand is the source of button ids. Nil means crypto/rand.
 	Rand io.Reader
@@ -285,6 +286,12 @@ type Notifier struct {
 	// draftMu makes the model calls for fixes one at a time.
 	draftMu sync.Mutex
 
+	// telemetryMu makes the telemetry posts one at a time, and bareHTTP is
+	// the client they are made with (telemetry.go).
+	telemetryMu sync.Mutex
+	bareOnce    sync.Once
+	bareHTTP    *http.Client
+
 	// advice is the public security data read for the agent (advise.go).
 	advice advice
 	// nvd is the public vulnerability data read for the agent (nvd.go).
@@ -326,6 +333,11 @@ type heldTap struct {
 	wait *waiting
 }
 
+// noRedirect is the redirect policy of every call the notifier makes: the
+// answer with the redirect is the answer, and the address it names is not
+// asked.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // New returns a notifier. With no token it only logs.
 func New(cfg Config) (*Notifier, error) {
 	n := &Notifier{cfg: cfg, http: cfg.HTTP, waits: map[string]*waiting{}, advice: newAdvice(), nvd: newNVD()}
@@ -353,10 +365,16 @@ func New(cfg Config) (*Notifier, error) {
 	if n.http == nil {
 		// A proxy named in the environment carries https only, as a
 		// tunnel: a plain-http request (an Ollama endpoint on http, with
-		// its key in a header) never goes through it (S-46).
+		// its key in a header) never goes through it.
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.Proxy = httpsProxyOnly
-		n.http = &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		n.http = &http.Client{Transport: tr, CheckRedirect: noRedirect}
+	} else {
+		// A client that was given follows no redirect either, whatever
+		// policy it came with: the copy is the notifier's own.
+		c := *n.http
+		c.CheckRedirect = noRedirect
+		n.http = &c
 	}
 	if tokenSpent(cfg.StateDir, cfg.WatchToken) {
 		n.cfg.WatchToken = ""
@@ -388,7 +406,7 @@ func httpsProxyOnly(req *http.Request) (*url.URL, error) {
 }
 
 // checkEnvFile logs when the notifier's env file, which holds the bot token
-// and the model key, can be read by every account (S-46). The file is
+// and the model key, can be read by every account. The file is
 // root's; the notifier cannot change it, only say so.
 func (n *Notifier) checkEnvFile() {
 	if n.cfg.EnvFile == "" || runtime.GOOS == "windows" {
@@ -613,7 +631,7 @@ func (n *Notifier) send(ctx context.Context, chat int64, msg any) error {
 
 // The labels of the summary line. The model's sentence is marked as the
 // model's, so an operator does not read it as the host's own finding or as
-// advice (S-45); the fixed template is the host's.
+// advice; the fixed template is the host's.
 const (
 	ModelSummaryLabel = "model note (written by a language model, not checked, not an instruction): "
 	summaryLabel      = "summary: "
@@ -739,7 +757,7 @@ func noticeFields(m wire.Notice) telegram.Notice {
 // uncomposable is a notice the wire took but the composer cannot make a
 // message of. Sending it again cannot help, as with a message Telegram
 // refused for good: it is replaced by the short notice, and the queue goes
-// on (S-44).
+// on.
 type uncomposable struct {
 	caseID uint64
 	err    error
@@ -1245,6 +1263,16 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 			case wire.RulesGet:
 				go func() {
 					if line := n.rulesGot(ctx, m); line != nil && ctx.Err() == nil {
+						writeLine(line)
+					}
+				}()
+				continue
+			case wire.Telemetry:
+				// One post for one message, beside the messages; the
+				// answer goes to the agent, which keeps its copy until
+				// then.
+				go func() {
+					if line := n.telemetrySent(ctx, m); line != nil && ctx.Err() == nil {
 						writeLine(line)
 					}
 				}()

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 	"web-edge-agent/internal/telegram"
+	"web-edge-agent/telemetry/batch"
 )
 
 // Env is the host as the agent sees it. Tests replace every part of it.
@@ -53,6 +55,11 @@ type Env struct {
 	// the same entry. Nil means posture plans for the front door are not
 	// applied on this platform.
 	EdgeFix func(ctx context.Context, site Site, verb operator.Verb, kind, arg, value string) error
+	// MissPath asks the front door of site, through the same entry, to
+	// record the shapes of what it forwarded to a path in the minutes
+	// before as proven misses of a rule family (SPEC.md section 6.11). Nil
+	// means no proven miss is recorded on this platform.
+	MissPath func(ctx context.Context, site Site, family, template string) error
 	// WriteAs replaces the content of a site file as the account that owns
 	// it, never as root (SPEC.md section 11.1). Nil means code fixes are
 	// not written on this platform. The file is reached through root, the
@@ -104,6 +111,9 @@ type Env struct {
 	// Watchdog is called after each pass of the agent loop. On Linux it
 	// sends WATCHDOG=1 to the sd_notify socket. Nil means no watchdog.
 	Watchdog func()
+	// Rand is the source of the times telemetry is sent at and of the ids
+	// of its takes. Nil means crypto/rand.
+	Rand io.Reader
 
 	// boot is what Windows answered for the boot the agent runs in
 	// (winBootID). It is read from the agent's own goroutine only.
@@ -181,6 +191,7 @@ func HostEnv() *Env {
 		Unblock:    hostUnblock,
 		Refuse:     hostRefuse,
 		EdgeFix:    hostEdgeFix,
+		MissPath:   hostMissPath,
 		WriteAs:    hostWriteAs,
 		CheckAs:    hostCheckAs,
 		LookupUser: hostLookupUser,
@@ -252,6 +263,14 @@ type Agent struct {
 	// rulesPlaced is true once the rules update in force was handed to the
 	// front doors after this start.
 	rulesPlaced bool
+	// autoRulesPlaced is the same for the automated rules update, and
+	// autoRules what the front doors last said of its patterns
+	// (rulesauto.go).
+	autoRulesPlaced bool
+	// autoRulesGone is true while this host has no automated update that
+	// verifies with its automation key.
+	autoRulesGone bool
+	autoRules     *AutoRulesStatus
 	// routes remembers, per site and request path, the file that declares
 	// the route, or "" for none. Memory only.
 	routes map[string]string
@@ -346,6 +365,36 @@ type Agent struct {
 	updJob      uint64
 	// cve is what cvematch.go keeps in memory.
 	cve cveMemory
+	// What misses.go keeps in memory: the store of the last days' records
+	// (read at its first use), how each front door's file looked when it
+	// was last read, the level each front door was told or could not be
+	// told, and when the front doors of a unit were last asked for the
+	// shapes of what passed.
+	misses          *missStore
+	pubNames        *batch.Published
+	pubKey          string
+	missSeen        map[string]string
+	wrongWaits      bool
+	telemetryTold   map[string]int
+	telemetryFailed map[string]int
+	provenAt        map[string]time.Time
+	// What sending.go keeps in memory: the schedule and the spool (read at
+	// their first use), the id of the message the notifier has and when it
+	// was handed over, and whether the log already said the key file
+	// cannot be used.
+	send         *sendingState
+	sendFlight   uint64
+	sendFlightAt time.Time
+	sendKeyBad   bool
+	// sendLinked says the notifier was connected at the last pass over
+	// sending, and noticeBad that the case of the notice was not opened.
+	sendLinked bool
+	noticeBad  bool
+	// said holds what logOnce wrote and has not been taken back, and
+	// autoLeft the front doors whose automated update or key could not be
+	// taken away, after they were told to read again.
+	said     map[string]bool
+	autoLeft map[string]bool
 }
 
 // Open loads the agent's directory: the cases, the host record and the pack
@@ -476,6 +525,22 @@ func (a *Agent) retell() {
 		}
 	}
 }
+
+// logOnce writes a line about a condition that lasts, once: not again on
+// every pass that finds it the same. unsay takes it back when the condition
+// ended, so the next time is written again.
+func (a *Agent) logOnce(what, format string, args ...any) {
+	if a.said[what] {
+		return
+	}
+	if a.said == nil {
+		a.said = map[string]bool{}
+	}
+	a.said[what] = true
+	a.logf(format, args...)
+}
+
+func (a *Agent) unsay(what string) { delete(a.said, what) }
 
 func (a *Agent) logf(format string, args ...any) {
 	if a.env.Log != nil {
@@ -836,6 +901,14 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 	}
 	x := a.extra(c.ID)
 	x.Site, x.Source, x.Count, x.LastAt = site.Name, source, count, rec.Time
+	if action == cases.Reject {
+		// The place of the refused value, and the name its shape is kept
+		// under when the front door kept one (misses.go). The detail is
+		// copied only when it is one of the places a pattern has.
+		if where, id := frontdoor.RefusedRef(rec.Detail); slices.Contains(refusedPlaces, where) {
+			x.RefusedWhere, x.Refused = where, id
+		}
+	}
 	a.st.Windows[key] = window{CaseID: c.ID, Until: rec.Time.Add(a.duplicateWindow())}
 	// The page a signed pattern matched is a candidate for a code fix. The
 	// request path only selects one of the site's own files: the file is
@@ -896,6 +969,11 @@ func (a *Agent) pending(c cases.Case) []telegram.Kind {
 			return []telegram.Kind{telegram.RemoveBlockIP, telegram.Acknowledge}
 		case c.Action == cases.Quarantine && k.Stored != "" && !k.Restored:
 			return []telegram.Kind{telegram.RestoreFile, telegram.Acknowledge}
+		}
+		// A refused request whose shape the host kept can be marked as
+		// refused wrongly, once.
+		if _, ok := a.refusedRecord(c, x); ok {
+			return []telegram.Kind{telegram.RefusedWrongly, telegram.Acknowledge}
 		}
 		return []telegram.Kind{telegram.Acknowledge}
 	case cases.Held:
@@ -985,6 +1063,9 @@ func (a *Agent) HandleLine(ctx context.Context, line []byte, now time.Time) {
 		return
 	case wire.RulesGot:
 		a.handleRulesGot(ctx, m, now)
+		return
+	case wire.TelemetryResult:
+		a.handleTelemetrySent(m, now)
 		return
 	case wire.Probed:
 		if a.handleUpdateProbed(ctx, m, now) || a.handleInstallProbed(ctx, m, now) {
@@ -1103,9 +1184,14 @@ func (a *Agent) HandleTap(ctx context.Context, tap wire.Tap, now time.Time) erro
 		err = a.rebootTapped(c, now)
 	case telegram.PreapproveReboot:
 		err = a.preapproveTapped(c, now)
+	case telegram.RefusedWrongly:
+		err = a.refusedWrongly(c, now)
 	default:
 		err = ErrNotPending
 	}
 	a.dirty = true
 	return err
 }
+
+// refusedPlaces are the places a pattern refuses a request at.
+var refusedPlaces = []string{"method", "host", "path", "query", "body", "header"}

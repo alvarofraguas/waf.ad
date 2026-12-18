@@ -213,6 +213,9 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 			a.noteBlockNotRun(s, now)
 		}
 	case SignalProcess:
+		// A shell of a site unit: what passed to the pages it is tied
+		// to is recorded (misses.go).
+		a.missProven(ctx, s, now)
 		// One event opens one case. With hold_service armed the held case
 		// (or the needs_help case of an owner that cannot be mapped) stands
 		// for the shell; no alert case opens beside it.
@@ -228,6 +231,7 @@ func (a *Agent) Signal(ctx context.Context, s Signal, now time.Time) {
 			a.watchChild(ctx, s, now)
 		}
 	case SignalFile:
+		a.missProven(ctx, s, now)
 		a.second(ctx, s, now)
 		switch {
 		case action == cases.Quarantine:

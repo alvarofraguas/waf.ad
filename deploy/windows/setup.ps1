@@ -12,7 +12,7 @@ HTTPS ports, and document roots. Guides the operator through:
   - Optional Ollama configuration (WEA_OLLAMA_ENDPOINT, WEA_OLLAMA_MODEL,
     OLLAMA_API_KEY)
   - Importing signed host.pack and signing.pub
-  - Verifying the release first (S-49): SHA256SUMS.sig with the pinned
+  - Verifying the release first: SHA256SUMS.sig with the pinned
     release key, the Authenticode signature of each program, and that the
     manifest lists it (wea-common.ps1). -Unverified installs a build of
     your own instead.
@@ -410,7 +410,7 @@ if ($ConfigFile -ne '') {
 $normalizedMode = if ($Mode -in '1', 'auto', 'Auto') { 'auto' } else { 'approve' }
 
 # The programs in $Dir are the release's, by the signed manifest, before
-# anything on the host changes (S-49). Verification is the default.
+# anything on the host changes. Verification is the default.
 function Assert-Release([string] $Dir) {
     if ($Manifest -ne '') {
         if ($Unverified) { throw '-Manifest and -Unverified do not go together' }
@@ -418,6 +418,11 @@ function Assert-Release([string] $Dir) {
             -Packsign $Packsign -SignerThumbprint $SignerThumbprint -BinDir $Dir `
             -Files @((Join-Path $Dir 'frontdoor.exe'), (Join-Path $Dir 'attach.exe'), (Join-Path $Dir 'agent.exe'))
         Write-Info $line
+        # Every key of the release is checked here, before anything on the host
+        # changes: the key telemetry is sealed to (SPEC section 6.11) and the
+        # automation key of a release that has one (SPEC section 11.6).
+        Get-WeaTelemetryKey $Manifest $Dir | Out-Null
+        Get-WeaRulesAutoKey $Manifest | Out-Null
     } elseif ($Unverified) {
         if ($ReleasePub -ne '') { throw '-ReleasePub requires -Manifest' }
         Write-Warning "-Unverified: the programs in $Dir are installed without a signed release manifest"

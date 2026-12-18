@@ -415,7 +415,7 @@ func casesByRule(a *Agent) map[string][]cases.Case {
 }
 
 // The recorded hit queue opens exactly one case per site, rule, action and
-// source while that case is not resolved (WEA-041: a hit after the duplicate
+// source while that case is not resolved (a hit after the duplicate
 // window raises the count of the case, it opens no second one), and a
 // restart keeps the cases, the position in the queue and the windows.
 func TestHitQueueOneCasePerWindowAndRestart(t *testing.T) {
@@ -633,8 +633,16 @@ func (c *captured) Write(p []byte) (int, error) {
 // messages decodes every line as the notifier would.
 func (c *captured) messages(t *testing.T) []any {
 	t.Helper()
+	return c.messagesFrom(t, 0)
+}
+
+// messagesFrom decodes the lines from the one numbered first on. A reader
+// that follows the connection asks for what is new, and decodes each line
+// once.
+func (c *captured) messagesFrom(t *testing.T, first int) []any {
+	t.Helper()
 	var out []any
-	for _, l := range c.lines {
+	for _, l := range c.lines[min(first, len(c.lines)):] {
 		m, err := wire.DecodeFromAgent(bytes.TrimSpace(l))
 		if err != nil {
 			t.Fatalf("the agent sent a line the notifier drops: %v: %s", err, l)
@@ -990,7 +998,7 @@ func TestUndoInstall(t *testing.T) {
 	}
 	f.host.ran = nil
 	f.host.outputs["dpkg-query -W -f=${Version} fixture-runtime"] = "1.2.0-1"
-	// The rollback's own simulation changes the one package (S-24).
+	// The rollback's own simulation changes the one package.
 	f.host.outputs[askDowngrade] = downgradeClean
 	err := a.HandleTap(ctx, wire.Tap{CaseID: list[0].ID, Button: string(telegram.UndoInstall)}, t0.Add(time.Minute))
 	if err != nil {
@@ -1077,7 +1085,7 @@ func TestScheduledChecks(t *testing.T) {
 	a := f.open()
 	ctx := context.Background()
 	a.Tick(ctx, t0, true)
-	if got := casesByRule(a); len(got["exec_feed_missing"]) != 1 || len(a.Book().List()) != 1 {
+	if got := casesByRule(a); len(got["exec_feed_missing"]) != 1 || len(a.Book().List()) != 1+len(got[RuleTelemetryOn]) {
 		t.Fatalf("first pass: %+v", a.Book().List())
 	}
 	os.WriteFile(filepath.Join(site, "index.php"), []byte("<?php echo 2;"), 0o644)

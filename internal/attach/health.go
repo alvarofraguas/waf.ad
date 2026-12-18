@@ -18,7 +18,7 @@ import (
 // The listener is a loopback address and port, or (Linux) a unix socket in
 // the front door's runtime directory. Any local account can connect to a
 // loopback port and hold the listener's few connection slots, so that the
-// supervisor's probes are missed and the host is bypassed (S-16); the unix
+// supervisor's probes are missed and the host is bypassed; the unix
 // socket is reachable only by the front door's group, and the front door
 // serves only root on it.
 const (

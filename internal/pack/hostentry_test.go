@@ -66,7 +66,7 @@ func TestHostEntry(t *testing.T) {
 	}
 }
 
-// S-69: an entry of a host or origin list that the front door cannot bring
+// An entry of a host or origin list that the front door cannot bring
 // to the form it looks up is a problem, named with its list.
 func TestValidateHostAndOriginEntries(t *testing.T) {
 	good := siteJSON(t, `{"host": "web-fixture-01", "allowlists": {
@@ -94,7 +94,7 @@ func TestValidateHostAndOriginEntries(t *testing.T) {
 	}
 }
 
-// S-70: a request path is decoded, split at / and \, loses ";parameters"
+// A request path is decoded, split at / and \, loses ";parameters"
 // and has its dot segments resolved before a template is compared with it,
 // so a template that holds any of those matches no request.
 func TestValidateRefusesTemplatesThatCannotMatch(t *testing.T) {

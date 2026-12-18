@@ -1,7 +1,7 @@
 package frontdeploy
 
-// The checks of the front door's units (review P-O8) and of a fail-closed
-// host at boot (review P-O12):
+// The checks of the front door's units and of a fail-closed
+// host at boot:
 //
 //   - the caps and the sandbox lines of wea-frontdoor@.service and
 //     wea-attach.service, read from the unit files;
@@ -71,8 +71,8 @@ func wantKeys(t *testing.T, unit string, set map[string][]string, want map[strin
 	}
 }
 
-// fences are the sandbox lines both units carry. Review P-O8: the unit that
-// faces the internet had fewer of them than the root agent.
+// fences are the sandbox lines both units carry. The unit that faces
+// the internet carries as many of them as the root agent.
 var fences = map[string]string{
 	"NoNewPrivileges":         "yes",
 	"ProtectSystem":           "strict",
@@ -156,11 +156,11 @@ func TestAttachUnitSandbox(t *testing.T) {
 		"Restart":                 "always",
 		// An attach that fails is retried without end.
 		"StartLimitIntervalSec": "0",
-		// S-16: the front doors' health sockets are reached through their
+		// The front doors' health sockets are reached through their
 		// group; root holds no CAP_DAC_OVERRIDE here.
 		"SupplementaryGroups": "wea-frontdoor",
 	})
-	// S-16: the health socket's directory is the front door's, closed to
+	// The health socket's directory is the front door's, closed to
 	// other accounts, and install.sh points the front door and the
 	// supervisor at it.
 	door := unitFile(t, "wea-frontdoor@.service")
@@ -251,7 +251,7 @@ func TestInstallFailClosedBoot(t *testing.T) {
 		"WantedBy":              "sysinit.target",
 		"CapabilityBoundingSet": "CAP_NET_ADMIN",
 		"ConditionPathExists":   "/etc/wea-frontdoor/boot-guard.nft",
-		// The systemd hardening the install review found missing.
+		// The rest of the systemd hardening.
 		"PrivateTmp":       "yes",
 		"PrivateDevices":   "yes",
 		"SystemCallFilter": "@system-service",
@@ -760,7 +760,7 @@ func TestSystemdContainer(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// P-O10: uninstall.sh reads the stored map and refuses a conflicting one.
+// Uninstall.sh reads the stored map and refuses a conflicting one.
 
 // Acceptance: uninstall.sh with no map argument uses the stored map.
 func TestUninstallUsesStoredMap(t *testing.T) {
@@ -846,7 +846,7 @@ func TestUninstallPurgeRemovesAllPaths(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// P-O10: uninstall-agent.sh quarantine guard.
+// The quarantine guard of uninstall-agent.sh.
 
 // Acceptance: --purge with a non-empty quarantine exits non-zero and names
 // the files unless --discard-quarantine is given.
@@ -907,7 +907,7 @@ func TestUninstallAgentQuarantineGuard(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// P-O11: preflight checks.
+// Preflight checks.
 
 // preflightEnv builds the stubs and env for a preflight test. The ss stub
 // reports a listener for every port listed in listenPorts.

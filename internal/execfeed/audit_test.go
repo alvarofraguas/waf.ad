@@ -15,7 +15,7 @@ import (
 
 var t0 = time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
-// procFixture is the recorded /proc of the lab host: the workers are alive,
+// procFixture is the recorded /proc of a test host: the workers are alive,
 // the short-lived children are already gone.
 func procFixture() fstest.MapFS {
 	return fstest.MapFS{

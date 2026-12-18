@@ -71,6 +71,53 @@ die() { echo "install-agent.sh: $*" >&2; exit 1; }
 warn() { echo "install-agent.sh: warning: $*" >&2; }
 usage() { sed -n '2,61p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
+# show_status PROGRAM: print "status", and after it a short notice when the
+# telemetry level in force is 2: what is sent, and how to turn it off. On a
+# host whose pack pins the host settings the settings command changes
+# nothing, so the notice names the setting of the pack instead.
+show_status() {
+  local out how
+  out="$("$1" status -dir "$dir")" || return 1
+  printf '%s\n' "$out"
+  case $'\n'"$out" in
+    *$'\n'"telemetry: 2 "*)
+      case $'\n'"$out" in
+        *$'\n'"telemetry off: the pack in force pins "*)
+          how="    keep it on this host, or turn it off: the pack in force pins the host
+      settings, so \"$1 settings\" changes nothing here. Set \"telemetry\"
+      to 1 or to 0 in the thresholds of the pack."
+          ;;
+        *)
+          how="    keep it on this host:   $1 settings -dir $dir telemetry 1
+    turn it off:            $1 settings -dir $dir telemetry 0"
+          ;;
+      esac
+      cat <<EOF
+install-agent.sh: telemetry is on (level 2). The agent says so in a case, and
+  the first messages leave on the first day (UTC) that begins 24 hours after
+  that. No miss and no count recorded before that case's day ended is sent;
+  a refusal you mark as wrong is sent as marked. At least once a day, more
+  often when there is much to send, this host then sends the project three
+  things, sealed: the shapes of request values, of paths and of header
+  values that passed after a refusal, and of refusals counted as wrong (no
+  request, no address; of a value
+  only its punctuation and words of a fixed public list of the keywords and
+  names the published rules look for; of a path, how deep it goes and the
+  system directories of that list it names; of a header, one of four kinds
+  and never its name), for each published rule that matched in a day what
+  the host did, the range it was seen in and the range of its refusals
+  counted as wrong (one of four ranges; your own rules together are one
+  record with no name), and once a day a usage record of five words
+  (operating system, version,
+  whether a rules update is in force, kind of web server, age range of the
+  install).
+    what would be sent:     $1 misses -dir $dir
+$how
+EOF
+      ;;
+  esac
+}
+
 agent_bin=/usr/local/bin/wea-agent
 audit_file=/etc/audit/rules.d/wea.rules
 
@@ -100,8 +147,8 @@ audit_rules() {
     *) archs="b64" ;;
   esac
   # No exe!= exclusion: auditctl 3.0.9 on Debian 12 stores "-F exe!=X" as
-  # "-F exe=X" (live finding 2026-12-06), which would record only the agent
-  # and made the whole rule set fail to load. The agent's own programs are
+  # "-F exe=X", which would record only the agent and makes the whole rule
+  # set fail to load. The agent's own programs are
   # recorded too; the classifier flags only processes of site units.
   echo "# web_agent exec feed. Written by install-agent.sh and"
   echo "# removed by uninstall-agent.sh. The agent reads the audit log and never"
@@ -163,7 +210,7 @@ source_check() {
 # set_env FILE KEY VALUE: set one line of an environment file and keep the
 # others. The file is replaced by rename and keeps its owner and mode. Only
 # shell builtins see VALUE, so nothing of notify.env is ever on a command
-# line the execve audit rule records (S-48).
+# line the execve audit rule records.
 set_env() {
   local file="$1" key="$2" value="$3" tmp line seen=0
   case "$value" in *$'\n'*|*$'\r'*) die "the value of $key has a line break" ;; esac
@@ -232,7 +279,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 host="" pub="" pack="" bin="$here" audit=1 only="" machine=""
 watch_url="" watch_ca="" manifest="" release_pub="" no_start_notify=0
 # shellcheck disable=SC2034 # read by verify_release
-release_pub_sha256="" packsign="" unverified=0
+release_pub_sha256="" packsign="" unverified=0 telemetry_pub=""
 # --etc is for the test in deploy/linux/watch: another configuration
 # directory.
 etc=/etc/wea-agent
@@ -388,7 +435,7 @@ hash_of() {
   fi
 }
 
-# Verification is the default (S-49): see ../verify-release.sh.
+# Verification is the default: see ../verify-release.sh.
 if [ -n "$manifest" ]; then
   [ "$unverified" -eq 0 ] || die "--manifest and --unverified do not go together"
   lib="$here/../verify-release.sh"
@@ -399,6 +446,11 @@ if [ -n "$manifest" ]; then
   # shellcheck disable=SC2034 # read by verify_release
   vr_name=install-agent.sh
   verify_release "$bin" "$here" -- "$bin/agent"
+  # Every key of the release is checked before anything is placed: the key
+  # telemetry is sealed to (SPEC section 6.11) and the automation key of a
+  # release that has one (SPEC section 11.6).
+  vr_telemetry_key "$bin" "$bin/agent"
+  vr_auto_key
 elif [ "$unverified" -eq 1 ]; then
   [ -z "$release_pub" ] || die "--release-pub requires --manifest"
   echo "install-agent.sh: WARNING: --unverified: $bin/agent is installed without a signed release manifest"
@@ -434,6 +486,13 @@ install -d -m 0750 -o root -g wea-notify "$etc"
 # updates are verified with (SPEC section 11.6). An unverified install
 # places none, and that host takes no rules update.
 [ -z "$manifest" ] || install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
+# The same for the key telemetry is sealed to: without it nothing is sent.
+[ -z "$telemetry_pub" ] || install -m 0644 -o root -g root "$telemetry_pub" "$dir/telemetry.pub"
+# The automation key of a release that has one (rules-auto.pub beside the
+# manifest, listed in it): the key automated rules updates are verified
+# with. A release without one places none, and the host takes no automated
+# update.
+[ -z "${rules_auto_pub:-}" ] || install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
 
 front_door_pack="" front_door_group=""
 if [ -d /etc/wea-frontdoor ]; then
@@ -553,6 +612,6 @@ if ! systemctl --no-pager --lines=0 status "${check_units[@]}"; then
   die "a unit did not start; the journal says why (journalctl -u wea-agent -u wea-notify)"
 fi
 rm -f "$agent_bin.prev"
-"$agent_bin" status -dir "$dir"
+show_status "$agent_bin"
 for log in ${logs[@]+"${logs[@]}"}; do source_check "$log"; done
 echo "install-agent.sh: installed. Put the bot token, chat id and allowlist in $etc/notify.env, then: systemctl restart wea-notify.service"

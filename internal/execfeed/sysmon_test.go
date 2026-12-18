@@ -375,7 +375,7 @@ func FuzzSysmonEvent(f *testing.F) {
 	})
 }
 
-// liveEvents returns a lab capture as the reader gets it: oldest first. The
+// liveEvents returns a capture as the reader gets it: oldest first. The
 // captures were taken newest first.
 func liveEvents(t *testing.T, name string) *recordedLog {
 	t.Helper()
@@ -394,7 +394,7 @@ func liveEvents(t *testing.T, name string) *recordedLog {
 	return &recordedLog{t: t, events: chunks}
 }
 
-// The captures from the lab hosts (testdata/live). On each, the web worker
+// The captures from test hosts (testdata/live). On each, the web worker
 // starting cmd.exe is the one shell; the operator's remote PowerShell
 // sessions classify as nothing, and the file the operator wrote under the
 // site root is a file event of no site unit.

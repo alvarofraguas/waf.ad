@@ -176,7 +176,7 @@ func (n *Notifier) watchClient(ctx context.Context) (*http.Client, error) {
 }
 
 // checkSecret makes sure a file or directory of the state directory is the
-// notifier's alone before a secret in it is used (S-46). It must not be a
+// notifier's alone before a secret in it is used. It must not be a
 // link, and must be a regular file or, with dir, a directory. On unix a mode
 // that lets the group or others in is tightened to want, and the change is
 // logged; when that fails, the file is refused. A missing path is not an
@@ -366,7 +366,7 @@ func tokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// spendToken is called once an enrollment took the token (S-46): the
+// spendToken is called once an enrollment took the token: the
 // notifier no longer holds it, its hash is recorded as spent, and the env
 // file's token line is cleared when the notifier may write that file. The
 // caller holds watchMu.

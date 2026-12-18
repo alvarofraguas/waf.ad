@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/rulematch"
 )
 
 // The three parsers of outside bytes in this package each have a fuzz target
@@ -134,16 +135,16 @@ func FuzzRewrite(f *testing.F) {
 
 // streamed runs a transform over data cut at every split point given.
 func streamed(fn func(dst, src []byte, final bool) ([]byte, int), data []byte, cuts ...int) []byte {
-	tr := &transform{fn: fn}
+	tr := &rulematch.Transform{Fn: fn}
 	var out []byte
 	last := 0
 	for _, cut := range cuts {
 		cut = min(max(cut, last), len(data))
-		out = append(out, tr.feed(data[last:cut], false)...)
+		out = append(out, tr.Feed(data[last:cut], false)...)
 		last = cut
 	}
-	out = append(out, tr.feed(data[last:], false)...)
-	return append(out, tr.feed(nil, true)...)
+	out = append(out, tr.Feed(data[last:], false)...)
+	return append(out, tr.Feed(nil, true)...)
 }
 
 // FuzzNormalize is the fuzz target for the normalizer. It must not panic or
@@ -159,7 +160,7 @@ func FuzzNormalize(f *testing.F) {
 	f.Add([]byte("a=1&b=%zz&&c;d=+%2B"), uint16(0), uint16(1))
 	f.Add([]byte("eyJhbGciOiJub25lIn0.e30."), uint16(2), uint16(3))
 	// Bytes that are not UTF-8 ahead of a mixed-case attribute name: a fold
-	// that changes the length of the slice indexes past its end (WEA-039).
+	// that changes the length of the slice indexes past its end.
 	f.Add([]byte("\xc7 srC"), uint16(0), uint16(0))
 	f.Add([]byte(latin1Page), uint16(85), uint16(3))
 
@@ -199,6 +200,21 @@ func FuzzNormalize(f *testing.F) {
 				if len(fd.Value) > len(data) {
 					t.Fatal("a field is larger than its source")
 				}
+			}
+		}
+		// What the splitters say of the fields beside their names: one
+		// entry for each, the same fields as without, and never a loop.
+		for _, ct := range []string{"application/json", "multipart/form-data; boundary=b", text} {
+			var up []int32
+			with := bodyFieldsUp(data, ct, &up)
+			if without := bodyFields(data, ct); len(with) != len(without) || len(up) != len(with) {
+				t.Fatalf("%q: %d fields, %d without, %d entries", ct, len(with), len(without), len(up))
+			}
+			for i := range with {
+				if up[i] >= int32(i) || up[i] < upUnread {
+					t.Fatalf("%q: field %d is said to be inside field %d", ct, i, up[i])
+				}
+				fieldUnread(with, up, i)
 			}
 		}
 		multipartBoundary(text)
@@ -333,7 +349,7 @@ func scanHosts(page []byte, cut int) []string {
 	return hosts
 }
 
-// TestScriptScannerNonUTF8 is the regression guard for WEA-039. Text whose
+// TestScriptScannerNonUTF8 guards the scanner's offsets. Text whose
 // Unicode lower case has another length (a byte that is not UTF-8, the
 // dotted capital I, the Kelvin sign) must not move the scanner's offsets:
 // each page is scanned without a panic, wherever the window is cut, and
@@ -364,7 +380,7 @@ func TestScriptScannerNonUTF8(t *testing.T) {
 			}
 		})
 	}
-	// The page of the finding, which names no foreign host.
+	// The recorded page, which names no foreign host.
 	for cut := 0; cut <= len(latin1Page); cut++ {
 		if got := scanHosts([]byte(latin1Page), cut); len(got) != 0 {
 			t.Fatalf("cut at %d: hosts %q from a page with a local script", cut, got)

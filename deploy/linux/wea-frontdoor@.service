@@ -16,7 +16,7 @@
 # runtime directory below (mode 0750, the front door's account and group).
 # The supervisor reaches it through that group, and the front door serves
 # only root on it, so no other local account can hold its few connection
-# slots and have the host bypassed (review S-16). An install of an earlier
+# slots and have the host bypassed. An install of an earlier
 # release has a loopback port there until install.sh is run again.
 [Unit]
 Description=web_agent front door for web port %i
@@ -52,7 +52,7 @@ CPUQuota=50%
 # CAP_NET_ADMIN marks the sockets transparent. CAP_NET_BIND_SERVICE lets a
 # loopback listener sit below 1024. Nothing else. CAP_NET_ADMIN is not only
 # for the start: every connection to the web server is a new socket marked
-# transparent, so it carries the client's address (review S-56). Firewall
+# transparent, so it carries the client's address. Firewall
 # and routing changes need netlink, which RestrictAddressFamilies refuses.
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE

@@ -311,7 +311,7 @@ if [ "$do_fd" -eq 0 ] && [ "$do_at" -eq 0 ]; then
     exit 0
   fi
   # A package upgrade replaced the files; the services still run the
-  # programs they started with until they restart (S-51).
+  # programs they started with until they restart.
   say "the programs already have the given hashes; restarting the services (--restart)"
   restart_all
   if healthy; then

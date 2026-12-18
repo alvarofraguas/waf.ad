@@ -14,8 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -27,6 +25,7 @@ import (
 
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/telemetry/batch"
 )
 
 // Rule ids the front door raises by itself. A pack pattern uses its own id.
@@ -64,7 +63,7 @@ const (
 	RuleField         = "request.forbidden-field"
 	// RuleCharset: a body in a character set the front door does not read
 	// (EBCDIC, UTF-7, an unknown name), or a UTF-16 or UTF-32 body too large
-	// to hold and so to decode (review S-09).
+	// to hold and so to decode.
 	RuleCharset      = "request.charset"
 	RuleSingleFlight = "request.single-flight"
 	// RuleFieldName: a field name with white space at an end or a control
@@ -318,7 +317,7 @@ type Config struct {
 	// by default: a path whose body the front door reads for more than
 	// patterns (a login, payment, reset, account creation or second-step
 	// path, or one with forbidden fields) refuses a body it cannot hold,
-	// unless marked upload. 0 lets such a body stream unread (review S-08).
+	// unless marked upload. 0 lets such a body stream unread.
 	RefuseUnheldChecked bool
 	// HoldShare is the most of the hold one source may take at once
 	// (hold-source-bytes; 0 is an eighth of the hold, and never less than
@@ -366,8 +365,31 @@ type Config struct {
 	// RulesSequence is the sequence of the rules update laid over the
 	// pack's patterns, or 0 for none (SPEC.md section 11.6).
 	RulesSequence uint64
-	Arming        map[string]cases.Action
-	Patterns      []pack.Pattern
+	// RulesPublished is the ids of the patterns of that update: with the
+	// rule part of this version they are the rules the project published
+	// (publishedRule).
+	RulesPublished map[string]bool
+	// Telemetry is the level of the setting "telemetry" in force, as the
+	// agent left it in the state directory (misses.go). It is not read
+	// from the pack: the host's own setting stands over the pack's, and
+	// the agent decides between them.
+	Telemetry int
+	// AutoSequence is the sequence of the automated rules update whose
+	// patterns were added, or 0 for none, and Auto those patterns: id and
+	// the sum of what each looks for. They are on probation (probation.go).
+	AutoSequence uint64
+	Auto         map[string]string
+	// AutoDigest is the SHA-256 of the automated update file that was
+	// read, loaded or left out; empty for none.
+	AutoDigest string
+	// AutoLeftOut is the sequence of an automated update that verified
+	// and could not be loaded over this pack, with the reason; 0 for none.
+	AutoLeftOut uint64
+	// autoContent is what each pattern of Auto looks for (SetAuto).
+	autoContent    map[string]autoContent
+	AutoLeftOutWhy string
+	Arming         map[string]cases.Action
+	Patterns       []pack.Pattern
 
 	// HTTPS is true when the public listener serves TLS. ForwardHeader is
 	// true where the web server cannot be given the client address as the
@@ -778,8 +800,7 @@ func (c *Config) action(rule string, def cases.Action, src cases.Source) cases.A
 
 // excepted reports whether the pack excepts the rule on this path: every
 // candidate form of the path matches one of the rule's templates. One form
-// outside them is a reading of the path the exception was not written for
-// (review S-07).
+// outside them is a reading of the path the exception was not written for.
 func (c *Config) excepted(rule string, cands [][]string) bool {
 	templates := c.Exceptions[rule]
 	if len(templates) == 0 || len(cands) == 0 {
@@ -923,7 +944,7 @@ func cookielessToken(seg string) bool {
 const maxCandidates = 64
 
 // candidatePaths returns the segment lists a raw request path may mean to the
-// web server (review S-07): decoded once and decoded twice; each of those as
+// web server: decoded once and decoded twice; each of those as
 // Windows names files (trailing dots and spaces, the "::$DATA" stream); each
 // of those without an ASP.NET cookieless segment; and each of those cut after
 // a script segment, the rest being PATH_INFO; and each whose last segment is a
@@ -1036,6 +1057,11 @@ const (
 	// front door by a rules update before its pack carried them. They
 	// keep acting at once when a later pack carries them too.
 	FileRulesArrived = "rules-arrived.json"
+	// FileAutoRules is the automated rules update the agent placed in the
+	// state directory, and FileAutoRulesKey the automation key it is
+	// signed with.
+	FileAutoRules    = "rules-auto.update"
+	FileAutoRulesKey = "rules-auto.pub"
 	// FileInForce is the record the front door writes after each pack it
 	// put in force: the sequence number and the hash of the pack file. The
 	// agent reads it to learn what the front door enforces, and the front
@@ -1113,23 +1139,9 @@ func WriteInForce(dir string, sequence uint64, raw []byte, now time.Time) error 
 // nothing in it is acted on beyond the comparison of two numbers and a hash.
 func ReadInForce(dir string) (rec InForce, ok bool, err error) {
 	path := filepath.Join(dir, FileInForce)
-	f, err := OpenState(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return InForce{}, false, nil
-	}
-	if err != nil {
+	data, ok, err := ReadState(path, maxInForce)
+	if err != nil || !ok {
 		return InForce{}, false, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return InForce{}, false, fmt.Errorf("%s is not a regular file", path)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxInForce+1))
-	if err != nil {
-		return InForce{}, false, err
-	}
-	if len(data) > maxInForce {
-		return InForce{}, false, fmt.Errorf("%s is too large", path)
 	}
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return InForce{}, false, fmt.Errorf("%s is not a pack-in-force record", path)
@@ -1138,4 +1150,13 @@ func ReadInForce(dir string) (rec InForce, ok bool, err error) {
 		return InForce{}, false, fmt.Errorf("%s was written by a newer front door (schema %d; this program reads up to %d)", path, rec.Schema, inForceSchema)
 	}
 	return rec, true, nil
+}
+
+// publishedRule reports whether the project published the rule: one of the
+// rule part of this version or of the front door's own shape rules, one of
+// the rules update laid over the pack, or a pattern of an automated update.
+// Any other is a rule of the operator's own pack. The counts of a day give
+// the published rules their place first (missDayTable.rule).
+func (c *Config) publishedRule(id string) bool {
+	return batch.Release().Has(id) || c != nil && c.RulesPublished[id]
 }

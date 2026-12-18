@@ -18,7 +18,7 @@ import (
 	"web-edge-agent/internal/frontdoor"
 )
 
-// Tests of the bounded case store (WEA-041, audit finding P-C3). Every source
+// Tests of the bounded case store. Every source
 // address is a documentation or a made-up address; nothing is sent anywhere.
 
 func hitFrom(source netip.Addr, rule, action string, at time.Time) *frontdoor.Record {
@@ -286,7 +286,7 @@ func TestSaveCostIsBounded(t *testing.T) {
 	t.Logf("%d cases: %d bytes, %v", a.Book().Len(), info.Size(), best)
 
 	// A pass with no change writes nothing.
-	a.Tick(ctx, t0.Add(2*time.Second), false) // settles what the saves above left
+	a.Tick(ctx, t0.Add(2*time.Second), true) // settles what the saves above left
 	saves, was := a.saves, casesFile(t, f.dir)
 	stamp, _ := os.Stat(filepath.Join(f.dir, FileCases))
 	for i := 2; i <= 6; i++ {

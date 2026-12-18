@@ -17,7 +17,7 @@ func utf16le(s string) []byte {
 	return out
 }
 
-// Review S-09: the body is split by its media type, read as the web server
+// The body is split by its media type, read as the web server
 // reads it, not by a word somewhere in the Content-Type value.
 func TestBodyMediaTypeIsParsed(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
@@ -54,7 +54,7 @@ func TestMediaType(t *testing.T) {
 	}
 }
 
-// Review S-09: ASP.NET reads field names without regard to case, and PHP
+// ASP.NET reads field names without regard to case, and PHP
 // turns spaces and dots in a name into "_" and reads "name[]" as "name".
 func TestFieldNamesMatchedAsTheWebServerReadsThem(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
@@ -80,7 +80,7 @@ func TestFieldNamesMatchedAsTheWebServerReadsThem(t *testing.T) {
 	}
 }
 
-// Review S-09: IIS and ASP.NET decode %uXXXX in form data.
+// IIS and ASP.NET decode %uXXXX in form data.
 func TestPercentUInBodyIsDecoded(t *testing.T) {
 	s := newSite(t, nil)
 	form := "application/x-www-form-urlencoded"
@@ -106,7 +106,7 @@ func TestPercentUInBodyIsDecoded(t *testing.T) {
 	}
 }
 
-// Review S-09: a body in a character set whose text is not ASCII-compatible
+// A body in a character set whose text is not ASCII-compatible
 // is read in that set, or refused when the front door cannot read it.
 func TestBodyCharset(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {

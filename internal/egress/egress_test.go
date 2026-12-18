@@ -171,7 +171,7 @@ func TestCgroup(t *testing.T) {
 	}
 }
 
-// S-32: the cgroup of each unit is looked up where systemd makes it, the
+// The cgroup of each unit is looked up where systemd makes it, the
 // escaped slice of a template instance included. Without a readable
 // hierarchy the caller is told so and loads every unit.
 func TestUnitCgroups(t *testing.T) {

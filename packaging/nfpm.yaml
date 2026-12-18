@@ -56,6 +56,14 @@ contents:
     file_info:
       mode: 0755
 
+  # The key telemetry is sealed to, as the release ships it beside the
+  # programs: wea-setup hands it to the installer with them, and the signed
+  # manifest must list it (deploy/linux/verify-release.sh).
+  - src: "${WEA_BIN_DIR}/telemetry.pub"
+    dst: /usr/share/web-edge-agent/telemetry.pub
+    file_info:
+      mode: 0644
+
   # Guided setup wrapper (+ /usr/bin symlink for sudo secure_path)
   - src: packaging/linux/wea-setup
     dst: /usr/local/bin/wea-setup

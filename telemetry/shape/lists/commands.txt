@@ -1,0 +1,21 @@
+# Commands that are nothing else: kept after what ends a command (";", "|",
+# a backquote, "$(", "&&", or "&" with nothing before it), unless a word that
+# is not kept follows.
+attrib
+bitsadmin
+certutil
+env
+hostname
+icacls
+mshta
+netsh
+netstat
+nltest
+pwd
+quser
+qwinsta
+schtasks
+takeown
+ver
+wevtutil
+wmic

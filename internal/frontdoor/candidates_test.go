@@ -6,7 +6,7 @@ import (
 	"web-edge-agent/internal/pack"
 )
 
-// Review S-07: IIS and ASP.NET serve one page under several spellings of its
+// IIS and ASP.NET serve one page under several spellings of its
 // path. A mark applies when any of them is the marked path.
 func TestPathMarksCoverServerEquivalentForms(t *testing.T) {
 	s := newSite(t, func(p *pack.Pack) {
@@ -43,7 +43,7 @@ func TestPathMarksCoverServerEquivalentForms(t *testing.T) {
 	}
 }
 
-// Review S-07: an exception is a gap in a rule, so it applies only when every
+// An exception is a gap in a rule, so it applies only when every
 // form of the path is excepted; a mark applies when any form is marked.
 func TestExceptionNeedsEveryCandidate(t *testing.T) {
 	p := fixturePack(t)

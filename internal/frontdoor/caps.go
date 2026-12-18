@@ -290,7 +290,7 @@ type volumeEntry struct {
 const (
 	maxVolumeEntries = 8192
 	// maxVolumePerSource bounds the paths one source has entries for, so
-	// one source cannot crowd the table (review S-10).
+	// one source cannot crowd the table.
 	maxVolumePerSource = 256
 )
 
@@ -313,7 +313,7 @@ func (v *volume) remove(k volumeKey) {
 // evictOne removes the oldest entry of src (or of any source when src is
 // the zero address) that is not over a threshold, and with none the oldest
 // that is. An entry over a threshold is what a reject acts on, so it goes
-// last (review S-10).
+// last.
 func (v *volume) evictOne(src netip.Addr) {
 	var oldest, oldestOver volumeKey
 	var at, atOver time.Time

@@ -311,8 +311,7 @@ func decodeRecord(buf []byte, capped int) (rec Record, ok bool) {
 
 // Hold is the fixed budget of held body memory (section 6.6, step 2). A body
 // that does not fit is streamed, or refused on a path that refuses bodies it
-// cannot hold. One source may take only its share of the budget (review
-// S-08), so a few slow connections from one address do not fill it for
+// cannot hold. One source may take only its share of the budget, so a few slow connections from one address do not fill it for
 // everyone.
 type Hold struct {
 	mu    sync.Mutex

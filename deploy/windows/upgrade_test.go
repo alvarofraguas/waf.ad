@@ -76,7 +76,7 @@ func (h *swapHost) expect(what string, want map[string]string, log string) {
 	}
 }
 
-// S-66: an upgrade that stops between "stop the services" and "start the
+// An upgrade that stops between "stop the services" and "start the
 // services" puts every program back where it was and starts the services.
 // No path leaves the services stopped or the program's place empty.
 func TestWindowsSwapPutsProgramsBackAndStartsServices(t *testing.T) {
@@ -111,7 +111,7 @@ func TestWindowsSwapPutsProgramsBackAndStartsServices(t *testing.T) {
 	h.expect("failed stop", unchanged, "stop start swapped=False")
 }
 
-// S-66: both upgrade scripts move programs only through Invoke-WeaSwap, so
+// Both upgrade scripts move programs only through Invoke-WeaSwap, so
 // every move is checked and undone on failure, and the services are started
 // on every path out of it.
 func TestWindowsUpgradeScriptsSwapThroughTheCommonFunction(t *testing.T) {
@@ -142,7 +142,7 @@ func TestWindowsUpgradeScriptsSwapThroughTheCommonFunction(t *testing.T) {
 	}
 }
 
-// S-74: an upgrade of the agent records the agent's program in the
+// An upgrade of the agent records the agent's program in the
 // integrity record and nothing else, as the front door's upgrade does for
 // its two programs; "setup.ps1 -Upgrade" records only the programs that are
 // now the release's.
@@ -163,7 +163,7 @@ func TestWindowsUpgradesRecordOnlyWhatTheyReplaced(t *testing.T) {
 	}
 }
 
-// S-74: a hash in the manifest vouches for the file it is listed for,
+// A hash in the manifest vouches for the file it is listed for,
 // "HASH  windows-amd64/NAME". Another file of a release under this
 // program's name is refused.
 func TestWindowsManifestHashIsBoundToTheFileName(t *testing.T) {

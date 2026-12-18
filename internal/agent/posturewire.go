@@ -596,8 +596,8 @@ func pageOf(site Site, urlPath string) (string, bool) {
 		urlPath = rest
 	}
 	// A URL path is cleaned by URL rules. filepath.Clean on Windows reads a
-	// leading "//" as a network share and keeps the ".." after it, which led
-	// above the site (CI finding 2026-12-07). A backslash or a colon is a
+	// leading "//" as a network share and keeps the ".." after it, which
+	// would lead above the site. A backslash or a colon is a
 	// separator or a drive there, never part of a page name: refused.
 	if strings.ContainsAny(urlPath, `\:`) {
 		return "", false

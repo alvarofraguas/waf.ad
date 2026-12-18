@@ -1,0 +1,3 @@
+# Hosts: kept directly after "//" and before "/", ":", "?", "#" or the end.
+localhost
+metadata.google.internal

@@ -233,7 +233,7 @@ func notice() wire.Notice {
 
 // A notice sends one message: plain text, the section 13 fields, link
 // previews off, and one one-time button.
-// S-40: a button that accepts a signing key or installs a package stands
+// A button that accepts a signing key or installs a package stands
 // below the key id, or the package and version, it acts on.
 func TestNoticeNamesTheItemItsButtonApproves(t *testing.T) {
 	n, r, _ := newNotifier(t, nil)
@@ -434,7 +434,7 @@ func TestModelSummaryAndModelOff(t *testing.T) {
 	if err := n.Notice(context.Background(), notice()); err != nil {
 		t.Fatal(err)
 	}
-	// S-45: the model's sentence is labelled as the model's, apart from the
+	// The model's sentence is labelled as the model's, apart from the
 	// fixed template's.
 	if body := r.to("sendMessage")[0].body; !strings.Contains(body, `\n`+ModelSummaryLabel+"Repeated failed sign-in attempts from 203.0.113.7 reached nginx.service") ||
 		strings.Contains(body, `\nsummary: `) {

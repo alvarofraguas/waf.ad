@@ -121,7 +121,7 @@ func (r *release) fakeRan(t *testing.T) bool {
 	return err == nil
 }
 
-// S-49: verification is the default. Without a signed manifest install.sh
+// Verification is the default. Without a signed manifest install.sh
 // stops unless the operator says --unverified, and nothing changes.
 func TestInstallRefusesWithoutManifest(t *testing.T) {
 	bash(t) // skips on Windows, where the Linux scripts are not run
@@ -140,7 +140,7 @@ func TestInstallRefusesWithoutManifest(t *testing.T) {
 	}
 }
 
-// S-49: the release key is pinned by its SHA-256, and the bundle's own
+// The release key is pinned by its SHA-256, and the bundle's own
 // packsign never decides.
 func TestInstallVerifiesTheReleaseIndependently(t *testing.T) {
 	// The Linux scripts are not run on Windows, like every test here that
@@ -194,7 +194,7 @@ func TestInstallVerifiesTheReleaseIndependently(t *testing.T) {
 		}
 	})
 
-	// S-74: a hash in the manifest vouches for the file it is listed for.
+	// A hash in the manifest vouches for the file it is listed for.
 	// Another file of the release under this program's name is refused.
 	t.Run("a program listed under another name", func(t *testing.T) {
 		h := newHost(t, allStubs...)

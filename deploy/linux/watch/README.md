@@ -128,5 +128,5 @@ directory in place of the host's file system (`WEA_INSTALL_ROOT`, for these
 tests only), with the real `watch` program for the certificate authority,
 and checks the unit's sandbox lines. **`wea-watch.service` has not been
 loaded by a real systemd, and the scripts have not been run on a host.** The
-lab watcher was installed by hand before these files existed; its
+first watcher was installed by hand before these files existed; its
 first reinstall with `install-watch.sh` is the check of the unit.

@@ -1,25 +1,23 @@
-package frontdoor
+package rulematch
 
 import (
 	"testing"
-
-	"web-edge-agent/internal/pack"
 )
 
 // A pattern holds in any case wherever its text stands: inside an inline
 // comment, at its edges, and when the pattern itself opens one. The query,
 // a body whole, and a body cut at every byte agree.
 func TestPatternsHoldInsideAnInlineComment(t *testing.T) {
-	var patterns []pack.Pattern
+	var patterns []Pattern
 	for id, match := range map[string]string{
 		"fixture.word": "fixture marker", "fixture.dir": "/fixdir/", "fixture.opens": "fixopen/*", "cmdi.fixture-tool": "fixtool -a",
 	} {
-		patterns = append(patterns, pack.Pattern{ID: id + "-query", Where: "query", Match: []byte(match)},
-			pack.Pattern{ID: id + "-body", Where: "body", Match: []byte(match)})
+		patterns = append(patterns, Pattern{ID: id + "-query", Where: "query", Match: []byte(match)},
+			Pattern{ID: id + "-body", Where: "body", Match: []byte(match)})
 	}
 	// Two sets: in the second no pattern opens a comment, and the copy
 	// with comments kept is read only from the first comment on.
-	var lazy []pack.Pattern
+	var lazy []Pattern
 	for _, p := range patterns {
 		if p.ID != "fixture.opens-query" && p.ID != "fixture.opens-body" {
 			lazy = append(lazy, p)
@@ -64,7 +62,7 @@ func holdInComment(t *testing.T, m *Matcher, lazy bool) {
 			continue
 		}
 		found := map[string]bool{}
-		for _, h := range m.MatchHead(&Request{Method: "GET", Path: "/a", RawQuery: "v=" + escapeValue(value)}) {
+		for _, h := range m.MatchHead(&Head{Method: "GET", Path: "/a", RawQuery: "v=" + escapeValue(value)}) {
 			found[h.ID] = true
 		}
 		if !found[id+"-query"] {
@@ -90,7 +88,7 @@ func holdInComment(t *testing.T, m *Matcher, lazy bool) {
 		if found := body("v="+value, 3); len(found) != 0 {
 			t.Errorf("%q: hit %v", value, found)
 		}
-		if hits := m.MatchHead(&Request{Method: "GET", Path: "/a", RawQuery: "v=" + escapeValue(value)}); len(hits) != 0 {
+		if hits := m.MatchHead(&Head{Method: "GET", Path: "/a", RawQuery: "v=" + escapeValue(value)}); len(hits) != 0 {
 			t.Errorf("%q in the query: hit %v", value, hits)
 		}
 	}

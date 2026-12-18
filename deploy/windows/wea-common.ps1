@@ -4,7 +4,7 @@ install.ps1, setup.ps1 and upgrade-frontdoor.ps1 read it from beside them,
 agent\install-agent.ps1 and agent\upgrade-agent.ps1 from the directory above
 theirs.
 
-Release verification (S-49). What is checked, in this order:
+Release verification. What is checked, in this order:
   1. The release public key is the pinned one: its SHA-256 is
      $WeaReleasePubPin below, or the one the operator passed with
      -ReleasePubSha256 after a key rotation (docs\keys.md).
@@ -19,7 +19,7 @@ Release verification (S-49). What is checked, in this order:
      -SignerThumbprint when given, and its SHA-256 on the line of the
      manifest that names it ("HASH  windows-amd64/NAME").
 
-Data and program directories (S-47, S-54). Every user may create a
+Data and program directories. Every user may create a
 directory in ProgramData, and an -InstallDir outside Program Files inherits
 whatever its parent allows. A directory the scripts use is therefore made
 theirs before anything goes in it: it must not be, or hold, a link to
@@ -106,6 +106,90 @@ function Invoke-WeaReleaseVerify {
     return "release manifest signature verified ($verifier, key $pin)"
 }
 
+# The automation key of the release, the key automated rules updates are
+# verified with (SPEC section 11.6). A release that has one ships it beside
+# the manifest as rules-auto.pub, and the signed manifest lists it on a line
+# "HASH  rules-auto.pub". Call it after Invoke-WeaReleaseVerify: it returns
+# the file, or '' for a release without one. A file that is there and that
+# the manifest does not list is not the release's.
+function Get-WeaRulesAutoKey([string] $Manifest) {
+    $file = Join-Path (Split-Path -Parent $Manifest) 'rules-auto.pub'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        # A manifest that lists the key ships it: without the file the
+        # release is not whole.
+        if (@(Get-Content -LiteralPath $Manifest) -cmatch '^[0-9a-f]{64}  rules-auto\.pub$') {
+            throw "$Manifest lists rules-auto.pub and $file is not there. The release is not whole. Nothing was changed."
+        }
+        return ''
+    }
+    $sum = Get-WeaSha256 $file
+    if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  rules-auto.pub")) {
+        throw "$file SHA-256 $sum is not in $Manifest as rules-auto.pub. The release is not authentic. Nothing was changed."
+    }
+    return $file
+}
+
+# The key telemetry is sealed to (SPEC section 6.11) comes with a release:
+# telemetry.pub beside the programs, listed in the manifest by its name. It
+# is not a program, so it carries no Authenticode signature; the signed
+# manifest alone vouches for it. Call this after Invoke-WeaReleaseVerify.
+# Returns the file, or '' when the release has none. Throws, with nothing
+# changed, when the file is there and the manifest does not list it, and
+# when the manifest lists it and the file is not there.
+function Get-WeaTelemetryKey([string] $Manifest, [string] $BinDir) {
+    $file = Join-Path $BinDir 'telemetry.pub'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        # A manifest that lists the key ships it: without the file the
+        # release is not whole.
+        if (@(Get-Content -LiteralPath $Manifest) -cmatch '^[0-9a-f]{64}  windows-amd64/telemetry\.pub$') {
+            throw "$Manifest lists windows-amd64/telemetry.pub and $file is not there. The release is not whole. Nothing was changed."
+        }
+        return ''
+    }
+    $sum = Get-WeaSha256 $file
+    if (-not (@(Get-Content -LiteralPath $Manifest) -ccontains "$sum  windows-amd64/telemetry.pub")) {
+        throw "$file SHA-256 $sum is not in $Manifest as windows-amd64/telemetry.pub. The release is not authentic. Nothing was changed."
+    }
+    return $file
+}
+
+# Print "agent.exe status", and after it a short notice when the telemetry
+# level in force is 2: what is sent, and how to turn it off. On a host whose
+# pack pins the host settings the settings command changes nothing, so the
+# notice names the setting of the pack instead.
+function Show-WeaAgentStatus([string] $AgentExe, [string] $DataDir) {
+    $lines = @(& $AgentExe status -dir $DataDir)
+    $lines
+    if (@($lines | Where-Object { $_ -clike 'telemetry: 2 *' }).Count -eq 0) { return }
+    'telemetry is on (level 2). The agent says so in a case, and the first'
+    '  messages leave on the first day (UTC) that begins 24 hours after that.'
+    '  No miss and no count recorded before that case''s day ended is sent; a'
+    '  refusal you mark as wrong is sent as marked. At least once a day, more'
+    '  often when there is much to send, this host then sends the project'
+    '  three things, sealed: the shapes of request values, of paths and of'
+    '  header values that passed after a refusal, and of refusals counted as'
+    '  wrong (no request, no address; of a value'
+    '  only its punctuation and words of a fixed public list of the keywords'
+    '  and names the published rules look for; of a path, how deep it goes and'
+    '  the system directories of that list it names; of a header, one of four'
+    '  kinds and never its name), for each published rule that matched in a'
+    '  day what the host did, the range it was seen in and the range of its'
+    '  refusals counted as wrong (one of four ranges; your own rules together'
+    '  are one record with no name), and once a day a usage record of five'
+    '  words (operating system, version,'
+    '  whether a rules update is in force, kind of web server, age range of'
+    '  the install).'
+    "    what would be sent:     & '$AgentExe' misses -dir '$DataDir'"
+    if (@($lines | Where-Object { $_ -clike 'telemetry off: the pack in force pins *' }).Count -gt 0) {
+        '    keep it on this host, or turn it off: the pack in force pins the host'
+        '      settings, so "agent.exe settings" changes nothing here. Set "telemetry"'
+        '      to 1 or to 0 in the thresholds of the pack.'
+        return
+    }
+    "    keep it on this host:   & '$AgentExe' settings -dir '$DataDir' telemetry 1"
+    "    turn it off:            & '$AgentExe' settings -dir '$DataDir' telemetry 0"
+}
+
 # Move one file and see that it moved: a move that a file lock or another
 # program refuses must not pass for done.
 function Move-WeaFile([string] $From, [string] $To) {
@@ -113,7 +197,7 @@ function Move-WeaFile([string] $From, [string] $To) {
     if ((Test-Path -LiteralPath $From) -or -not (Test-Path -LiteralPath $To -PathType Leaf)) { throw "$From was not moved to $To" }
 }
 
-# Replace programs while their services are stopped (S-66). $Stop stops the
+# Replace programs while their services are stopped. $Stop stops the
 # services, $Moves are done in order (each @{ From = ...; To = ... }), and
 # $Start starts the services. $Start runs on every path out of here, with
 # $true when every move was done and $false otherwise. When $Stop or a move

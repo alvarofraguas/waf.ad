@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Review S-13: where the front door sets the forwarding header, every header
+// Where the front door sets the forwarding header, every header
 // a web server or framework reads as the client address or the original host
 // is removed, in any spelling a CGI-style server folds to the same variable.
 func TestForwardingHeadersStripped(t *testing.T) {
@@ -34,7 +34,7 @@ func TestForwardingHeadersStripped(t *testing.T) {
 	}
 }
 
-// Review S-13: a header that tells IIS or a framework to serve another path
+// A header that tells IIS or a framework to serve another path
 // is never forwarded, so it cannot route around the path rules.
 func TestRewriteURLHeadersStripped(t *testing.T) {
 	s := newSite(t, nil)
@@ -44,7 +44,7 @@ func TestRewriteURLHeadersStripped(t *testing.T) {
 	}
 }
 
-// Review S-13: a method override header is read as the method it names.
+// A method override header is read as the method it names.
 func TestMethodOverrideIsJudged(t *testing.T) {
 	s := newSite(t, nil)
 	want(t, s.do(srcA, get("/page", "X-HTTP-Method-Override: DELETE", "Origin: https://elsewhere.example")), 200)
@@ -62,7 +62,7 @@ func TestMethodOverrideIsJudged(t *testing.T) {
 	}
 }
 
-// Review S-13: a header pattern matches the header in its underscore
+// A header pattern matches the header in its underscore
 // spelling, which CGI-style servers read as the same header.
 func TestHeaderPatternUnderscoreSpelling(t *testing.T) {
 	s := newSite(t, nil)

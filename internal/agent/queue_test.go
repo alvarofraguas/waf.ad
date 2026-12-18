@@ -28,7 +28,7 @@ func queueMem(t *testing.T, slots, n int) []byte {
 
 func setNext(mem []byte, next uint64) { binary.LittleEndian.PutUint64(mem[offNext:], next) }
 
-// S-20: the writer's "next" word moved back below the reader's position
+// The writer's "next" word moved back below the reader's position
 // in a queue whose slots still hold the records already read. The reader
 // does not start over and file those records again.
 func TestQueueRewoundNextDoesNotReplay(t *testing.T) {
@@ -60,7 +60,7 @@ func TestQueueLaidOutAgainIsReadFromStart(t *testing.T) {
 	}
 }
 
-// S-20: a "next" word far ahead of what the slots hold is not taken as a
+// A "next" word far ahead of what the slots hold is not taken as a
 // count of lost records.
 func TestQueueNextAheadOfSlotsIsRefused(t *testing.T) {
 	mem := queueMem(t, 8, 5)

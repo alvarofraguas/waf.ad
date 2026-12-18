@@ -46,14 +46,14 @@ const (
 	h2MaxFields = 4 * maxHeaders
 	// The streams of one source on all its connections are at most
 	// h2SourceStreams times h2-streams, and the streams of all sources
-	// h2TotalStreams times connections-total (S-15). A source on the
+	// h2TotalStreams times connections-total. A source on the
 	// trusted network, and a trusted hop, are not counted, as for the
 	// connection caps.
 	h2SourceStreams = 4
 	h2TotalStreams  = 2
 	// h2MinBodyRate is the least average rate, in bytes a second, of a
 	// request body after the grace of the header timeout from the opening
-	// of its stream (S-15). A body that falls behind is answered 408.
+	// of its stream. A body that falls behind is answered 408.
 	h2MinBodyRate = 1024
 )
 
@@ -63,7 +63,7 @@ var errH2Stream = errors.New("frontdoor: HTTP/2 stream ended")
 var h2Wakes atomic.Int64
 
 // h2Sources counts the open HTTP/2 streams of each source and of all
-// sources, for the caps of S-15. The zero value is ready.
+// sources, for the caps on connections. The zero value is ready.
 type h2Sources struct {
 	mu     sync.Mutex
 	counts map[netip.Addr]int
@@ -155,7 +155,7 @@ type h2Stream struct {
 	id uint32
 	// cond is signalled for a change on this stream; it uses h.mu. Each
 	// stream has its own, so a frame for one stream wakes that stream
-	// only (S-17).
+	// only.
 	cond *sync.Cond
 	// opened is when the stream opened; the minimum body rate counts
 	// from it.
@@ -181,7 +181,7 @@ type h2Stream struct {
 	readBy   time.Time
 	writeBy  time.Time
 	// start begins the request's work; it is nil once begun. A request
-	// whose body has not begun has no goroutine and no buffers yet (S-15):
+	// whose body has not begun has no goroutine and no buffers yet:
 	// it begins at its first DATA frame, at the end of its side, at a
 	// refusal of its body, or at the header timeout, whichever is first.
 	start func()
@@ -521,7 +521,7 @@ func (h *h2Conn) onSettings(list []h2Setting) *h2Error {
 	return nil
 }
 
-// onWindowUpdate takes the client's credit (S-17). Credit for what the front
+// onWindowUpdate takes the client's credit. Credit for what the front
 // door sent is free; credit given while the window was already at the most
 // the client had ever given, which no send needed, and credit for a stream
 // that is over, count against the frame budget. Only the streams waiting
@@ -706,7 +706,7 @@ func (h *h2Conn) open(id uint32, fields []Header, over, endStream bool) *h2Error
 	}
 	rt := s.rt.Load()
 	// The streams of the source on all its connections, and of all
-	// sources (S-15).
+	// sources.
 	capped, counted := s.h2s.open(rt.cfg, h.peer.Addr())
 	if capped != "" {
 		h.cap.Close()
@@ -834,7 +834,7 @@ func (st *h2Stream) waitLocked(by time.Time) {
 
 // paceBy is when the next body byte is due at the minimum rate: the grace
 // of the header timeout from the opening of the stream, and then one
-// second for each h2MinBodyRate bytes received (S-15).
+// second for each h2MinBodyRate bytes received.
 func (st *h2Stream) paceBy() time.Time {
 	grace := st.h.s.rt.Load().cfg.HeaderTimeout
 	return st.opened.Add(grace + time.Duration(min(st.received+1, 1<<40))*(time.Second/h2MinBodyRate))
@@ -888,6 +888,14 @@ func (st *h2Stream) Read(p []byte) (int, error) {
 		err = io.EOF
 	}
 	return 0, err
+}
+
+// bodyEnded reports whether the end of the request body has arrived and
+// all of it was read.
+func (st *h2Stream) bodyEnded() bool {
+	st.h.mu.Lock()
+	defer st.h.mu.Unlock()
+	return len(st.buf) == 0 && st.recvEnd && st.recvErr == nil
 }
 
 // Write sends response body bytes as DATA, as fast as the client's windows

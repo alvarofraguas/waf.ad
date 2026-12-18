@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"web-edge-agent/internal/agent/wire"
+	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 	"web-edge-agent/internal/posture"
 )
@@ -61,7 +62,7 @@ type Config struct {
 	NotifierGroup string `json:"notifier_group,omitempty"`
 	// NotifierSID is the Windows account allowed on the pipe besides SYSTEM,
 	// as a SID or an SDDL alias. It is required on Windows: with none the
-	// agent does not open the pipes (S-43).
+	// agent does not open the pipes.
 	NotifierSID string `json:"notifier_sid,omitempty"`
 	// Pipe is the Windows pipe name. Empty means DefaultPipe.
 	Pipe  string `json:"pipe,omitempty"`
@@ -338,7 +339,9 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	// Another process may read the file while it is replaced ("agent
+	// misses", "agent status"): on Windows the rename waits that out.
+	return frontdoor.RenameState(tmp.Name(), path)
 }
 
 func writeJSON(path string, v any) error {

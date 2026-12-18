@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -224,10 +225,10 @@ func TestPrivateKeyReadableByOthersIsRefused(t *testing.T) {
 	}
 }
 
-// labSite is the lab mistake of 2026-12-06: a statement name with a hyphen.
-// packsign signed it, the agent refused the entry, and the case did not say
+// hyphenSite is a site part with a statement name that has a hyphen. The
+// agent takes only [a-z0-9_] there, so packsign refuses to sign it and says
 // why.
-const labSite = `{
+const hyphenSite = `{
   "host": "web-fixture-01",
   "unit_map": {"fixture-site": ["fixture.service", "fixture-db.service"]},
   "allowlists": {"db-audit:mysql:fixture-db.service": ["/var/log/mysql/audit.log", "drop-table|app|drop table"]}
@@ -238,7 +239,7 @@ func TestSignRefusesAPackWithProblems(t *testing.T) {
 	key, _ := newKeyPair(t, dir, "signing")
 	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	sitePath := filepath.Join(dir, "site.json")
-	if err := os.WriteFile(sitePath, []byte(labSite), 0o644); err != nil {
+	if err := os.WriteFile(sitePath, []byte(hyphenSite), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "host.pack")
@@ -285,7 +286,7 @@ func TestVerifyPrintsProblems(t *testing.T) {
 		t.Fatal(err)
 	}
 	var site pack.SitePart
-	if err := json.Unmarshal([]byte(labSite), &site); err != nil {
+	if err := json.Unmarshal([]byte(hyphenSite), &site); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := signer.Seal(private, rule, site, 3, time.Now().Add(time.Hour))
@@ -482,7 +483,7 @@ func TestEncryptedKeyWrongPassphrase(t *testing.T) {
 	}
 }
 
-// S-36: a new key is encrypted with a work factor of today, a key written
+// A new key is encrypted with a work factor of today, a key written
 // with the earlier one still opens, and a key file that names an absurd
 // count is refused before any work is done.
 func TestEncryptedKeyWorkFactor(t *testing.T) {
@@ -566,5 +567,227 @@ func TestSignAndVerifyRules(t *testing.T) {
 	}
 	if code, _, _ := packsign(t, "sign-rules", "-key", key, "-rule", fixtures+"/rule.json", "-out", out); code == 0 {
 		t.Fatal("sign-rules without a sequence")
+	}
+}
+
+// autoRuleFile writes the rule file of an automated update: n fixture
+// patterns numbered from first, and the withdrawn ids.
+func autoRuleFile(t *testing.T, dir, name string, first, n int, withdrawn ...string) string {
+	t.Helper()
+	var part struct {
+		Patterns  []pack.Pattern `json:"patterns"`
+		Withdrawn []string       `json:"withdrawn,omitempty"`
+	}
+	for i := first; i < first+n; i++ {
+		part.Patterns = append(part.Patterns, pack.Pattern{ID: fmt.Sprintf("auto.fixture-%d-query", i), Where: "query", Match: []byte(fmt.Sprintf("fixture-auto-%d", i))})
+	}
+	part.Withdrawn = withdrawn
+	data, err := json.Marshal(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// autoRuleFileWith is autoRuleFile of n patterns from 0, one of them with
+// other bytes.
+func autoRuleFileWith(t *testing.T, dir, name string, n int, id, match string) string {
+	t.Helper()
+	path := autoRuleFile(t, dir, name, 0, n)
+	var part struct {
+		Patterns []pack.Pattern `json:"patterns"`
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &part); err != nil {
+		t.Fatal(err)
+	}
+	for i := range part.Patterns {
+		if part.Patterns[i].ID == id {
+			part.Patterns[i].Match = []byte(match)
+		}
+	}
+	if data, err = json.Marshal(part); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// sign-auto-rules writes an automated rules update a host with the
+// automation key accepts, verify-auto-rules reads it the same way, and
+// both check a step the way a host does. The keys are made for the test.
+func TestSignAndVerifyAutoRules(t *testing.T) {
+	dir := t.TempDir()
+	key, pub := newKeyPair(t, dir, "auto")
+	releaseKey, releasePub := newKeyPair(t, dir, "release")
+	first := filepath.Join(dir, "auto-1.rules")
+	if got := mustRun(t, "sign-auto-rules", "-key", key, "-rule", autoRuleFile(t, dir, "one.json", 0, 10), "-sequence", "1", "-out", first); !strings.Contains(got, "signed automated rules update 1: 10 patterns, 0 withdrawn") {
+		t.Fatalf("sign-auto-rules: %q", got)
+	}
+	if got := mustRun(t, "verify-auto-rules", "-pub", pub, "-rules", first); !strings.HasPrefix(got, "automated rules update 1 of ") {
+		t.Fatalf("verify-auto-rules: %q", got)
+	}
+	// Each kind of update verifies with its own command and its own key.
+	if code, _, stderr := packsign(t, "verify-auto-rules", "-pub", releasePub, "-rules", first); code == 0 || !strings.Contains(stderr, "not signed by a rules key") {
+		t.Fatalf("the release key: exit %d, %q", code, stderr)
+	}
+	if code, _, _ := packsign(t, "verify-rules", "-pub", pub, "-rules", first); code == 0 {
+		t.Fatal("an automated rules update verified as a release rules update")
+	}
+	core := filepath.Join(dir, "core.rules")
+	mustRun(t, "sign-rules", "-key", releaseKey, "-rule", fixtures+"/rule.json", "-sequence", "3", "-out", core)
+	if code, _, _ := packsign(t, "verify-auto-rules", "-pub", releasePub, "-rules", core); code == 0 {
+		t.Fatal("a release rules update verified as an automated one")
+	}
+	if code, _, _ := packsign(t, "verify", "-pub", pub, "-pack", first); code == 0 {
+		t.Fatal("an automated rules update verified as a pack")
+	}
+
+	// The step over the update before it, as a host counts it: by the days
+	// between the two dates. An update is dated by its day.
+	at := func(now time.Time, args ...string) (string, error) {
+		var stdout, stderr bytes.Buffer
+		err := signAutoRules(args, &stdout, &stderr, now)
+		return stdout.String(), err
+	}
+	day := time.Date(2026, 12, 6, 23, 50, 0, 0, time.UTC)
+	base := filepath.Join(dir, "auto-10.rules")
+	if _, err := at(day, "-key", key, "-rule", autoRuleFile(t, dir, "base.json", 0, 10), "-sequence", "10", "-out", base); err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(dir, "auto-11.rules")
+	soon, next, later := day.Add(5*time.Minute), day.Add(20*time.Minute), day.Add(49*time.Hour)
+	for name, c := range map[string]struct {
+		now  time.Time
+		rule string
+		seq  string
+		want string
+	}{
+		"fifty more the day after":             {next, autoRuleFile(t, dir, "a.json", 0, 60), "11", ""},
+		"fifty-one more the day after":         {next, autoRuleFile(t, dir, "b.json", 0, 61), "11", "the most it may add after 1 days is 50"},
+		"one more the same day":                {soon, autoRuleFile(t, dir, "h.json", 0, 11), "11", "the most it may add after 0 days is 0"},
+		"withdrawn the same day":               {soon, autoRuleFile(t, dir, "d.json", 0, 9, "auto.fixture-9-query"), "11", ""},
+		"a hundred and fifty after three":      {later, autoRuleFile(t, dir, "i.json", 0, 160), "11", ""},
+		"a pattern dropped":                    {next, autoRuleFile(t, dir, "c.json", 0, 9), "11", ""},
+		"the same sequence":                    {next, autoRuleFile(t, dir, "e.json", 0, 10), "10", "not higher"},
+		"a sequence a thousand higher":         {next, autoRuleFile(t, dir, "j.json", 0, 10), "1010", ""},
+		"a sequence further than that":         {next, autoRuleFile(t, dir, "k.json", 0, 10), "1011", "more than 1000 above update 10"},
+		"an id with other bytes, a day after":  {next, autoRuleFileWith(t, dir, "l.json", 10, "auto.fixture-3-query", "fixture-other-bytes"), "11", ""},
+		"an id with other bytes, the same day": {soon, autoRuleFileWith(t, dir, "m.json", 10, "auto.fixture-3-query", "fixture-other-bytes"), "11", "the most it may add after 0 days is 0"},
+		"a pattern of seven bytes":             {next, autoRuleFileWith(t, dir, "n.json", 10, "auto.fixture-3-query", "fixture"), "11", "at least 8 bytes"},
+		"carried and withdrawn":                {next, autoRuleFile(t, dir, "f.json", 0, 10, "auto.fixture-3-query"), "11", "both carried and withdrawn"},
+	} {
+		os.Remove(second)
+		stdout, err := at(c.now, "-key", key, "-rule", c.rule, "-sequence", c.seq, "-previous", base, "-out", second)
+		if c.want == "" {
+			if err != nil || !strings.Contains(stdout, "signed automated rules update "+c.seq) {
+				t.Fatalf("%s: %q, %v", name, stdout, err)
+			}
+			if got := mustRun(t, "verify-auto-rules", "-pub", pub, "-rules", second, "-previous", base); !strings.HasPrefix(got, "automated rules update "+c.seq+" of ") {
+				t.Fatalf("%s: verify-auto-rules: %q", name, got)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := os.Stat(second); !os.IsNotExist(err) {
+			t.Fatalf("%s: a refused update was written", name)
+		}
+	}
+
+	// The first update of a key has a sequence a host accepts.
+	if _, err := at(day, "-key", key, "-rule", autoRuleFile(t, dir, "o.json", 0, 2), "-sequence", "1000001", "-out", second); err == nil || !strings.Contains(err.Error(), "is 1000000 at most") {
+		t.Fatalf("a first update over a million: %v", err)
+	}
+	if _, err := at(day, "-key", key, "-rule", autoRuleFile(t, dir, "o.json", 0, 2), "-sequence", "1000000", "-out", second); err != nil {
+		t.Fatalf("a first update of a million: %v", err)
+	}
+
+	// An automated pattern has an id of its own kind: the id of a pattern
+	// of the release rules, or any other id, is not signed.
+	var rule pack.RulePart
+	data, err := os.ReadFile(fixtures + "/rule.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &rule); err != nil || len(rule.Patterns) == 0 {
+		t.Fatalf("the fixture rule part: %v", err)
+	}
+	third := filepath.Join(dir, "auto-3.rules")
+	for name, part := range map[string]map[string]any{
+		"a release pattern":            {"patterns": []pack.Pattern{rule.Patterns[0]}},
+		"a release pattern, withdrawn": {"patterns": []pack.Pattern{}, "withdrawn": []string{rule.Patterns[0].ID}},
+	} {
+		clash, _ := json.Marshal(part)
+		clashPath := filepath.Join(dir, "clash.json")
+		if err := os.WriteFile(clashPath, clash, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, stderr := packsign(t, "sign-auto-rules", "-key", key, "-rule", clashPath, "-sequence", "3", "-out", third); code == 0 || !strings.Contains(stderr, `starts with "auto."`) {
+			t.Fatalf("%s: exit %d, %q", name, code, stderr)
+		}
+		if _, err := os.Stat(third); !os.IsNotExist(err) {
+			t.Fatalf("%s: a refused update was written", name)
+		}
+	}
+	if code, _, _ := packsign(t, "sign-auto-rules", "-key", key, "-rule", autoRuleFile(t, dir, "g.json", 0, 2), "-out", third); code == 0 {
+		t.Fatal("sign-auto-rules without a sequence")
+	}
+}
+
+// The arming list of a site may name a pattern of an automated rules
+// update, to set it to alert only on that site. It may say nothing else of
+// one.
+func TestSignAPackThatSetsAnAutomatedPatternToAlertOnly(t *testing.T) {
+	dir := t.TempDir()
+	key, pub := newKeyPair(t, dir, "signing")
+	data, err := os.ReadFile(siteFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := func(action string) string {
+		var part map[string]any
+		if err := json.Unmarshal(data, &part); err != nil {
+			t.Fatal(err)
+		}
+		arming, _ := part["arming"].(map[string]any)
+		if arming == nil {
+			arming = map[string]any{}
+		}
+		arming["auto.sqli-fixture-query"] = action
+		part["arming"] = arming
+		out, err := json.Marshal(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "site-"+action+".json")
+		if err := os.WriteFile(path, out, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	out := filepath.Join(dir, "host.pack")
+	mustRun(t, "sign", "-key", key, "-rule", fixtures+"/rule.json", "-site", site("alert_only"), "-sequence", "1", "-expires", future, "-out", out)
+	mustRun(t, "verify", "-pub", pub, "-host", fixtureHost, "-pack", out)
+	for _, action := range []string{"reject", "block_ip"} {
+		refused := filepath.Join(dir, action+".pack")
+		code, _, stderr := packsign(t, "sign", "-key", key, "-rule", fixtures+"/rule.json", "-site", site(action), "-sequence", "1", "-expires", future, "-out", refused)
+		if code == 0 || !strings.Contains(stderr, "can only be set to alert_only") {
+			t.Fatalf("%s: exit %d, %q", action, code, stderr)
+		}
+		if _, err := os.Stat(refused); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: a refused sign left a pack file behind", action)
+		}
 	}
 }

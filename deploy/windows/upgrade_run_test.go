@@ -45,6 +45,15 @@ function Get-Process {
     }
 }
 function Get-ScheduledTask { }
+function Get-AuthenticodeSignature([string] $LiteralPath) {
+    $status = 'NotSigned'; $thumb = ''
+    foreach ($entry in ($env:WEA_T_SIGNED -split ';')) {
+        if ($entry -eq '') { continue }
+        $path, $value = $entry -split '=', 2
+        if ([IO.Path]::GetFullPath($path) -eq [IO.Path]::GetFullPath($LiteralPath)) { $status, $thumb = $value -split '/', 2 }
+    }
+    [pscustomobject]@{ Status = $status; SignerCertificate = [pscustomobject]@{ Thumbprint = $thumb } }
+}
 function Start-Sleep { }
 function Move-Item {
     param([string] $LiteralPath, [string] $Destination, [switch] $Force, $ErrorAction)
@@ -160,7 +169,7 @@ func (h *upgradeHost) servicesStarted(names ...string) bool {
 	return true
 }
 
-// S-66 and S-74, upgrade-agent.ps1 run whole.
+// Upgrade-agent.ps1 run whole.
 func TestWindowsUpgradeAgentRun(t *testing.T) {
 	services := []string{"wea-agent", "wea-notify"}
 	setup := func(t *testing.T, newHealth string) (h *upgradeHost, args string) {
@@ -238,7 +247,7 @@ func TestWindowsUpgradeAgentRun(t *testing.T) {
 	})
 }
 
-// S-66, upgrade-frontdoor.ps1 run whole.
+// Upgrade-frontdoor.ps1 run whole.
 func TestWindowsUpgradeFrontdoorRun(t *testing.T) {
 	services := []string{"wea-frontdoor-8080", "wea-attach-supervise"}
 	setup := func(t *testing.T, newHealth string) (h *upgradeHost, args string) {

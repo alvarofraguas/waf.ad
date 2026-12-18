@@ -190,7 +190,7 @@ func rows(counts map[string]uint64) []wire.Count {
 // help, or it offers a button that approves, accepts or returns something.
 // Acknowledge and the undo of an action that already ran (a reject_auth, a
 // block_ip, a quarantine, an applied posture plan, code fix, or install)
-// are not approvals. A held unit waits for the operator: its release button
+// are not approvals, and neither is marking a refusal as wrong. A held unit waits for the operator: its release button
 // is one.
 func needsOperator(c cases.Case, offer []telegram.Kind) bool {
 	if c.State == cases.NeedsHelp {
@@ -198,7 +198,7 @@ func needsOperator(c cases.Case, offer []telegram.Kind) bool {
 	}
 	for _, k := range offer {
 		if k != telegram.Acknowledge && k != telegram.RemoveRejectAuth && k != telegram.RemoveBlockIP && k != telegram.RestoreFile &&
-			k != telegram.UndoPlan && k != telegram.UndoFix && k != telegram.UndoInstall {
+			k != telegram.UndoPlan && k != telegram.UndoFix && k != telegram.UndoInstall && k != telegram.RefusedWrongly {
 			return true
 		}
 	}
@@ -468,7 +468,7 @@ func (a *Agent) enqueue(now time.Time) {
 		// Text read from the host (a unit, a file name, a package) is
 		// written out where it holds a rune that would not show as itself,
 		// so such a name is reported visibly and never drops its own
-		// notice (S-25).
+		// notice.
 		n := wire.Notice{CaseID: c.ID, Host: a.cfg.Host, Rule: clip(wire.Visible(c.Rule)), Unit: clip(wire.Visible(c.Unit)), Status: string(c.State),
 			Action: string(c.Action), Source: clip(wire.Visible(x.Source)), Destination: clip(wire.Visible(x.Destination)),
 			Item: clip(wire.Visible(x.Item)), Path: clip(wire.Visible(x.Path)), Detail: clip(wire.Visible(x.Detail)), Auto: a.isAutoApplied(x)}
@@ -479,7 +479,7 @@ func (a *Agent) enqueue(now time.Time) {
 		for _, k := range offer {
 			n.Offer = append(n.Offer, string(k))
 			if k == telegram.ApproveInstall {
-				// The version the install button installs (S-40).
+				// The version the install button installs.
 				n.Version = clip(wire.Visible(x.Version))
 			}
 		}

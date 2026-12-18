@@ -76,7 +76,7 @@ const (
 	bypassSources = 65536
 	// bypassOverflow is the share of the rate that the sources a full
 	// meter cannot take have together: that many times one source's rate
-	// and burst (S-52).
+	// and burst.
 	bypassOverflow = 64
 )
 
@@ -183,7 +183,7 @@ func (p LinuxPlan) Ruleset() (string, error) {
 // Each source address has its own meter entry; established connections and
 // connections from the host itself are not counted.
 //
-// A full meter does not fail open (S-52): when its set holds bypassSources
+// A full meter does not fail open: when its set holds bypassSources
 // addresses, the add of a new one fails and the per-source rule does not
 // match. The rule behind it takes every new connection from a source that
 // is not in the set and drops it over one shared overflow rate, so sources

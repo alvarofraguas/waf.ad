@@ -1,0 +1,4 @@
+# Directories of a drive: kept only after the root of a drive, after ".." or
+# after a kept directory.
+inetsrv
+programdata

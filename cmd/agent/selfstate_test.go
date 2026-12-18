@@ -24,7 +24,7 @@ func (a answers) Output(_ context.Context, argv []string) (string, error) {
 	return "", errors.New("not in the fixture")
 }
 
-// The commands of WEA-033 as the operator types them: -version, inventory,
+// The commands about the agent's own state as the operator types them: -version, inventory,
 // integrity and the refusals of upgrade.
 func TestSelfStateCommands(t *testing.T) {
 	dir, bin := t.TempDir(), t.TempDir()

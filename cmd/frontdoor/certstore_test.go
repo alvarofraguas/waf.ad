@@ -605,7 +605,7 @@ func TestCertStoreSourceGuards(t *testing.T) {
 			t.Errorf("an installer script names %s: the key must stay in the store", export)
 		}
 	}
-	// Finding P-O6: the front door no longer runs as LOCAL SERVICE, an
+	// The front door no longer runs as LOCAL SERVICE, an
 	// account the notifier and other programs shared. Nothing is granted to
 	// it, on the key or on the data directory.
 	for _, shared := range []string{"/grant '*S-1-5-19", "/grant:r '*S-1-5-19", `/grant "*S-1-5-19`, "NT AUTHORITY\\LOCAL SERVICE"} {

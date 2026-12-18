@@ -25,7 +25,7 @@ const (
 	CheckEvery = 5
 )
 
-// RedirectChecker is a Redirect that can tell whether it is in place (S-55).
+// RedirectChecker is a Redirect that can tell whether it is in place.
 // Something else on the host may take it out while the host is filtering:
 // a flushed nftables ruleset, a firewall service that reloads its own. The
 // supervisor asks every CheckEvery probes while the redirect should be in

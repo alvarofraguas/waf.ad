@@ -21,12 +21,16 @@ import (
 
 const (
 	testTag = "v0.0.1-test"
-	// The floor the audit set (finding P-O2): the first toolchain without the
-	// reachable standard-library findings.
+	// The floor: the first toolchain without the standard-library
+	// advisories that reach this code.
 	minMinor, minPatch = 26, 11
 )
 
 var releaseTargets = []string{"linux-amd64", "linux-arm64", "windows-amd64"}
+
+// The public keys of a release: the key telemetry is sealed to, in the
+// directory of every target, and the automation key beside the manifest.
+var releaseKeyCount = len(releaseTargets) + 1
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -218,8 +222,8 @@ func deployFileCount(t *testing.T, root string) int {
 	return n
 }
 
-// TestReleaseIsReproducibleAndStamped is the acceptance test of findings P-O1
-// and P-O2: the same commit built in two unrelated places (different paths,
+// TestReleaseIsReproducibleAndStamped is the acceptance test of a
+// release build: the same commit built in two unrelated places (different paths,
 // separate build caches) gives byte-identical files; every file carries the
 // pinned toolchain, the commit and the tag; and the script refuses a dirty
 // tree, a tag that is not HEAD, an older toolchain, and an output directory
@@ -300,7 +304,7 @@ func TestReleaseIsReproducibleAndStamped(t *testing.T) {
 
 	t.Run("byte-identical in two places", func(t *testing.T) {
 		sumsA, sumsB := hashTree(t, distA), hashTree(t, distB)
-		want := len(releaseTargets)*len(programs) + 3 + deployFileCount(t, a) // + RELEASE, sbom.cdx.json, SHA256SUMS, deploy scripts
+		want := len(releaseTargets)*len(programs) + releaseKeyCount + 3 + deployFileCount(t, a) // + RELEASE, sbom.cdx.json, SHA256SUMS, deploy scripts
 		if len(sumsA) != want {
 			t.Fatalf("A holds %d files, want %d: %v", len(sumsA), want, sumsA)
 		}
@@ -327,6 +331,56 @@ func TestReleaseIsReproducibleAndStamped(t *testing.T) {
 				t.Errorf("SHA256SUMS line %q does not match the file (%s)", line, sumsA[name])
 			}
 		}
+	})
+
+	// The two public keys are the files of deploy/keys, where the installers
+	// look for them, and the manifest lists each by the name the installers
+	// check it under.
+	t.Run("both public keys are in the bundle and in the manifest", func(t *testing.T) {
+		listed, err := os.ReadFile(filepath.Join(distA, "SHA256SUMS"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := map[string]bool{}
+		for _, line := range strings.Split(strings.TrimSpace(string(listed)), "\n") {
+			lines[line] = true
+		}
+		check := func(source, name string) {
+			t.Helper()
+			want, err := os.ReadFile(filepath.Join(root, "deploy", "keys", source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(distA, filepath.FromSlash(name)))
+			if err != nil {
+				t.Fatalf("the bundle has no %s: %v", name, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("%s is not deploy/keys/%s", name, source)
+			}
+			sum := sha256.Sum256(want)
+			if line := hex.EncodeToString(sum[:]) + "  " + name; !lines[line] {
+				t.Errorf("SHA256SUMS has no line %q", line)
+			}
+			if info, err := os.Stat(filepath.Join(distA, filepath.FromSlash(name))); err != nil || info.Mode().Perm() != 0o644 {
+				t.Errorf("%s: mode %v, want 0644 (%v)", name, info.Mode().Perm(), err)
+			}
+		}
+		for _, target := range releaseTargets {
+			check("telemetry.pub", target+"/telemetry.pub")
+		}
+		check("rules-auto.pub", "rules-auto.pub")
+		// A key is listed under those names and no other.
+		for line := range lines {
+			if _, name, _ := strings.Cut(line, "  "); strings.HasSuffix(name, ".pub") &&
+				name != "rules-auto.pub" && !(strings.HasSuffix(name, "/telemetry.pub") && strings.Count(name, "/") == 1) {
+				t.Errorf("SHA256SUMS lists a key as %q", name)
+			}
+		}
+	})
+
+	t.Run("the installers place both keys from a signed bundle", func(t *testing.T) {
+		installersPlaceTheKeys(t, root, a)
 	})
 
 	t.Run("every file carries the pinned toolchain, the commit and the tag", func(t *testing.T) {
@@ -444,8 +498,34 @@ func TestReleaseIsReproducibleAndStamped(t *testing.T) {
 		git(t, b, "tag", "v0.0.2-test")
 		out, err = release(t, b, nil, "v0.0.2-test", "-o", distA)
 		refused(t, "output of another commit", "one release is one commit for every OS", out, err)
-		if got := hashTree(t, distA); got["RELEASE"] == "" || len(got) != len(releaseTargets)*len(programs)+3+deployFileCount(t, a) {
+		if got := hashTree(t, distA); got["RELEASE"] == "" || len(got) != len(releaseTargets)*len(programs)+releaseKeyCount+3+deployFileCount(t, a) {
 			t.Fatal("the refused run changed A's output")
+		}
+	})
+
+	// A release ships both public keys: a tree without one builds nothing,
+	// and no option leaves a key out.
+	t.Run("refuses a tree without one of the public keys", func(t *testing.T) {
+		for i, key := range []string{"deploy/keys/telemetry.pub", "deploy/keys/rules-auto.pub"} {
+			tag := []string{"v0.0.5-test", "v0.0.6-test"}[i]
+			git(t, b, "rm", "-q", key)
+			git(t, b, "commit", "-q", "-m", "without "+key)
+			git(t, b, "tag", tag)
+			out, err := release(t, b, nil, tag)
+			refused(t, "no "+key, key+" is not in the tree", out, err)
+			if _, err := os.Stat(filepath.Join(b, "dist", tag)); err == nil {
+				t.Fatalf("a release without %s was written", key)
+			}
+			git(t, b, "reset", "-q", "--hard", "HEAD~1")
+		}
+		script, err := os.ReadFile(filepath.Join(root, "scripts", "release.sh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, flag := range []string{"--no-key", "--skip-key", "--without-key"} {
+			if bytes.Contains(script, []byte(flag)) {
+				t.Errorf("release.sh has an option %s", flag)
+			}
 		}
 	})
 

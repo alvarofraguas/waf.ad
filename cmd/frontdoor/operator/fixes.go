@@ -22,6 +22,10 @@ import (
 //	                                   internal/frontdoor
 //	remove-add-header <name>\n
 //	list\n                             the fixes in force
+//	miss-path <family> <template>\n    record the shapes of what was
+//	                                   forwarded to that path in the minutes
+//	                                   before as proven misses of that rule
+//	                                   family (SPEC.md section 6.11)
 //
 // A request is accepted in one spelling only, the one EncodeFix writes: a
 // template in lower case, a stripped header name in lower case, an added
@@ -38,10 +42,12 @@ const (
 	RemoveAddHeader   Verb = "remove-add-header"
 	List              Verb = "list"
 	Stats             Verb = "stats"
+	MissPath          Verb = "miss-path"
 
 	// MaxFixRequest bounds an edge-fix request, newline included. The
-	// longest is "remove-deny-path " and a template of
-	// frontdoor.MaxFixTemplate bytes.
+	// longest is "miss-path ", a rule family of 32 bytes, a space and a
+	// template of frontdoor.MaxFixTemplate bytes: 300 bytes with the
+	// newline (TestLongestRequestFits).
 	MaxFixRequest = 320
 	// MaxListReply bounds the answer to list.
 	MaxListReply = frontdoor.MaxEdgeFixes*MaxFixRequest + len(Reply)
@@ -69,6 +75,9 @@ type Request struct {
 	Verb   Verb
 	Source netip.Addr
 	Fix    frontdoor.EdgeFix
+	// Family is the rule family of a MissPath request; its path template
+	// is Fix, a deny-path fix that is not put in force.
+	Family string
 	// StatsReply is set by the apply callback for a Stats request.
 	StatsReply []byte
 }
@@ -100,6 +109,21 @@ func EncodeFix(v Verb, kind, arg, value string) ([]byte, error) {
 	return []byte(line + "\n"), nil
 }
 
+// EncodeMissPath writes the miss-path request: a rule family (lower-case
+// letters, digits, "_" and "-", at most 32) and a path template in the one
+// spelling of a deny-path request.
+func EncodeMissPath(family, template string) ([]byte, error) {
+	fix, err := frontdoor.NewEdgeFix(frontdoor.FixDenyPath, template, "")
+	if got, ok := frontdoor.MissFamily(family); err != nil || !ok || got != family {
+		return nil, ErrDropped
+	}
+	line := string(MissPath) + " " + family + " " + fix.Arg + "\n"
+	if len(line) > MaxFixRequest {
+		return nil, ErrDropped
+	}
+	return []byte(line), nil
+}
+
 // EncodeAny writes any request of the entry.
 func EncodeAny(r Request) ([]byte, error) {
 	switch r.Verb {
@@ -109,6 +133,8 @@ func EncodeAny(r Request) ([]byte, error) {
 		return []byte(string(List) + "\n"), nil
 	case Stats:
 		return []byte(string(Stats) + "\n"), nil
+	case MissPath:
+		return EncodeMissPath(r.Family, r.Fix.Arg)
 	}
 	return EncodeFix(r.Verb, r.Fix.Kind, r.Fix.Arg, r.Fix.Value)
 }
@@ -139,6 +165,17 @@ func DecodeAny(line []byte) (Request, error) {
 			return Request{}, err
 		}
 		return Request{Verb: got, Source: src}, nil
+	}
+	if v == MissPath {
+		family, template, _ := strings.Cut(rest, " ")
+		fix, err := frontdoor.NewEdgeFix(frontdoor.FixDenyPath, template, "")
+		if err != nil {
+			return Request{}, ErrDropped
+		}
+		if again, err := EncodeMissPath(family, fix.Arg); err != nil || !bytes.Equal(again, line) {
+			return Request{}, ErrDropped
+		}
+		return Request{Verb: MissPath, Family: family, Fix: fix}, nil
 	}
 	fv, ok := fixVerbs[v]
 	if !ok {
@@ -215,6 +252,23 @@ func ServeAny(conn io.ReadWriter, apply func(*Request) ([]frontdoor.EdgeFix, boo
 }
 
 var errNotApplied = errors.New("operator: the front door did not apply the request")
+
+// AskMissPath sends the miss-path request on a connection to the entry and
+// waits for the answer.
+func AskMissPath(conn io.ReadWriter, family, template string) error {
+	req, err := EncodeMissPath(family, template)
+	if err != nil {
+		return err
+	}
+	if _, err := conn.Write(req); err != nil {
+		return err
+	}
+	reply := make([]byte, len(Reply))
+	if _, err := io.ReadFull(conn, reply); err != nil || string(reply) != Reply {
+		return errNotApplied
+	}
+	return nil
+}
 
 // AskFix sends the edge-fix request v on a connection to the entry and waits
 // for the answer.

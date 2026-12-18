@@ -28,7 +28,7 @@ func (p pipes) Close() error {
 // service. Tests replace it.
 var agentAccount = func(sid *windows.SID) bool { return sid.IsWellKnown(windows.WinLocalSystemSid) }
 
-// openPipe opens one of the agent's pipes (S-39). The open carries a
+// openPipe opens one of the agent's pipes. The open carries a
 // security quality of service at the identification level: whatever process
 // holds the pipe name can learn who the notifier is, and cannot act as its
 // account. The pipe's server must then be a process of the agent's account;

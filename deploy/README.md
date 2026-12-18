@@ -30,7 +30,7 @@ not an answer.
 
 | Platform | The supervisor probes | Why |
 | --- | --- | --- |
-| Linux | the unix socket `-health /run/wea-frontdoor/INSTANCE/health.sock` | The socket is in the front door's runtime directory (mode 0750); the supervisor reaches it through the `wea-frontdoor` group, and the front door serves only root on it. No other local account can hold its connection slots and have the host bypassed (review S-16). An install of an earlier release keeps its loopback health port until `install.sh` runs again. |
+| Linux | the unix socket `-health /run/wea-frontdoor/INSTANCE/health.sock` | The socket is in the front door's runtime directory (mode 0750); the supervisor reaches it through the `wea-frontdoor` group, and the front door serves only root on it. No other local account can hold its connection slots and have the host bypassed. An install of an earlier release keeps its loopback health port until `install.sh` runs again. |
 | Windows | the front door's `-health 127.0.0.1:PORT` listener | While the host is bypassed the site itself answers on the public port, so a connection there would say "up" for the wrong program. |
 
 All are local only: `frontdoor` refuses a `-health` or transparent `-listen`
@@ -109,8 +109,10 @@ release signing, after the Windows programs are Authenticode-signed; see
   ```
   A pre-release `v1.0.0-rc.7` is versioned `1.0.0~rc.7`, so `1.0.0` upgrades it.
   The programs go to `/usr/local/bin` (as `install.sh` puts them), the units
-  to `/etc/systemd/system`, and the deploy scripts with the wizard to
-  `/usr/share/web-edge-agent`. Installing creates the service accounts and
+  to `/etc/systemd/system`, and the deploy scripts with the wizard and the
+  release's `telemetry.pub` to `/usr/share/web-edge-agent`. The signed
+  manifest lists `rules-auto.pub` too: download it with `SHA256SUMS` and
+  `SHA256SUMS.sig` and keep the three in one directory for `wea-setup`. Installing creates the service accounts and
   directories and starts nothing. Upgrading through the package manager
   replaces the files but restarts nothing: the services keep running the
   previous programs until `sudo wea-setup --upgrade --manifest SHA256SUMS
@@ -128,8 +130,8 @@ release signing, after the Windows programs are Authenticode-signed; see
   scripts/package-windows.sh --version v1.0.0 --dist dist/v1.0.0
   ```
   It installs the release into `C:\Program Files\wea\package\` (programs,
-  `packsign.exe`, `setup.ps1`, the deploy scripts, and the signed
-  `SHA256SUMS`) and starts nothing; `msiexec /i web-edge-agent-1.0.0-x64.msi /qn`
+  `packsign.exe`, `setup.ps1`, the deploy scripts, the signed
+  `SHA256SUMS`, and the release's `telemetry.pub` and `rules-auto.pub`) and starts nothing; `msiexec /i web-edge-agent-1.0.0-x64.msi /qn`
   installs silently. Then run `setup.ps1` from that folder as Administrator:
   it copies the programs to `C:\Program Files\wea\` through `install.ps1`
   and `install-agent.ps1`, which keep their hash records and `.prev`
@@ -452,7 +454,7 @@ manager starts it again after one second. Check on a host:
 
 The supervisor has no cap on Windows. **The job object has been compiled and
 vetted for Windows and its arithmetic tested; it has not run on a Windows
-host.** The lab check (a front door forced past 512 MiB is ended and
+host.** The check on a host (a front door forced past 512 MiB is ended and
 restarted) is still to be done.
 
 Logs. A service has no console and Windows has no journal for it, so every
@@ -485,7 +487,7 @@ names for the notifier (`WEA_NOTIFY_STATE_DIR`, `WEA_WATCH_CA`) to the new
 account. `upgrade-agent.ps1` alone is not enough for that step and says so.
 
 `deploy\windows\test\Test-Services.ps1` is the acceptance test of this
-layout, for a lab host or a Windows runner after both install scripts. It
+layout, for a test host or a Windows runner after both install scripts. It
 starts a process as the front door's account and as the notifier's (through
 the service manager, by replacing the service's command line for one start)
 and checks what each is denied; checks that `install-agent.ps1` refuses the
@@ -599,9 +601,9 @@ The script, in order:
 kept programs over at a later time, for a fault that shows only after the
 settle time. A second `--rollback` changes them back.
 
-## Signing-key rotation drill (lab)
+## Signing-key rotation drill
 
-Run this in the lab before a real key has to change. It shows that a host
+Run this on test hosts before a real key has to change. It shows that a host
 refuses a pack signed by a key it does not know, that one tap accepts the new
 key, and where this build stops. The private keys stay on the workstation the
 whole time; only `.pub` files go to a host. `N` is the sequence number in
@@ -664,7 +666,7 @@ force (`wea-agent status`).
      once it exists), but a reinstall with `--purge` starts from that file.
 
 7. **Negative check.** Sign sequence `N+2` with the old key and offer it to a
-   lab host. Expected: the agent refuses it (`ErrRetiredKey`) and the front
+   test host. Expected: the agent refuses it (`ErrRetiredKey`) and the front
    door refuses it at reload because the old pub file was removed. Sign
    `N+3` with the new key to verify the full path works end to end.
 
@@ -737,7 +739,7 @@ procedures.
 
   **The `PORT-v6` instance and its `ReloadPropagatedFrom` drop-in passed
   `systemd-analyze verify` (systemd 252) but have not been started by a real
-  systemd, and no lab host has been installed with IPv6 yet.**
+  systemd, and no host has been installed with IPv6 yet.**
 - `install.ps1` and `uninstall.ps1` pass the PowerShell parser and have been
   exercised on Windows Server hosts with services registered, accounts
   created, certificate-store TLS on 443, and supervisor fail-open bypass
@@ -758,14 +760,14 @@ procedures.
   `deploy/linux/agent/README.md`. `install-agent.sh`, `upgrade-agent.sh`
   (good, wrong hash, failing program, `--rollback`) and
   `uninstall-agent.sh --purge` were run there too. The audit rules were loaded
-  by `auditctl -R` on the lab hosts (Debian 12, 2026-12-06); one loader bug
-  was found and fixed (the `exe!=` exclusion stored as `exe=` by auditctl
-  3.0.9). `auditctl -l` confirmed `wea_exec`, `wea_net` and `wea_site` keys
+  by `auditctl -R` on test hosts (Debian 12, 2026-12-06); they use no
+  `exe!=` exclusion, which auditctl 3.0.9 stores as `exe=`. `auditctl -l`
+  confirmed `wea_exec`, `wea_net` and `wea_site` keys
   on each host.
   `upgrade-agent.ps1` and `install-agent.ps1` pass the PowerShell parser and
-  were run on the lab's Windows hosts during the 2026-12-06 rollout.
+  were run on Windows test hosts on 2026-12-06.
 
-The 2026-12-06 lab rollout tested the units, the PowerShell scripts, the
+The 2026-12-06 deployment tested the units, the PowerShell scripts, the
 audit rules, and the Windows parsers against real output on all five hosts.
 
 ## Fleet watcher (SPEC 13.1)
@@ -782,7 +784,7 @@ Enrolling a host's notifier, per host:
 1. Mint a one-time token on the watcher: `runuser -u wea-watch -- wea-watch token -dir /var/lib/wea-watch -host HOSTNAME` (pipe it straight into the host; do not paste it anywhere).
 2. Copy the watcher's `ca.crt` (never `ca.key`; the installers refuse a file that holds a key) to the host and give it to the agent's installer with the watcher's address:
    - Linux: `install-agent.sh ... --watch-url https://ADDRESS:8444 --watch-ca ca.crt`, or on a host where the agent is installed `install-agent.sh --enroll-only --watch-url https://ADDRESS:8444 --watch-ca ca.crt`. The file is installed as `/etc/wea-agent/watch-ca.crt` (0644); the notifier's state directory is the unit's `StateDirectory`.
-   - Windows: `install-agent.ps1 ... -WatchUrl https://ADDRESS:8444 -WatchCa .\ca.crt`. The file is installed as `C:\ProgramData\wea-agent\watch-ca.crt`, readable by the notifier account, and the notifier's state directory (`-NotifierStateDir`, default `C:\ProgramData\wea-notify-state`) is created, owned by Administrators, with an access list for SYSTEM, Administrators and the notifier account (`NT SERVICE\wea-notify`, or the account of `-NotifierAccount`) only; an entry an older install left for LOCAL SERVICE is gone with the old list. No `icacls` by hand: those two manual steps were two of the eight rollout findings.
+   - Windows: `install-agent.ps1 ... -WatchUrl https://ADDRESS:8444 -WatchCa .\ca.crt`. The file is installed as `C:\ProgramData\wea-agent\watch-ca.crt`, readable by the notifier account, and the notifier's state directory (`-NotifierStateDir`, default `C:\ProgramData\wea-notify-state`) is created, owned by Administrators, with an access list for SYSTEM, Administrators and the notifier account (`NT SERVICE\wea-notify`, or the account of `-NotifierAccount`) only; an entry an older install left for LOCAL SERVICE is gone with the old list. No `icacls` by hand: the installer does both steps.
 
    Both write `WEA_WATCH_URL` and `WEA_WATCH_CA` (Windows also `WEA_NOTIFY_STATE_DIR`) to the notifier's env file and keep every other line.
 3. Put the token in the notifier's env file as `WEA_WATCH_ENROLL_TOKEN=<token>`. It is a secret, so it is not an installer option.

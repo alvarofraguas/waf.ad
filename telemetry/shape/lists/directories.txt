@@ -1,0 +1,18 @@
+# Directories at the root of a system: kept in lower case, directly after a
+# separator that follows nothing, white space, punctuation or a kept
+# directory, and directly before another separator.
+cygdrive
+htdocs
+lib
+mnt
+nfs
+opt
+private
+root
+run
+secrets
+selinux
+snap
+srv
+sys
+volumes

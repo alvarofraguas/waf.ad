@@ -19,7 +19,9 @@ func TestFixFor(t *testing.T) {
 			t.Errorf("%s: %q %v, want %q", rule, got, ok, want)
 		}
 	}
-	for _, rule := range []string{"scanner.tool-name", "deser.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", ""} {
+	for _, rule := range []string{"scanner.tool-name", "deser.probe", "secretfile.dotenv", "webshell.marker", "unit.new-listener", "sqli", "",
+		// A pattern of an automated rules update sends no page for a fix.
+		"auto.sqli-fixture-query", "auto.cmdi.fixture-body"} {
 		if got, ok := FixFor(rule); ok && rule != "sqli" {
 			t.Errorf("%s: a fix of kind %q answers it", rule, got)
 		}

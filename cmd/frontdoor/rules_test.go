@@ -48,7 +48,7 @@ func TestRulesUpdateLaidOverThePack(t *testing.T) {
 	h.put(sealed(t, h.key, 7, nil))
 	var stderr bytes.Buffer
 	cfg, _, _, err := loadAtStart(h.o, &stderr)
-	if err != nil || cfg.RulesSequence != 0 || has(cfg, "fixture.fresh-query") {
+	if err != nil || cfg.RulesSequence != 0 || has(cfg, "fixture.fresh-query") || len(cfg.RulesPublished) != 0 {
 		t.Fatalf("with no update: %+v, %v", cfg.RulesSequence, err)
 	}
 	before := len(cfg.Patterns)
@@ -68,6 +68,11 @@ func TestRulesUpdateLaidOverThePack(t *testing.T) {
 	if !cfg.Promoted["fixture.fresh-query"] {
 		t.Fatal("a pattern the update brought starts an observe period")
 	}
+	// The ids of the update are the ones the front door counts as
+	// published, with those of its version, and no id of the pack is.
+	if len(cfg.RulesPublished) != 1 || !cfg.RulesPublished["fixture.fresh-query"] {
+		t.Fatalf("the published ids of the update: %v", cfg.RulesPublished)
+	}
 	// A later update that still carries the pattern keeps it acting; one
 	// it brings now is added.
 	put(rulesUpdate(t, rules, 3, "fixture.fresh-query", "fixture.later-query"))
@@ -79,7 +84,7 @@ func TestRulesUpdateLaidOverThePack(t *testing.T) {
 	// Signed by the pack's key, not the rules key: not an update.
 	put(rulesUpdate(t, h.key, 9, "fixture.stranger-query"))
 	cfg, _, _, err = loadAtStart(h.o, &stderr)
-	if err != nil || cfg.RulesSequence != 0 || has(cfg, "fixture.stranger-query") || len(cfg.Patterns) != before {
+	if err != nil || cfg.RulesSequence != 0 || has(cfg, "fixture.stranger-query") || len(cfg.Patterns) != before || len(cfg.RulesPublished) != 0 {
 		t.Fatalf("an update the rules key did not sign: rules %d, %d patterns, %v", cfg.RulesSequence, len(cfg.Patterns), err)
 	}
 	put([]byte("not a rules update"))

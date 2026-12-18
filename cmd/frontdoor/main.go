@@ -66,8 +66,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -378,7 +380,7 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 	// patterns. One that does not verify, or that this build cannot load,
 	// is left out: the pack alone is then in force, as before.
 	if u := readRulesUpdate(o.stateDir); u != nil {
-		with, _ := pack.WithRules(p, u)
+		with, ids := pack.WithRules(p, u)
 		if over, oerr := frontdoor.FromPack(with); oerr == nil {
 			// A pattern the update brings acts at once: it does not
 			// start an observe period of its own.
@@ -386,11 +388,40 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 				over.Promoted[id] = true
 			}
 			over.RulesSequence = u.Sequence
+			over.RulesPublished = make(map[string]bool, len(ids))
+			for _, id := range ids {
+				over.RulesPublished[id] = true
+			}
+			cfg, p = over, with
+		}
+	}
+	// The patterns of an automated rules update are added after those:
+	// only ids neither the pack nor the release-key update carries, so
+	// nothing of either is replaced or removed, whatever the file says.
+	// They start on probation (the front door's probation). An update
+	// that does not verify with the automation key is left out as a whole.
+	if u, digest := readAutoRules(o.stateDir); u != nil {
+		with, added := pack.WithAutoRules(p, u)
+		cfg.AutoDigest = digest
+		if over, oerr := frontdoor.FromPack(with); oerr == nil {
+			over.RulesSequence, over.RulesPublished = cfg.RulesSequence, cfg.RulesPublished
+			for id := range cfg.Promoted {
+				over.Promoted[id] = true
+			}
+			over.SetAuto(u.Sequence, added)
+			over.AutoDigest = digest
 			cfg = over
+		} else {
+			// The agent reads this in the probation record and tells
+			// the operator.
+			cfg.AutoLeftOut, cfg.AutoLeftOutWhy = u.Sequence, oerr.Error()
 		}
 	}
 	cfg.HTTPS = o.servesTLS()
 	cfg.ForwardHeader = o.forwardHeader
+	// What the host keeps of the requests that passed is the agent's to
+	// say (SPEC.md section 6.11). With no word from it, nothing.
+	cfg.Telemetry = frontdoor.ReadTelemetry(o.stateDir)
 	return cfg, p.Sequence, raw, nil
 }
 
@@ -419,6 +450,44 @@ func readRulesUpdate(stateDir string) *pack.RulesUpdate {
 		return nil
 	}
 	return u
+}
+
+// readAutoRules reads the automated rules update of the state directory,
+// verified with the automation key beside it. It returns nil when there is
+// none, or when it does not verify. With the update it returns the
+// SHA-256 of the file, in hex.
+func readAutoRules(stateDir string) (*pack.AutoRules, string) {
+	if stateDir == "" {
+		return nil, ""
+	}
+	keys, err := readPublicKeysFromFile(filepath.Join(stateDir, frontdoor.FileAutoRulesKey))
+	if err != nil {
+		return nil, ""
+	}
+	f, err := os.Open(filepath.Join(stateDir, frontdoor.FileAutoRules))
+	if err != nil {
+		return nil, ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, pack.MaxRulesSize+1))
+	f.Close()
+	if err != nil {
+		return nil, ""
+	}
+	u, err := pack.OpenAutoRules(raw, keys...)
+	if err != nil {
+		return nil, ""
+	}
+	sum := sha256.Sum256(raw)
+	return u, hex.EncodeToString(sum[:])
+}
+
+// sameRules reports whether two configurations of one pack carry the same
+// rules updates and the same level of "telemetry": the release update by
+// its sequence, the automated one by its sequence, by the file itself, and
+// by whether it was loaded or left out.
+func sameRules(cur, next *frontdoor.Config) bool {
+	return cur != nil && cur.Telemetry == next.Telemetry && cur.RulesSequence == next.RulesSequence && cur.AutoSequence == next.AutoSequence &&
+		cur.AutoLeftOut == next.AutoLeftOut && cur.AutoLeftOutWhy == next.AutoLeftOutWhy && cur.AutoDigest == next.AutoDigest
 }
 
 // rulesArrived returns the ids of the update that reached this front door
@@ -483,7 +552,7 @@ func loadAtStart(o *options, stderr io.Writer) (cfg *frontdoor.Config, sequence 
 		floor = prevSeq
 	}
 	// The pack at the floor is a known file: one with that sequence number
-	// and other contents is refused at start as it is on a reload (S-19).
+	// and other contents is refused at start as it is on a reload.
 	var floorHash string
 	switch {
 	case ok && rec.Sequence == floor && rec.PackSHA256 != "":
@@ -593,7 +662,7 @@ func sameCertificate(cert certSource) func([][]byte, [][]*x509.Certificate) erro
 	}
 }
 
-// tlsMinimum is the lowest handshake version the pack admits (S-18). It is
+// tlsMinimum is the lowest handshake version the pack admits. It is
 // TLS 1.2 unless the pack arms tls.old as alert_only: that pack keeps
 // clients that need an older handshake, and each such handshake is
 // reported.
@@ -700,8 +769,8 @@ func (l *faultLog) Write(p []byte) (int, error) {
 		fmt.Fprintf(l.stderr, "%s; the stack is in %s\n", line, l.path)
 	}
 	// Not O_APPEND: on Windows a file opened for append only cannot be
-	// truncated ("Access is denied"), and the log could not be started over
-	// at its bound (CI finding 2026-12-07). One writer, under l.mu.
+	// truncated ("Access is denied"), and the log is started over at its
+	// bound. One writer, under l.mu.
 	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		return 0, err
@@ -820,6 +889,9 @@ func run(args []string, stderr io.Writer) error {
 				refused.Admit(r.Source)
 			case operator.Stats:
 				r.StatsReply = srv.Stats.StatsJSON()
+			case operator.MissPath:
+				_, err := srv.MissPath(r.Family, r.Fix)
+				return nil, err == nil
 			default:
 				return applyEdgeFix(srv, *r)
 			}
@@ -894,9 +966,10 @@ func run(args []string, stderr io.Writer) error {
 				next, seq, raw, err := openPackFile(o, o.packPath, sequence)
 				if err == nil && seq == sequence {
 					if frontdoor.PackHash(raw) == inForceHash {
-						// The same pack with another rules update
-						// over it is put in force.
-						if cur := inForce.Load(); cur == nil || cur.RulesSequence != next.RulesSequence {
+						// The same pack with another rules update of
+						// either kind over it, or another level of
+						// "telemetry", is put in force.
+						if !sameRules(inForce.Load(), next) {
 							srv.SetConfig(next)
 							inForce.Store(next)
 						}

@@ -35,11 +35,11 @@ case $format in deb) formats=(deb) ;; rpm) formats=(rpm) ;; all) formats=(deb rp
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The deploy scripts a package carries come from this checkout: they must be
-# the tag's. --test-build skips this for a lab build of an unreleased tree.
+# the tag's. --test-build skips this for a test build of an unreleased tree.
 if ((!test_build)); then
-	git -C "$root" rev-parse -q --verify "$version^{commit}" >/dev/null || die "no tag $version here (--test-build for a lab build)"
+	git -C "$root" rev-parse -q --verify "$version^{commit}" >/dev/null || die "no tag $version here (--test-build for a test build)"
 	git -C "$root" diff --quiet "$version" -- deploy ||
-		die "deploy/ differs from $version; check out the tag (--test-build for a lab build)"
+		die "deploy/ differs from $version; check out the tag (--test-build for a test build)"
 fi
 dist=$(cd "$dist" && pwd) || die "no directory $dist"
 out=${out:-$dist/packages}
@@ -55,7 +55,7 @@ else
 fi
 
 # "go run" fetches the pinned nFPM and checks it against the Go checksum
-# database. A setting that skips that check is refused (S-57).
+# database. A setting that skips that check is refused.
 [[ $(go env GOSUMDB) != off ]] || die "GOSUMDB is off: the pinned nFPM would not be checked against the checksum database"
 for v in GONOSUMDB GOPRIVATE GOINSECURE GOFLAGS; do
 	val=$(go env "$v")
@@ -69,6 +69,7 @@ for arch in amd64 arm64; do
 	for p in frontdoor attach agent; do
 		[[ -x $bin/$p ]] || die "$bin/$p is missing or not executable"
 	done
+	[[ -f $bin/telemetry.pub ]] || die "$bin/telemetry.pub is missing: $dist is not a build of scripts/release.sh"
 	for f in "${formats[@]}"; do
 		# nFPM does not expand variables in file paths: the binary
 		# directory is written into a copy of the config.

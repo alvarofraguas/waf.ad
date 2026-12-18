@@ -334,7 +334,7 @@ func TestBlockIPNeverTrustedAndOnlyWhenTriggerable(t *testing.T) {
 	if len(hit) != 1 || hit[0].Action != cases.AlertOnly || hit[0].State != cases.Open {
 		t.Fatalf("the front door's hit: %+v", hit)
 	}
-	// S-26: the armed block_ip that did not run says so, on the hit's case
+	// The armed block_ip that did not run says so, on the hit's case
 	// and in one needs_help case for the rule.
 	if !strings.Contains(hit[0].Reason, "block_ip") {
 		t.Fatalf("the hit's case does not say the armed block_ip did not run: %q", hit[0].Reason)

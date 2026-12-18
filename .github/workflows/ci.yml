@@ -24,7 +24,7 @@
 # that build release files (build, release) do not: those bytes come from a
 # clean checkout and an empty build cache every time.
 #
-# Supply chain (S-57): the shellcheck download is checked against its pinned
+# Supply chain: the shellcheck download is checked against its pinned
 # SHA-256 before it is unpacked; PSScriptAnalyzer is installed at a pinned
 # version; no checkout keeps the job token in .git/config
 # (persist-credentials: false), and in the release job the write token
@@ -332,7 +332,7 @@ jobs:
           cmp "dist/$GITHUB_REF_NAME/SHA256SUMS" built/dist-macos-latest/SHA256SUMS
       # The draft archives are checked again on the operator's machine by
       # scripts/publish-windows.sh, file by file against the operator's own
-      # build, and SHA256SUMS.archives is signed there (S-50).
+      # build, and SHA256SUMS.archives is signed there.
       # The Windows programs ship only Authenticode-signed, and the signing
       # key is a hardware token this job does not have. The job publishes a
       # draft with the Linux archives and a manifest without the Windows
@@ -348,10 +348,18 @@ jobs:
           cp linux.sums "dist/$tag/SHA256SUMS"
           for target in linux-amd64 linux-arm64; do
             tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$when" \
-              -C "dist/$tag" -cf - "$target" RELEASE SHA256SUMS sbom.cdx.json \
+              -C "dist/$tag" -cf - "$target" RELEASE SHA256SUMS rules-auto.pub sbom.cdx.json \
               | gzip -n > "upload/web-edge-agent-$tag-$target.tar.gz"
           done
-          cp "dist/$tag/SHA256SUMS" "dist/$tag/RELEASE" "dist/$tag/sbom.cdx.json" upload/
+          # Each archive holds the two public keys of the release: telemetry.pub
+          # in the target's directory and rules-auto.pub beside the manifest,
+          # which is also published by itself for an install from a package.
+          for target in linux-amd64 linux-arm64; do
+            tar -tzf "upload/web-edge-agent-$tag-$target.tar.gz" > listing
+            grep -qx "$target/telemetry.pub" listing && grep -qx 'rules-auto.pub' listing \
+              || { echo "::error::the $target archive lacks a public key of the release"; exit 1; }
+          done
+          cp "dist/$tag/SHA256SUMS" "dist/$tag/RELEASE" "dist/$tag/sbom.cdx.json" "dist/$tag/rules-auto.pub" upload/
           (cd upload && sha256sum ./*.tar.gz | sed 's|\./||' > SHA256SUMS.archives)
           # deploy/windows/*.ps1 are scripts and ship; a program does not.
           if grep -q 'windows-amd64' upload/SHA256SUMS upload/SHA256SUMS.archives; then

@@ -52,6 +52,10 @@ grep -q 'GNU tar' <<<"$(tar --version 2>/dev/null)" || tar=gtar
 command -v "$tar" >/dev/null || die "GNU tar is needed (gtar on macOS)"
 command -v osslsigncode >/dev/null || die "osslsigncode is needed"
 [[ -f $dir/SHA256SUMS && -f $dir/SHA256SUMS.sig && -f $pub ]] || die "$dir needs SHA256SUMS, SHA256SUMS.sig and the release key"
+# The two public keys of a release (scripts/release.sh puts them there): the
+# installers stop on a release whose manifest lists a key it does not hold.
+[[ -f $dir/rules-auto.pub && -f $dir/windows-amd64/telemetry.pub ]] ||
+	die "$dir lacks rules-auto.pub or windows-amd64/telemetry.pub: it is not a build of scripts/release.sh"
 
 draft=$(gh release view "$tag" --json isDraft -q .isDraft) || die "no release $tag on GitHub"
 [[ $draft == true ]] || die "release $tag is already published"
@@ -87,9 +91,9 @@ while read -r line; do
 done <"$work/draft/SHA256SUMS"
 echo "draft's $(wc -l <"$work/draft/SHA256SUMS" | tr -d ' ') manifest lines match this build"
 
-# The draft's archives (S-50): each must hold exactly the files of its
-# target in DIR, by the signed SHA256SUMS, with RELEASE, sbom.cdx.json and
-# the draft's SHA256SUMS, and nothing else.
+# The draft's archives: each must hold exactly the files of its
+# target in DIR, by the signed SHA256SUMS, with RELEASE, sbom.cdx.json,
+# rules-auto.pub and the draft's SHA256SUMS, and nothing else.
 drafts=("$work/draft"/*.tar.gz)
 ((${#drafts[@]})) || die "the draft holds no archive"
 for archive in "${drafts[@]}"; do
@@ -108,10 +112,10 @@ for archive in "${drafts[@]}"; do
 		rel=${f#"$unpacked"/}
 		case $rel in
 		SHA256SUMS)
-			cmp -s "$f" "$work/draft/SHA256SUMS" || die "$name: its SHA256SUMS is not the draft's"
+			[[ "$(shasum -a 256 <"$f")" == "$(shasum -a 256 <"$work/draft/SHA256SUMS")" ]] || die "$name: its SHA256SUMS is not the draft's"
 			continue
 			;;
-		RELEASE | sbom.cdx.json) ;;
+		RELEASE | sbom.cdx.json | rules-auto.pub) ;;
 		"$target"/*) found=$((found + 1)) ;;
 		*) die "$name holds $rel, which is not part of a $target archive" ;;
 		esac
@@ -119,6 +123,7 @@ for archive in "${drafts[@]}"; do
 		grep -qxF "$sum  $rel" "$dir/SHA256SUMS" || die "$name: $rel is not the file of this build (SHA-256 $sum)"
 	done < <(find "$unpacked" -type f -print0)
 	[[ $found -eq $listed ]] || die "$name holds $found files of $target, the signed SHA256SUMS lists $listed"
+	[[ -f $unpacked/rules-auto.pub ]] || die "$name lacks rules-auto.pub, which the signed SHA256SUMS lists"
 	echo "$name: every file is the one of this build"
 done
 
@@ -127,7 +132,7 @@ when=$(git -C "$root" show -s --format=%cI "$tag^{commit}" 2>/dev/null || true)
 [[ -n $when ]] || die "no tag $tag in $root (or set SOURCE_DATE_EPOCH)"
 win="$work/web-edge-agent-$tag-windows-amd64.tar.gz"
 "$tar" --sort=name --owner=0 --group=0 --numeric-owner --mtime="$when" \
-	-C "$dir" -cf - windows-amd64 RELEASE SHA256SUMS SHA256SUMS.sig sbom.cdx.json | gzip -n >"$win"
+	-C "$dir" -cf - windows-amd64 RELEASE SHA256SUMS SHA256SUMS.sig rules-auto.pub sbom.cdx.json | gzip -n >"$win"
 cp "$win" "$work/draft/"
 ((${#packages[@]} == 0)) || cp "${packages[@]}" "$work/draft/"
 (cd "$work/draft" && shasum -a 256 ./*.tar.gz ./*.deb ./*.rpm ./*.msi 2>/dev/null | sed 's|\./||' >"$work/SHA256SUMS.archives")
@@ -136,7 +141,7 @@ cp "$win" "$work/draft/"
 "$packsign" verify-manifest -pub "$pub" -manifest "$work/SHA256SUMS.archives" -sig "$work/SHA256SUMS.archives.sig" >/dev/null ||
 	die "SHA256SUMS.archives.sig does not verify with $pub: --sign is not the release key"
 
-gh release upload "$tag" --clobber "$win" ${packages[@]+"${packages[@]}"} "$dir/SHA256SUMS" "$dir/SHA256SUMS.sig" \
+gh release upload "$tag" --clobber "$win" ${packages[@]+"${packages[@]}"} "$dir/SHA256SUMS" "$dir/SHA256SUMS.sig" "$dir/rules-auto.pub" \
 	"$work/SHA256SUMS.archives" "$work/SHA256SUMS.archives.sig"
 gh release edit "$tag" --draft=false
 echo "published $tag with the signed Windows archive, ${#packages[@]} packages and the signed SHA256SUMS.archives"

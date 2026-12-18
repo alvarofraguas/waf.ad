@@ -65,7 +65,7 @@ func (f *fixture) pass(a *Agent, after time.Duration) {
 
 func integrityCases(a *Agent) []cases.Case { return casesByRule(a)[RuleIntegrity] }
 
-// Review D2: the scheduled check covers the agent's own programs, unit
+// The scheduled check covers the agent's own programs, unit
 // files, key and audit rules file. Drift is one needs_help case that names
 // what differs; it ends by itself when the host matches the record again,
 // and "integrity -accept" is how the operator records a change of their own.
@@ -224,7 +224,7 @@ func heartbeats(t *testing.T, link *captured) []wire.Heartbeat {
 	return out
 }
 
-// The WEA-030 heartbeat is filled once a minute: pack sequence, feeds,
+// The heartbeat is filled once a minute: pack sequence, feeds,
 // database audit, bypass state, case counts, version, program hash and
 // integrity.
 func TestHeartbeatEveryMinute(t *testing.T) {
@@ -351,7 +351,7 @@ func TestMeasureRing(t *testing.T) {
 	}
 }
 
-// Review B5: a ring that holds less than the attribution window is one
+// A ring that holds less than the attribution window is one
 // needs_help case that suggests ring-slots, and status shows the rate.
 func TestRingTooSmallIsOneCase(t *testing.T) {
 	f := newFixture(t)
@@ -409,7 +409,7 @@ func TestRingTooSmallIsOneCase(t *testing.T) {
 	}
 }
 
-// Review A5: "agent inventory" prints what packsnap reads.
+// "agent inventory" prints what packsnap reads.
 func TestInventoryIsWhatPacksnapReads(t *testing.T) {
 	// The commands are the ones packsnap's usage names.
 	if got, want := strings.Join(dpkgInventory, " "), strings.ReplaceAll(packsnap.DpkgInventoryFormat, "'", ""); got != want {
@@ -552,7 +552,7 @@ func recordedBinary(t *testing.T, dir string) string {
 	return rec.Items[itemAgentBinary]
 }
 
-// Review C3: the upgrade checks the hash first, keeps the previous program,
+// The upgrade checks the hash first, keeps the previous program,
 // restarts through the service manager and rolls back when status fails.
 func TestUpgrade(t *testing.T) {
 	ctx := context.Background()
@@ -713,7 +713,7 @@ func TestUpgrade(t *testing.T) {
 	})
 }
 
-// Finding P-O7: on Windows the product is four services, and the integrity
+// On Windows the product is four services, and the integrity
 // record holds each one's configuration and recovery actions. A changed
 // program path, account or restart action is drift.
 func TestSelfItemsRecordWindowsServices(t *testing.T) {
@@ -763,7 +763,7 @@ func TestSelfItemsRecordWindowsServices(t *testing.T) {
 	}
 }
 
-// Finding P-O7: the front door is a service. A new pack is one control
+// The front door is a service. A new pack is one control
 // request to it, not a stop and a start: the site keeps its front door
 // while the pack changes.
 func TestReloadCommandsWindows(t *testing.T) {

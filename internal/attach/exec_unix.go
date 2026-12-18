@@ -11,7 +11,7 @@ import (
 
 // systemDirs are where nft and ip are installed, in the order they are
 // searched. PATH is not: the supervisor runs them as root, and a directory
-// of its environment is not a place to take a program from (S-56).
+// of its environment is not a place to take a program from.
 var systemDirs = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
 // SystemProgram returns the program to start for name: an absolute path as

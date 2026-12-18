@@ -21,7 +21,7 @@ import (
 )
 
 // The tests in this file run the exec-feed wiring against the captures taken
-// on the lab hosts (internal/execfeed/testdata/live). Nothing is run and no
+// on test hosts (internal/execfeed/testdata/live). Nothing is run and no
 // host is contacted: the captures are answered from memory the way wevtutil
 // and the audit log would.
 
@@ -438,7 +438,7 @@ const (
 
 func feedCases(a *Agent) []cases.Case { return casesByRule(a)[checks.RuleExecFeed] }
 
-// Review B2: a daemon that runs with a rule missing is one needs_help case
+// A daemon that runs with a rule missing is one needs_help case
 // that names the missing key. When the rule is loaded again the case ends by
 // itself with a history entry, and the next time it is missing a new case
 // opens.
@@ -453,7 +453,7 @@ func TestExecFeedRulesLinux(t *testing.T) {
 	a.Tick(ctx, at(0), true)
 	a.Tick(ctx, at(time.Hour), true)
 	list := feedCases(a)
-	if len(list) != 1 || list[0].State != cases.NeedsHelp || !strings.Contains(list[0].Reason, "the key wea_net.") || len(a.Book().List()) != 1 {
+	if len(list) != 1 || list[0].State != cases.NeedsHelp || !strings.Contains(list[0].Reason, "the key wea_net.") || len(a.Book().List()) != 1+len(casesByRule(a)[RuleTelemetryOn]) {
 		t.Fatalf("a missing connect rule: %+v", a.Book().List())
 	}
 	for _, c := range f.host.argvs() {
@@ -607,7 +607,7 @@ func TestSysmonConfigForTheHost(t *testing.T) {
 
 const profileDropIn = "etc/systemd/system/fixture.service.d/50-wea-profile.conf"
 
-// Review B4: with an action armed for the shell rule and a shell-deny
+// With an action armed for the shell rule and a shell-deny
 // profile in the pack for the unit, the profile is written when the pack
 // takes force, before any shell and without waiting for the feed.
 func TestProfileAppliedInAdvance(t *testing.T) {
@@ -741,7 +741,7 @@ func TestForbiddenStatementHold(t *testing.T) {
 		"armed alert_only":           {cases.AlertOnly, withRole, statement},
 		"the rule names no role":     {cases.HoldService, noRole, statement},
 		"armed, another role's rule": {cases.HoldService, noRole + "\x00read_secrets|reports|pg_shadow", statement},
-		// S-23: text a visitor wrote, stored in a string, is evidence.
+		// Text a visitor wrote, stored in a string, is evidence.
 		"armed, the phrase only inside a string": {cases.HoldService, withRole, pgLine("app", "INSERT INTO notes VALUES ('see pg_shadow')")},
 	} {
 		d, log := newStatements(t, tc.arming, strings.Split(tc.rule, "\x00")...)
@@ -997,9 +997,8 @@ func TestEgressCommandsWindowsPools(t *testing.T) {
 		t.Fatalf("services %v", set.Services)
 	}
 
-	// The lab's own form: unit names without ".service", and a named SQL
-	// Server instance the pack does not describe. The plan used to be
-	// refused as a whole for these names.
+	// Unit names without ".service", and a named SQL Server instance the
+	// pack does not describe: the plan is taken with these names.
 	raw = seal(t, f.key, 6, func(_ *pack.RulePart, s *pack.SitePart) {
 		s.UnitMap = map[string][]string{"fixture-site": {"Apache2.4", "MSSQL$SQLEXPRESS"}}
 		s.Allowlists = map[string][]string{KeyHoldKind + "Apache2.4": {"service"}}

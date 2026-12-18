@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 )
 
@@ -37,6 +38,17 @@ const (
 	// over the pack's, 0 pins every setting to the pack.
 	ThresholdHostSettings = "host-settings"
 
+	// ThresholdTelemetry says what the host keeps and sends about its own
+	// running (SPEC.md section 6.11): 0 nothing, 1 the shapes of requests
+	// that passed the front door from a source it had just refused are kept
+	// on the host and in the operator's own log, 2 those shapes and a daily
+	// usage record are also sent to the project, with nothing that names
+	// the host.
+	ThresholdTelemetry = "telemetry"
+	// telemetryDefault is the level in force when neither the pack nor
+	// the host names one: on, unless somebody turns it off.
+	telemetryDefault = frontdoor.TelemetrySend
+
 	// RuleHostSetting is the rule of the case a changed setting opens.
 	RuleHostSetting = "host.setting-changed"
 )
@@ -60,6 +72,7 @@ func HostSettings() []HostSetting {
 		{ThresholdRebootWindowHours, 1, 24, 2, "length of the restart window in hours"},
 		{ThresholdCVELookup, 0, 1, 1, "ask the public catalogue about the software of the kinds of attack seen: 0 no, 1 yes"},
 		{ThresholdRuleUpdates, 0, 1, 1, "take the project's signed rules updates by itself: 0 no, 1 yes"},
+		{ThresholdTelemetry, 0, 2, telemetryDefault, "what the host keeps and sends about its running: 0 nothing, 1 shapes of requests that passed after a refusal stay on this host and in your own log, 2 (the default) those shapes, the range each published rule was seen in that day and a daily usage record also go to the project, sealed, with nothing that names the host"},
 	}
 }
 
@@ -82,6 +95,19 @@ var ErrSettingsPinned = errors.New("the pack in force pins the host settings")
 
 type settingsFile struct {
 	Values map[string]uint64 `json:"values,omitempty"`
+	// TelemetryLeft counts the times "agent settings" wrote a value of
+	// "telemetry" other than 2, or took the host's value away. The agent
+	// keeps the number it last saw with what it sends: a different one
+	// says the level left 2 since, also when it reads 2 again by the
+	// agent's next pass.
+	TelemetryLeft uint64 `json:"telemetry_left,omitempty"`
+}
+
+// telemetryLeft reads that count; 0 when the file cannot be read.
+func telemetryLeft(dir string) uint64 {
+	var f settingsFile
+	readJSON(filepath.Join(dir, FileSettings), &f)
+	return f.TelemetryLeft
 }
 
 // ReadHostSettings returns the values DIR/settings.json holds. A name that
@@ -104,8 +130,15 @@ func ReadHostSettings(dir string) (values map[string]uint64, ignored int, err er
 	return values, ignored, nil
 }
 
-func writeHostSettings(dir string, values map[string]uint64) error {
-	return writeJSON(filepath.Join(dir, FileSettings), &settingsFile{Values: values})
+// writeHostSettings writes the values. changed names the setting that was
+// written, and two says whether "telemetry" is 2 by the host's value after
+// it.
+func writeHostSettings(dir string, values map[string]uint64, changed string) error {
+	f := settingsFile{Values: values, TelemetryLeft: telemetryLeft(dir)}
+	if v, ok := values[ThresholdTelemetry]; changed == ThresholdTelemetry && (!ok || v != uint64(frontdoor.TelemetrySend)) {
+		f.TelemetryLeft++
+	}
+	return writeJSON(filepath.Join(dir, FileSettings), &f)
 }
 
 // SetHostSetting writes one value to DIR/settings.json. The running agent
@@ -123,7 +156,7 @@ func SetHostSetting(dir, name string, value uint64) error {
 		return err
 	}
 	values[name] = value
-	return writeHostSettings(dir, values)
+	return writeHostSettings(dir, values, name)
 }
 
 // UnsetHostSetting removes one value, so the pack's is in force again.
@@ -136,7 +169,7 @@ func UnsetHostSetting(dir, name string) error {
 		return err
 	}
 	delete(values, name)
-	return writeHostSettings(dir, values)
+	return writeHostSettings(dir, values, name)
 }
 
 // hostSettingsAllowed reports whether the pack lets the host's values stand.

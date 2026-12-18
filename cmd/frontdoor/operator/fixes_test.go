@@ -263,3 +263,46 @@ func FuzzDecodeAny(f *testing.F) {
 		}
 	})
 }
+
+// The miss-path request: a rule family and a path template, in one spelling.
+func TestMissPathRequest(t *testing.T) {
+	req, err := EncodeMissPath("cmdi", "/Reach.php")
+	if err != nil || string(req) != "miss-path cmdi /reach.php\n" {
+		t.Fatalf("encoded %q, %v", req, err)
+	}
+	var got []Request
+	cn := &conn{Reader: iotest.OneByteReader(bytes.NewReader(req))}
+	r, ok := ServeAny(cn, func(r *Request) ([]frontdoor.EdgeFix, bool) {
+		got = append(got, *r)
+		return nil, true
+	})
+	if !ok || len(got) != 1 || r.Verb != MissPath || r.Family != "cmdi" || r.Fix.Kind != frontdoor.FixDenyPath || r.Fix.Arg != "/reach.php" || cn.out.String() != Reply {
+		t.Fatalf("applied %v, %+v, answered %q", ok, got, cn.out.String())
+	}
+	if again, err := EncodeAny(r); err != nil || !bytes.Equal(again, req) {
+		t.Fatalf("EncodeAny wrote %q, %v", again, err)
+	}
+	if err := AskMissPath(&conn{Reader: bytes.NewReader([]byte(Reply))}, "cmdi", "/reach.php"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AskMissPath(&conn{Reader: bytes.NewReader(nil)}, "cmdi", "/reach.php"); err == nil {
+		t.Fatal("no answer was taken as applied")
+	}
+	// The longest request fits.
+	long := "/" + strings.Repeat("a", frontdoor.MaxFixTemplate-1)
+	if req, err := EncodeMissPath("secretfile", long); err != nil || len(req) > MaxFixRequest {
+		t.Fatalf("the longest request does not fit: %d bytes, %v", len(req), err)
+	}
+	for _, bad := range []string{
+		"miss-path cmdi\n", "miss-path  /reach.php\n", "miss-path Cmdi /reach.php\n", "miss-path cmdi.x /reach.php\n",
+		"miss-path cmdi /Reach.php\n", "miss-path cmdi reach.php\n", "miss-path cmdi /reach.php extra\n",
+		"miss-path " + strings.Repeat("f", 33) + " /reach.php\n", "miss-path cmdi /reach.php",
+	} {
+		if r, err := DecodeAny([]byte(bad)); err == nil {
+			t.Errorf("%q was read as %+v", bad, r)
+		}
+	}
+	if _, err := EncodeMissPath("", "/reach.php"); err == nil {
+		t.Fatal("a request with no family was encoded")
+	}
+}

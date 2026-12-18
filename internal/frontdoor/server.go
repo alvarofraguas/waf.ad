@@ -11,9 +11,11 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +25,7 @@ import (
 
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/eventlog"
+	"web-edge-agent/telemetry/batch"
 )
 
 // Options are what the program around the core supplies. None of it is
@@ -105,6 +108,9 @@ type inForce struct {
 	limits     Limits
 	failure    *automaton
 	disclosure *automaton
+	// vocab is the words a shape keeps (shape.go). Nil while the level of
+	// "telemetry" is 0: no shape is computed then.
+	vocab vocabulary
 }
 
 // Server is the front door for one site.
@@ -121,12 +127,22 @@ type Server struct {
 	auth     *Auth
 	sessions *Sessions
 	observe  *Observe
-	volume   *volume
-	once     *onceSet
-	share    *concentration
-	fixes    atomic.Pointer[edgeSet]
-	fixMu    sync.Mutex
-	Stats    Stats
+	// probation holds the states of the patterns an automated rules
+	// update brought (probation.go).
+	probation *probation
+	// told is the second tracker, of what telemetry tells of those
+	// patterns: it is given the matches counted for telemetry only.
+	// toldOn is true while the level of the setting is not 0.
+	told   *probation
+	toldOn atomic.Bool
+	cfgMu  sync.Mutex
+	volume *volume
+	once   *onceSet
+	share  *concentration
+	misses *misses // shapes of what passed (misses.go)
+	fixes  atomic.Pointer[edgeSet]
+	fixMu  sync.Mutex
+	Stats  Stats
 
 	mu       sync.Mutex
 	dedupe   map[string]dedupeEntry
@@ -213,7 +229,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		opt.WriteTimeout = min(opt.BackendTimeout, 60*time.Second)
 	}
 	s := &Server{
-		opt: opt, caps: NewCaps(), observe: newObserve(), volume: newVolume(), once: newOnceSet(), share: newConcentration(),
+		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), told: newTold(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
 		dedupe: map[string]dedupeEntry{}, inflight: map[string]bool{}, conns: map[net.Conn]bool{},
 		busy: make(chan struct{}, busySlots), rejectBuckets: map[string]*rejectBucket{},
 	}
@@ -261,6 +277,28 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		fixes = restoreFixes(st.Fixes)
 	}
 	s.fixes.Store(newEdgeSet(fixes))
+	if opt.StateDir != "" {
+		// A record that cannot be read is no record: every automated
+		// pattern then starts in observe again.
+		if rec, err := ReadProbation(opt.StateDir); err == nil {
+			s.probation.restore(rec)
+			if rec != nil && cfg.Telemetry != TelemetryOff {
+				s.told.restore(rec.Told)
+			} else if rec != nil && rec.Told != nil {
+				// Level 0: what a run before kept for telemetry is not
+				// taken, and the record is written again without it.
+				s.probation.touch(true)
+			}
+		}
+		if cfg.Telemetry == TelemetryOff {
+			// Nothing is kept at level 0, also not from a run before.
+			os.Remove(filepath.Join(opt.StateDir, FileMisses))
+		} else if f, ok, _ := ReadMisses(opt.StateDir); ok {
+			// The day's records of the run before, so the day's cap
+			// holds across a restart.
+			s.misses.restore(f, cfg.publishedRule, opt.Now())
+		}
+	}
 	s.SetConfig(cfg)
 	return s, nil
 }
@@ -268,6 +306,10 @@ func New(cfg *Config, opt Options) (*Server, error) {
 // SetConfig puts a new pack's configuration in force. The buffers keep the
 // shape they were given at start.
 func (s *Server) SetConfig(cfg *Config) {
+	// One configuration at a time: probation takes the automated patterns
+	// of a configuration before any request is judged with it.
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	rt := &inForce{
 		cfg: cfg, matcher: NewMatcher(cfg.Patterns),
 		limits: Limits{Hosts: cfg.Hosts, MaxBody: cfg.MaxBody},
@@ -278,7 +320,24 @@ func (s *Server) SetConfig(cfg *Config) {
 	if len(cfg.ResponsePatterns) > 0 {
 		rt.disclosure = newAutomaton(cfg.ResponsePatterns)
 	}
+	if cfg.Telemetry != TelemetryOff {
+		rt.vocab = productVocabulary()
+		s.misses.enable()
+	} else {
+		// Off: what was kept is dropped, also from the file, and a request
+		// that began before adds nothing.
+		s.misses.clear()
+	}
 	s.observe.Sync(cfg, s.opt.Now())
+	s.probation.Sync(cfg, s.opt.Now())
+	if cfg.Telemetry != TelemetryOff {
+		s.told.Sync(cfg, s.opt.Now())
+	} else if s.told.reset() {
+		// Off: the states and the counts kept for telemetry are dropped,
+		// and the record is written without them.
+		s.probation.touch(true)
+	}
+	s.toldOn.Store(cfg.Telemetry != TelemetryOff)
 	s.hold.SetShare(cfg.HoldShare)
 	s.rt.Store(rt)
 }
@@ -321,7 +380,15 @@ func (s *Server) SaveState() error {
 		}
 	}
 	s.observe.mu.Unlock()
-	return writeState(s.opt.StateDir, st)
+	var told *probation
+	if s.toldOn.Load() {
+		told = s.told
+	}
+	perr := s.probation.save(s.opt.StateDir, told)
+	if err := writeState(s.opt.StateDir, st); err != nil {
+		return err
+	}
+	return perr
 }
 
 const statsEvery = 60 * time.Second
@@ -351,6 +418,12 @@ func (s *Server) Tick() {
 	for _, ev := range s.auth.Overdue(now) {
 		s.emit(Event{Time: now, Rule: ev.Rule, Action: cases.AlertOnly, Source: ev.Source, Account: ev.Account})
 	}
+	s.misses.sweep(now)
+	if err := s.saveMisses(now); err != nil && s.opt.Log != nil {
+		fmt.Fprintln(s.opt.Log, "frontdoor: the day's shapes were not written:", err)
+	}
+	s.probation.Tick(now)
+	s.told.Tick(now)
 }
 
 // emit copies a hit into the reserved queue. An identical hit inside the
@@ -563,7 +636,7 @@ func (s *Server) Close() error {
 		c.Close()
 	}
 	s.mu.Unlock()
-	return s.SaveState()
+	return errors.Join(s.SaveState(), s.saveMisses(s.opt.Now()))
 }
 
 const maxRejectBuckets = 4096
@@ -987,6 +1060,32 @@ func source(cfg *Config, peer netip.Addr, req *Request) netip.Addr {
 	return peer
 }
 
+// relayed reports whether the request came through its source from
+// somebody else: the source is the peer, no trusted hop, and the request
+// carries a forwarding header; or the source is an address a trusted hop
+// named, and the hop's list has more addresses before it.
+func relayed(cfg *Config, peer netip.Addr, req *Request) bool {
+	if !inPrefixes(cfg.TrustedHops, peer) {
+		for _, h := range req.Headers {
+			if relayHeader(headerKey(h.Name)) {
+				return true
+			}
+		}
+		return false
+	}
+	hops := headerTokens(req.Values("X-Forwarded-For"))
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			return false
+		}
+		if !inPrefixes(cfg.TrustedHops, a) {
+			return i > 0
+		}
+	}
+	return false
+}
+
 // txn is one request on its way through the front door.
 type txn struct {
 	s       *Server
@@ -1006,19 +1105,111 @@ type txn struct {
 	// or judged this request; the reject log uses them.
 	lastRule   string
 	lastAction cases.Action
+	// autoSeen are the automated patterns that matched this request and
+	// did not refuse it (probation.go).
+	autoSeen []string
+	// autoTold are the automated patterns whose match in this request is
+	// counted for telemetry, and autoRefused is true when such a pattern
+	// refused the request.
+	autoTold      []string
+	autoRefused   bool
+	bodyUnexcused bool
 	// reflect holds the markup this request carries, for the response to
 	// be searched for (reflect.go). Nil when it carries none.
 	reflect *reflection
+	// missRule is the first pattern rule that refuses this request. query
+	// and body give the fields a refused value is looked for in
+	// (misses.go); body is nil until the body is being read.
+	missRule string
+	query    []Field
+	// bodyNow gives the body as far as it has arrived, and how much of it
+	// that is (bodyState).
+	bodyNow func() (body []byte, contentType string, state bodyState)
+	// missPath is true when the match of missRule stood in the path.
+	// refusedWhere and refusedShape are the place and the shape of the
+	// value the first pattern rule refused, and sessions the sessions the
+	// request carries (likely.go).
+	missPath     bool
+	refusedRule  string
+	refusedWhere string
+	refusedShape string
+	sessions     [][32]byte
+	sessionsRead bool
+	// refuser is the rule that refused the request: the last one whose
+	// judgement was to refuse, and no rule that only reported it.
+	refuser string
+	// refuserQuiet is true when that refusal says nothing of the visitor
+	// that may be counted: a pattern refused what a value that is never
+	// read may hold, or the front door had no room to hold the body.
+	refuserQuiet bool
+	// ruleCounted are the rules this request was counted for in the count
+	// of the day.
+	ruleCounted []string
+	// placed is where the match of each rule that was asked stands
+	// (matchAt), read once. queryRead and bodyRead are what the query and
+	// the body hold where they are read, split and matched once for every
+	// rule that asks, and later what waits for the end of the body to be
+	// counted (whenCounted).
+	placed    []placedMatch
+	queryRead *placeRead
+	bodyRead  *placeRead
+	later     []laterCount
 }
 
 // judge reports a rule that fired and returns true when the request must be
 // refused. A rule that would reject does nothing but count while it is in
 // observe mode (section 6.9).
 func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail string) bool {
+	return tx.judged(rule, def, from, detail, "")
+}
+
+// judgeHit judges a match of a signed pattern. Only here is probation
+// asked: a pattern that the request's configuration has from the automated
+// rules update refuses only once this front door moved it out of observe
+// (probation.go). A rule of the front door itself goes through judge and
+// is never on probation, whatever an update names its patterns.
+func (tx *txn) judgeHit(h Hit) bool {
+	return tx.judged(h.ID, cases.Reject, cases.SourcePackPattern, h.Where, tx.cfg.Auto[h.ID])
+}
+
+// judged is judge; autoSum is the sum of an automated pattern that matched,
+// and empty for every other rule.
+func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, autoSum string) bool {
 	act := tx.cfg.action(rule, def, from)
 	observed := false
+	// at is where the rule matched; detail may be given more to say.
+	at := detail
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
+	auto := autoSum != ""
+	if auto {
+		// An automated pattern acts wherever it matches, as a pattern of
+		// the pack does, and what it does on this host follows every match
+		// of it: the state it has here as a rule is decided from all its
+		// matches, at every telemetry level. Only what is told of it
+		// follows the matches that are counted (hitCounted), so nothing
+		// that is told comes from a value that is never read.
+		refuses := tx.s.probation.Match(rule, autoSum, tx.src, tx.now)
+		// The tracker of what telemetry tells began when the level left 0.
+		tell := func() {
+			tx.s.told.Match(rule, autoSum, tx.src, tx.now)
+			tx.autoTold = append(tx.autoTold, rule)
+		}
+		if !refuses {
+			// A pattern on probation that does not refuse yet is counted
+			// in the probation record and nowhere else: its match is no
+			// record of the hit queue, no line of the event log and not
+			// the rule the reject log names for this request.
+			tx.autoSeen = append(tx.autoSeen, rule)
+			if tx.s.told.active.Load() {
+				tx.whenCounted(rule, detail, true, tell)
+			}
+			return false
+		}
+		if tx.s.told.active.Load() {
+			tx.whenCounted(rule, detail, false, tell)
+		}
+	}
 	if act == cases.Reject && (tx.cfg.excepted(rule, tx.cands) || tx.s.observe.Active(tx.cfg, rule, tx.now)) {
 		observed = true
 		tx.s.observe.Count(rule, tx.canon)
@@ -1027,11 +1218,78 @@ func (tx *txn) judge(rule string, def cases.Action, from cases.Source, detail st
 	}
 	tx.flags |= FlagHit
 	tx.lastRule, tx.lastAction = rule, act
+	// passes is true for a rule that lets the request go on: whether its
+	// match is counted may then wait for the end of the body.
+	passes := act != cases.Reject || observed
+	if !auto && tx.rt.vocab != nil {
+		// The count of the day of a rule: a match where section 6.11
+		// reads, and whether the rule refused. A pattern of an automated
+		// update is counted by the tracker above, and nowhere twice. A
+		// rule that matched in two places of one request, and refused in
+		// neither, is one request it matched.
+		count := func() {
+			if !slices.Contains(tx.ruleCounted, rule) {
+				tx.ruleCounted = append(tx.ruleCounted, rule)
+				tx.s.misses.countRule(rule, tx.cfg.publishedRule(rule), !passes, tx.now)
+			}
+		}
+		if from == cases.SourcePackPattern {
+			tx.whenCounted(rule, detail, passes, count)
+		} else if pathShapeRule(rule) && tx.refusalRead(rule, from, detail) {
+			count()
+		}
+	}
+	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) {
+		// A page that was sent a command pattern is one an event of the
+		// operating system may be tied to: what this source has forwarded
+		// to it from now on is remembered for a while (misses.go).
+		tx.whenCounted(rule, detail, passes, func() { tx.s.misses.noteSent(tx.src, tx.canon, tx.now) })
+	}
+	if from == cases.SourcePackPattern && act == cases.Reject && !observed && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 {
+		// The shape of the refused value is kept for a report of a wrong
+		// refusal: the hit names it, and never holds the value.
+		place := detail
+		if where, sh := tx.refusedValue(rule, detail); len(sh) > 0 {
+			if id := tx.s.misses.keepRefused(rule, where, string(sh)); id != "" {
+				detail += refusedTag + id
+			}
+			if tx.refusedRule == "" {
+				tx.refusedRule, tx.refusedWhere, tx.refusedShape = rule, where, string(sh)
+			}
+		}
+		// What this source is next forwarded here is looked at only after
+		// a refusal whose match stands where this section reads
+		// (hitCounted): one in a header that is never read, or in a field
+		// that is not to be read, starts nothing.
+		if tx.missRule == "" && tx.hitCounted(rule, place) {
+			tx.missRule, tx.missPath = rule, place == "path"
+		}
+	}
 	tx.s.emit(Event{
 		Time: tx.now, Rule: rule, Action: act, Observed: observed, Source: tx.src,
 		Method: tx.req.Method, Path: tx.req.Path, Account: tx.account, Detail: detail,
 	})
-	return act == cases.Reject && !observed
+	if passes {
+		return false
+	}
+	if !auto && secondOpinion(rule, from == cases.SourcePackPattern) {
+		// Every such refusal is a second opinion on the automated patterns
+		// of this host. What is told of them takes one only where the
+		// match would be counted: a refusal for what a value that is never
+		// read may hold is given to nothing that is told.
+		tx.s.probation.Refused(tx.src, tx.now)
+		if tx.s.told.active.Load() && tx.refusalRead(rule, from, at) {
+			tx.s.told.Refused(tx.src, tx.now)
+		}
+	}
+	if auto {
+		tx.autoRefused = true
+	}
+	// Such a refusal says nothing of the visitor either, for the refusals
+	// counted as likely wrong; those are kept only when shapes are.
+	tx.refuser = rule
+	tx.refuserQuiet = tx.rt.vocab != nil && from == cases.SourcePackPattern && !tx.hitCounted(rule, at)
+	return true
 }
 
 // respRule judges a response condition. It is reported once per change of
@@ -1222,6 +1480,9 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	tx := &txn{s: s, rt: rt, cfg: cfg, now: s.opt.Now(), req: req}
 	tx.src = source(cfg, cs.peer.Addr(), req)
 	s.Stats.Requests.Add(1)
+	relay := relayed(cfg, cs.peer.Addr(), req)
+	s.probation.Request(tx.src, tx.now, relay)
+	s.told.Request(tx.src, tx.now, relay)
 	if tx.src != cs.peer.Addr() && s.opt.Refused != nil && s.opt.Refused(tx.src) {
 		// A refused source is closed as it connects. One that comes
 		// through a trusted hop shares the hop's connection, so it is
@@ -1241,20 +1502,20 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	}
 	changing := stateChanging(req.Method)
 	for _, o := range methodOverrides(req) {
-		// Judged as the method the application serves it as (review S-13).
+		// Judged as the method the application serves it as.
 		changing = changing || stateChanging(o)
 	}
-	// A wrong second-step code is a failed attempt like a wrong password
-	// (review S-11).
+	// A wrong second-step code is a failed attempt like a wrong password.
 	failureCounted := marks[MarkLogin] || marks[MarkPayment] || marks[MarkSecondStep]
 	attemptCounted := marks[MarkReset] || marks[MarkCreate]
 	authPath := failureCounted || attemptCounted
 	queryFields := formFields([]byte(req.RawQuery))
+	tx.query = queryFields
 	tx.reflect = tx.reflect.remember(queryFields, false)
 	// An attempt is what the login counters count and reject_auth refuses:
 	// a state-changing request, and also any other that carries
 	// credentials, in an Authorization header or an account field in the
-	// query (review S-11). A plain view of a login page is not one.
+	// query. A plain view of a login page is not one.
 	attempt := authPath && (changing || len(req.Values("Authorization")) > 0 || fieldValue(queryFields, cfg.AccountFields) != "")
 	volumePath := "/" + strings.Join(cands[0], "/")
 	tx.cands, tx.canon = cands, volumePath
@@ -1286,6 +1547,15 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	status := 0
 	defer func() {
 		s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped))
+		if tx.flags&FlagRejected == 0 {
+			s.probation.Done(tx.now, tx.autoSeen)
+		}
+		if tx.flags&FlagRejected == 0 || tx.autoRefused {
+			// What an automated pattern refused is a request the tracker
+			// of what telemetry tells takes as forwarded: there the
+			// pattern may still be observed.
+			s.told.Done(tx.now, tx.autoTold)
+		}
 		s.logRequest(cfg, tx.now, tx.src, req.Method, path, status, tx.flags)
 	}()
 
@@ -1293,12 +1563,43 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	answered := false // true once the web server was sent a whole request
 	refuse := func(code int, text string) bool {
 		status = code
+		tx.settle()
 		if !answered && code != 502 {
 			tx.flags |= FlagRejected
 			s.Stats.Rejected.Add(1)
 		}
 		s.logReject(tx.now, tx.lastRule, tx.lastAction, tx.src, req.Method, req.Path, code, rid)
 		s.respondWithID(cs, code, text, rid)
+		// A source a pattern rule refused here is looked at when it is
+		// next let through on this path (misses.go).
+		if code == 403 && !answered && tx.missRule != "" {
+			if family, ok := MissFamily(tx.missRule); ok {
+				s.misses.noteRefusal(tx.src, tx.canon, family, tx.missPath, tx.now)
+			}
+		}
+		// What refused, for the refusals counted as likely wrong: every
+		// refusal of a rule counts against its session and its source,
+		// whatever the status it was answered with, and only one of a
+		// pattern, for a shape, can be counted for them. The rule is the
+		// one that refused, not one that reported the request after it.
+		if code != 502 && !answered && rt.vocab != nil && tx.refuser != "" && !tx.refuserQuiet {
+			if !tx.sessionsRead {
+				// Refused before the sessions of the request were
+				// looked up: they are now, and nothing is noted of
+				// their use.
+				for _, c := range sessionCookies(req, cfg.SessionCookies) {
+					if se, ok := s.sessions.Lookup(c.Name, c.Value, c.Name == cfg.SessionCookies[0]); ok {
+						tx.sessions = append(tx.sessions, se.Hash)
+					}
+				}
+				tx.sessionsRead = true
+			}
+			r := refusal{src: tx.src, sessions: tx.sessions, rule: tx.refuser, path: tx.canon}
+			if tx.refusedRule == tx.refuser && !authPath {
+				r.where, r.shape = tx.refusedWhere, tx.refusedShape
+			}
+			s.misses.noteRefused(r, tx.now)
+		}
 		// A request a rule refused counts against its source, and the
 		// source that keeps trying is shut out (cap.refused).
 		if code == 403 && !answered && tx.lastRule != RuleCapRefused && s.caps.Refused(cfg, tx.src, tx.now) {
@@ -1312,6 +1613,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if s.caps.Shut(cfg, tx.src, tx.now) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapRefused, cases.Reject
+		tx.refuser = RuleCapRefused
 		return refuse(403, "request refused")
 	}
 
@@ -1321,6 +1623,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if over, first, long := s.caps.Request(cfg, tx.src, tx.now); over {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapRequests, cases.Reject
+		tx.refuser = RuleCapRequests
 		if first {
 			e := Event{Time: tx.now, Rule: RuleCapRequests, Action: cases.Reject, Source: tx.src}
 			if long {
@@ -1336,6 +1639,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if fixes.denied(cands) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleDenyPath, cases.Reject
+		tx.refuser = RuleDenyPath
 		s.emit(Event{Time: tx.now, Rule: RuleDenyPath, Action: cases.Reject, Source: tx.src, Method: req.Method, Path: req.Path})
 		return refuse(403, "request refused")
 	}
@@ -1345,13 +1649,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if attempt && s.auth.Blocked(cfg, tx.src, tx.now) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleLoginAbuse, cases.RejectAuth
+		tx.refuser = RuleLoginAbuse
 		s.emit(Event{Time: tx.now, Rule: RuleLoginAbuse, Action: cases.RejectAuth, Source: tx.src, Method: req.Method, Path: req.Path, Detail: "refused"})
 		return refuse(429, "too many failed attempts from this address")
 	}
 
 	refused := false
 	for _, h := range rt.matcher.MatchHead(req) {
-		if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
+		if tx.judgeHit(h) {
 			refused = true
 		}
 	}
@@ -1376,13 +1681,20 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	// The shape of a value (valueshape.go): the path and the query, decoded
 	// once and twice.
-	shapes := valueShapes(nil, decodeTwice([]byte(req.Path), false))
-	shapes = valueShapes(shapes, decodeTwice([]byte(req.RawQuery), true))
+	// A rule says where it matched, the path before the query, and is
+	// judged once.
+	inPath := valueShapes(nil, decodeTwice([]byte(req.Path), false))
+	inQuery := valueShapes(nil, decodeTwice([]byte(req.RawQuery), true))
 	for _, f := range queryFields {
-		shapes = fieldShapes(shapes, f.Value)
+		inQuery = fieldShapes(inQuery, f.Value)
 	}
-	for _, rule := range shapes {
-		if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "head") {
+	for _, rule := range inPath {
+		if tx.judge(rule, cases.Reject, cases.SourcePackPattern, "path") {
+			refused = true
+		}
+	}
+	for _, rule := range inQuery {
+		if !slices.Contains(inPath, rule) && tx.judge(rule, cases.Reject, cases.SourcePackPattern, "query") {
 			refused = true
 		}
 	}
@@ -1440,6 +1752,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// pack does not say which path belongs to which application, so a path
 	// rule is met by whichever of them meets it.
 	carried := sessionCookies(req, cfg.SessionCookies)
+	tx.sessionsRead = true
 	var known []Session
 	secondSource := false
 	for _, c := range carried {
@@ -1449,6 +1762,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			continue
 		}
 		known = append(known, se)
+		tx.sessions = append(tx.sessions, se.Hash)
 		if s.sessions.Seen(c.Name, c.Value, first, tx.src, tx.now, cfg.SessionSourceWindow) {
 			secondSource = true
 		}
@@ -1533,6 +1847,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	if req.WebSocket && !s.caps.AdmitWebSocket(cfg, cs.peer.Addr(), tx.now) {
 		tx.flags |= FlagHit
 		tx.lastRule, tx.lastAction = RuleCapWebSocket, cases.Reject
+		tx.refuser = RuleCapWebSocket
 		s.emit(Event{Time: tx.now, Rule: RuleCapWebSocket, Action: cases.Reject, Source: tx.src})
 		return refuse(429, "too many WebSocket connections from this address")
 	}
@@ -1554,7 +1869,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
 	}
 	scan := rt.matcher.NewBodyScan()
-	// A pattern judged by its place (place.go) is held back while the body
+	// A pattern judged by its place (rulematch/place.go) is held back while the body
 	// may still be held, and reported at once from the moment it is not.
 	scan.Defer()
 	holding := true
@@ -1565,14 +1880,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		hit := false
 		for _, h := range scan.New() {
-			if tx.judge(h.ID, cases.Reject, cases.SourcePackPattern, h.Where) {
+			if tx.judgeHit(h) {
 				hit = true
 			}
 		}
 		return hit
 	}
-	// The hold is taken as the body arrives, from the source's share of it
-	// (review S-08): a Content-Length is a claim, not bytes.
+	// The hold is taken as the body arrives, from the source's share of it:
+	// a Content-Length is a claim, not bytes.
 	var held []byte
 	var reserved int64
 	release := func() {
@@ -1598,8 +1913,43 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	refuseUnheld := (marks[MarkRefuseUnheld] || cfg.RefuseUnheld || (cfg.RefuseUnheldChecked && checkedPath)) && !marks[MarkUpload]
 	// A body in a character set whose bytes are not its text is read
 	// decoded, so it must be held; one in a set the front door does not
-	// read is refused (review S-09).
+	// read is refused.
 	charset, charsetLabel := charsetASCII, ""
+	// passedFields are the fields of a held body once it was split. A
+	// value a pattern refuses before that is looked for in what is held.
+	// arriving is the part of the body that was read and is not held yet.
+	// passedUp says which of them are not to be read for a shape
+	// (fieldUnread); it is filled only when shapes are kept.
+	var passedFields []Field
+	var passedUp []int32
+	var arriving []byte
+	// ended is true once the body was read to its end.
+	ended := false
+	// bodyDone asks the reader of the body whether its end has arrived,
+	// before a read has said so.
+	var bodyDone func() bool
+	// joined is what is held with what is arriving after it, made once for
+	// each window.
+	var joined []byte
+	joinedHeld, joinedArriving := -1, -1
+	tx.bodyNow = func() ([]byte, string, bodyState) {
+		if !req.HasBody || streaming || tx.flags&FlagStreamed != 0 || charset != charsetASCII || req.Get("Content-Encoding") != "" {
+			return nil, "", bodyUnread
+		}
+		state := bodyPart
+		if ended || bodyDone != nil && bodyDone() {
+			state = bodyWhole
+		}
+		body := held
+		if len(arriving) > 0 {
+			if joinedHeld != len(held) || joinedArriving != len(arriving) {
+				joined = append(held[:len(held):len(held)], arriving...)
+				joinedHeld, joinedArriving = len(held), len(arriving)
+			}
+			body = joined
+		}
+		return body, req.Get("Content-Type"), state
+	}
 	if req.HasBody {
 		charset, charsetLabel = bodyCharset(req.Get("Content-Type"))
 	}
@@ -1613,8 +1963,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	// "hold-full" (the hold or the source's share of it is full) or "slow"
 	// (the body took longer than hold-seconds).
 	unheld := func(why string) (refuseIt bool, code int, text string) {
+		tx.bodyUnexcused = true
 		if charset == charsetWide {
-			return tx.judge(RuleCharset, cases.Reject, cases.SourceFrontDoor, "unheld"), 415, "the request's character set is not read here"
+			refuseIt = tx.judge(RuleCharset, cases.Reject, cases.SourceFrontDoor, "unheld")
+			if refuseIt && why == "hold-full" {
+				// The front door had no room, as below.
+				tx.refuserQuiet = true
+			}
+			return refuseIt, 415, "the request's character set is not read here"
 		}
 		if !refuseUnheld {
 			return false, 0, ""
@@ -1625,6 +1981,11 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			return refuseIt, 413, "request body too large for this path"
 		case "slow":
 			return refuseIt, 408, "the request body took too long"
+		}
+		if refuseIt && why == "hold-full" {
+			// The front door had no room: the visitor did nothing, and
+			// the refusal counts against no session and no source.
+			tx.refuserQuiet = true
 		}
 		return refuseIt, 503, "the request cannot be taken now"
 	}
@@ -1651,8 +2012,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		var body io.Reader
 		if cs.h2 != nil {
 			body = cs.h2 // the stream frames the body and holds it to the same maximum
+			bodyDone = cs.h2.bodyEnded
 		} else {
-			body = newBodyReader(cs.br, req.ContentLength, req.Chunked, cfg.MaxBody)
+			r := newBodyReader(cs.br, req.ContentLength, req.Chunked, cfg.MaxBody)
+			body, bodyDone = r, r.ended
 		}
 		var out []byte
 		startStream := func() error {
@@ -1686,12 +2049,14 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		for {
 			cs.c.SetReadDeadline(time.Now().Add(s.opt.IdleTimeout))
 			n, err := body.Read(cs.buf)
+			ended = err == io.EOF
 			if n > 0 {
 				window := cs.buf[:n]
 				scan.Write(window)
 				if !authPath && len(capped) < cfg.CappedBytes {
 					capped = append(capped, window[:min(n, cfg.CappedBytes-len(capped))]...)
 				}
+				arriving = window
 				if bodyHits() {
 					if streaming {
 						return abort()
@@ -1700,7 +2065,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 				if holding && cfg.HoldTimeout > 0 && !s.opt.Now().Before(holdUntil) {
 					// A body that is still arriving after hold-seconds
-					// gives its hold back (review S-08).
+					// gives its hold back.
 					holding = false
 					if no, code, text := unheld("slow"); no {
 						return refuse(code, text)
@@ -1716,6 +2081,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					}
 					if fits {
 						held = append(held, window...)
+						arriving = nil
 					} else {
 						holding = false
 						why := "hold-full"
@@ -1753,6 +2119,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 						return refuse(502, "the web server closed the connection")
 					}
 				}
+				arriving = nil
 			}
 			if err == io.EOF {
 				break
@@ -1775,6 +2142,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 		cs.c.SetReadDeadline(time.Time{})
 		scan.Finish()
+		// The body has ended: what waited for that to be counted is now.
+		tx.settle()
 		if !holding && !streaming {
 			// A body too large to hold that turned out to be empty.
 			holding = true
@@ -1791,8 +2160,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 		} else if !s.analysisHold(tx.src, int64(len(held)), charset, &reserved) {
-			// The copies the fields are read into do not fit the hold
-			// (review S-14): the body goes on unread, as one that could
+			// The copies the fields are read into do not fit the hold:
+			// the body goes on unread, as one that could
 			// not be held, or is refused where such a body is.
 			if no, code, text := unheld("hold-full"); no {
 				return refuse(code, text)
@@ -1810,16 +2179,28 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			ct := req.Get("Content-Type")
 			var fields []Field
 			var bodyShapes []string
+			// up is nil, and nothing is noted, unless shapes are kept.
+			var up *[]int32
+			if rt.vocab != nil && !authPath {
+				up = &passedUp
+			}
 			if charset == charsetWide {
 				for _, text := range decodeWide(held, charsetLabel) {
 					scan.View(text)
-					more := bodyFields(text, ct)
+					first := len(passedUp)
+					more := bodyFieldsUp(text, ct, up)
+					// The entries count from the first field of this text.
+					for i := first; i < len(passedUp); i++ {
+						if passedUp[i] >= 0 {
+							passedUp[i] += int32(len(fields))
+						}
+					}
 					scan.Ends(text, more)
 					fields = append(fields, more...)
 					bodyShapes = valueShapes(bodyShapes, text)
 				}
 			} else {
-				fields = bodyFields(held, ct)
+				fields = bodyFieldsUp(held, ct, up)
 				scan.Ends(held, fields)
 				bodyShapes = valueShapes(bodyShapes, held)
 			}
@@ -1872,12 +2253,13 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 			}
 			if enc := req.Get("Content-Encoding"); enc != "" {
 				// Decompressed window by window: no copy of the
-				// whole decompressed body is made (review S-14).
+				// whole decompressed body is made.
 				view := scan.NewView()
 				if inflateEach(held, enc, cfg.HoldLimit, view.Write) {
 					view.Finish()
 				}
 			}
+			passedFields = fields
 			forbidden(fields)
 			if tx.reflect = tx.reflect.remember(fields, true); tx.reflect != nil {
 				opt.Identity = true
@@ -1929,6 +2311,18 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		return refuse(502, "the web server did not answer")
 	}
 	status, answered = resp.Status, true
+	if rt.vocab != nil && !authPath {
+		// The request passed. Its dense shapes are remembered for the
+		// path, and recorded when this source was refused here a moment
+		// ago (misses.go). A path that takes credentials is never read.
+		s.misses.forwarded(rt.vocab, cfg, tx.src, tx.canon, passed{
+			rawPath: req.Path, query: queryFields, body: passedFields, up: passedUp,
+			bodyType: batch.BodyType(mediaType(req.Get("Content-Type"))), headers: req.Headers,
+		}, tx.now)
+	}
+	if rt.vocab != nil {
+		s.misses.visitors.passed(tx.sessions, tx.now)
+	}
 
 	if resp.Status == 101 {
 		if !req.WebSocket {
@@ -1940,7 +2334,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 
 	// What the response means for the counters (section 8). It is counted
 	// however the relay ends: a client that closes once it has the status,
-	// a response cut short, a refused one (review S-10). A login response
+	// a response cut short, a refused one. A login response
 	// not relayed to its end may have held the failure marker past the
 	// point reached, so it counts as a failure.
 	var sent uint64
@@ -2115,10 +2509,10 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 				}
 			}
 			if scanFailure {
-				failState = rt.failure.scan(failState, window, func(int32) { failed = true })
+				failState = rt.failure.Scan(failState, window, func(int32) { failed = true })
 			}
 			if scanText && rt.disclosure != nil {
-				discState = rt.disclosure.scan(discState, window, func(int32) {
+				discState = rt.disclosure.Scan(discState, window, func(int32) {
 					if tx.respRule(RuleDisclosure, RuleDisclosure+"\x00"+volumePath, "found", "") {
 						cut = true
 					}
@@ -2225,7 +2619,7 @@ func (s *Server) countAttempt(tx *txn, resp *Response, marks map[string]bool, ca
 	}
 	if marks[MarkSecondStep] && resp.Status < 400 {
 		// Only a second step that went through ends the wait for it: a
-		// view of its page or a wrong code does not (review S-11).
+		// view of its page or a wrong code does not.
 		s.auth.SecondStep(tx.src)
 	}
 	if !marks[MarkLogin] || resp.Status >= 400 {
@@ -2257,7 +2651,7 @@ func (s *Server) countAttempt(tx *txn, resp *Response, marks map[string]bool, ca
 		}
 		// Nothing says which carried cookie this login kept. Only a value
 		// the web server itself set can be one: a value only the client
-		// ever sent is not made a session (review S-02). One that is
+		// ever sent is not made a session. One that is
 		// already a session was issued by an earlier login, most likely
 		// another application's; the first that is not is taken.
 		var kept []sessionCookie
@@ -2301,7 +2695,7 @@ func (s *Server) countAttempt(tx *txn, resp *Response, marks map[string]bool, ca
 
 // analysisHold takes from the hold the memory a held body's fields are read
 // into: about the body's size again, and four times it for a UTF-16 or
-// UTF-32 body, which is decoded in both byte orders first (review S-14). It
+// UTF-32 body, which is decoded in both byte orders first. It
 // reports false when that does not fit.
 func (s *Server) analysisHold(src netip.Addr, n int64, charset int, reserved *int64) bool {
 	if n == 0 {
@@ -2348,7 +2742,7 @@ func (s *Server) readResponseHead(cs *connState, req *Request) (*Response, error
 // sendHeld writes a whole request and reads the response head. A connection
 // to the web server that was idle may have been closed by it; when nothing
 // came back on such a connection an idempotent request is sent once more on
-// a new one. Another request is never sent twice (review S-14): the web
+// a new one. Another request is never sent twice: the web
 // server may have acted on it before it closed. It is sent on a reused
 // connection only after the connection is seen to be open.
 func (s *Server) sendHeld(cs *connState, payload []byte, req *Request) (*Response, error) {
@@ -2473,8 +2867,7 @@ func appendResponseHead(dst []byte, resp *Response, length int64, chunked bool, 
 
 // tunnel passes an accepted WebSocket upgrade through. The upgrade request
 // was matched like any other; frames are not inspected (section 6.1). A
-// tunnel on which neither side sent anything for idle is closed (review
-// S-14); a side that stops reading is dropped one WriteTimeout later.
+// tunnel on which neither side sent anything for idle is closed; a side that stops reading is dropped one WriteTimeout later.
 func (s *Server) tunnel(cs *connState, resp *Response, idle time.Duration) bool {
 	cs.bw.Write(appendResponseHead(nil, resp, -1, false, "", nil, nil))
 	if cs.bw.Flush() != nil {
