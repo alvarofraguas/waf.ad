@@ -85,6 +85,43 @@ func tarFiles(t *testing.T, gz []byte, keep ...string) (modes map[string]os.File
 	}
 }
 
+const fixtureTelemetryKey = "a fixture, not the telemetry key\n"
+
+// A build directory without the key is not a release: no package is made
+// from it.
+func TestPackageLinuxNeedsTheTelemetryKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("bash script")
+	}
+	root := repoRoot(t)
+	dist := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dist, "linux-amd64"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"frontdoor", "attach", "agent"} {
+		if err := os.WriteFile(filepath.Join(dist, "linux-amd64", p), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := exec.Command("bash", filepath.Join(root, "scripts", "package-linux.sh"), "--version", "v1.0.0", "--dist", dist, "--test-build", "--format", "deb").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "telemetry.pub is missing") {
+		t.Fatalf("a package was built without the key: %v\n%s", err, out)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dist, "packages")); len(entries) != 0 {
+		t.Fatal("a package was built")
+	}
+	// The .msi is built from the same kind of directory and needs both keys.
+	script, err := os.ReadFile(filepath.Join(root, "scripts", "package-windows.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"$bin/telemetry.pub"`, `"$dist/rules-auto.pub"`} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("package-windows.sh does not require %s", want)
+		}
+	}
+}
+
 // TestBuildDebReproducibleAndValid runs scripts/package-linux.sh (nFPM) on
 // stub binaries twice and checks that the .deb files are byte-identical,
 // that the control part names the package, the pre-release version and the
@@ -109,6 +146,10 @@ func TestBuildDebReproducibleAndValid(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(bdir, prog), []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// The key a release ships beside its programs; a fixture here.
+		if err := os.WriteFile(filepath.Join(bdir, "telemetry.pub"), []byte(fixtureTelemetryKey), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 	var builds [2]map[string][]byte
@@ -153,7 +194,12 @@ func TestBuildDebReproducibleAndValid(t *testing.T) {
 				t.Errorf("%s %s missing or not executable (%v)", name, script, m)
 			}
 		}
-		data, _ := tarFiles(t, body["data.tar.gz"])
+		data, kept := tarFiles(t, body["data.tar.gz"], "usr/share/web-edge-agent/telemetry.pub")
+		// The package carries the key of the build it was made from, where
+		// wea-setup takes it for the installer.
+		if kept["usr/share/web-edge-agent/telemetry.pub"] != fixtureTelemetryKey || data["usr/share/web-edge-agent/telemetry.pub"].Perm() != 0o644 {
+			t.Errorf("%s: telemetry.pub is not the build's, mode 0644", name)
+		}
 		for _, want := range []string{
 			"usr/local/bin/wea-frontdoor", "usr/local/bin/wea-attach", "usr/local/bin/wea-agent",
 			"usr/local/bin/wea-setup", "usr/bin/wea-setup",
@@ -204,7 +250,7 @@ func TestMSIBuildsWithWixl(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"windows-amd64/frontdoor.exe", "windows-amd64/attach.exe", "windows-amd64/agent.exe",
-		"windows-amd64/packsign.exe", "SHA256SUMS", "SHA256SUMS.sig", "release.pub"} {
+		"windows-amd64/packsign.exe", "windows-amd64/telemetry.pub", "SHA256SUMS", "SHA256SUMS.sig", "release.pub", "rules-auto.pub"} {
 		if err := os.WriteFile(filepath.Join(tmp, f), []byte("stub "+f), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +274,7 @@ func TestMSIBuildsWithWixl(t *testing.T) {
 	files := table("File")
 	for _, want := range []string{"frontdoor.exe", "attach.exe", "agent.exe", "packsign.exe", "setup.ps1", "install.ps1",
 		"uninstall.ps1", "upgrade-frontdoor.ps1", "install-agent.ps1", "uninstall-agent.ps1", "upgrade-agent.ps1",
-		"SHA256SUMS", "SHA256SUMS.sig", "release.pub"} {
+		"SHA256SUMS", "SHA256SUMS.sig", "release.pub", "telemetry.pub", "rules-auto.pub"} {
 		if !strings.Contains(files, "\t"+want+"\t") {
 			t.Errorf("the .msi has no file %s", want)
 		}
@@ -273,6 +319,8 @@ func TestNfpmConfig(t *testing.T) {
 		`/usr/local/bin/wea-attach`,
 		`/usr/local/bin/wea-agent`,
 		`/usr/local/bin/wea-setup`,
+		`src: "${WEA_BIN_DIR}/telemetry.pub"`,
+		`dst: /usr/share/web-edge-agent/telemetry.pub`,
 		`/usr/bin/wea-setup`,
 		`/etc/systemd/system/wea-frontdoor@.service`,
 		`/etc/systemd/system/wea-attach.service`,
@@ -305,6 +353,9 @@ func TestPackageLinuxRefusesUncheckedNfpm(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dist, "linux-amd64", p), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(dist, "linux-amd64", "telemetry.pub"), []byte(fixtureTelemetryKey), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	for _, env := range []string{"GONOSUMDB=*", "GOSUMDB=off", "GOINSECURE=github.com", "GOPRIVATE=github.com/goreleaser"} {
 		cmd := exec.Command("bash", filepath.Join(root, "scripts", "package-linux.sh"), "--version", "v1.0.0", "--dist", dist, "--test-build", "--format", "deb")

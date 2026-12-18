@@ -68,7 +68,8 @@ out=${out:-$dist/packages}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 bin="$dist/windows-amd64"
-for f in "$bin/frontdoor.exe" "$bin/attach.exe" "$bin/agent.exe" "$bin/packsign.exe" "$dist/SHA256SUMS" "$dist/SHA256SUMS.sig" "$dist/release.pub"; do
+for f in "$bin/frontdoor.exe" "$bin/attach.exe" "$bin/agent.exe" "$bin/packsign.exe" "$dist/SHA256SUMS" "$dist/SHA256SUMS.sig" "$dist/release.pub" \
+	"$bin/telemetry.pub" "$dist/rules-auto.pub"; do
 	[[ -f $f ]] || die "$f is missing"
 done
 # Whether the signature verifies is for the signer to check, against the

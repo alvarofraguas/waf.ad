@@ -69,6 +69,7 @@ for arch in amd64 arm64; do
 	for p in frontdoor attach agent; do
 		[[ -x $bin/$p ]] || die "$bin/$p is missing or not executable"
 	done
+	[[ -f $bin/telemetry.pub ]] || die "$bin/telemetry.pub is missing: $dist is not a build of scripts/release.sh"
 	for f in "${formats[@]}"; do
 		# nFPM does not expand variables in file paths: the binary
 		# directory is written into a copy of the config.

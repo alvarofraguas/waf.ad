@@ -348,10 +348,18 @@ jobs:
           cp linux.sums "dist/$tag/SHA256SUMS"
           for target in linux-amd64 linux-arm64; do
             tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$when" \
-              -C "dist/$tag" -cf - "$target" RELEASE SHA256SUMS sbom.cdx.json \
+              -C "dist/$tag" -cf - "$target" RELEASE SHA256SUMS rules-auto.pub sbom.cdx.json \
               | gzip -n > "upload/web-edge-agent-$tag-$target.tar.gz"
           done
-          cp "dist/$tag/SHA256SUMS" "dist/$tag/RELEASE" "dist/$tag/sbom.cdx.json" upload/
+          # Each archive holds the two public keys of the release: telemetry.pub
+          # in the target's directory and rules-auto.pub beside the manifest,
+          # which is also published by itself for an install from a package.
+          for target in linux-amd64 linux-arm64; do
+            tar -tzf "upload/web-edge-agent-$tag-$target.tar.gz" > listing
+            grep -qx "$target/telemetry.pub" listing && grep -qx 'rules-auto.pub' listing \
+              || { echo "::error::the $target archive lacks a public key of the release"; exit 1; }
+          done
+          cp "dist/$tag/SHA256SUMS" "dist/$tag/RELEASE" "dist/$tag/sbom.cdx.json" "dist/$tag/rules-auto.pub" upload/
           (cd upload && sha256sum ./*.tar.gz | sed 's|\./||' > SHA256SUMS.archives)
           # deploy/windows/*.ps1 are scripts and ship; a program does not.
           if grep -q 'windows-amd64' upload/SHA256SUMS upload/SHA256SUMS.archives; then

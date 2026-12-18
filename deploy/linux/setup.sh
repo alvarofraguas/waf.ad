@@ -784,6 +784,12 @@ resolve_bin_dir() {
     ln -s "$sys_bin/wea-frontdoor" "$staged_bin_tmp/frontdoor"
     ln -s "$sys_bin/wea-attach" "$staged_bin_tmp/attach"
     ln -s "$sys_bin/wea-agent" "$staged_bin_tmp/agent"
+    # The key telemetry is sealed to ships in the package beside these
+    # scripts' directory, as a release ships it beside its programs: the
+    # installer finds it with them and checks it against the manifest.
+    if [ -f "$root/usr/share/web-edge-agent/telemetry.pub" ]; then
+      ln -s "$root/usr/share/web-edge-agent/telemetry.pub" "$staged_bin_tmp/telemetry.pub"
+    fi
     if [ -x "$sys_bin/wea-packsign" ]; then
       ln -s "$sys_bin/wea-packsign" "$staged_bin_tmp/packsign"
     elif command -v packsign >/dev/null 2>&1; then
