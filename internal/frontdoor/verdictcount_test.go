@@ -64,8 +64,9 @@ func TestExcusedPatternIsNotCounted(t *testing.T) {
 }
 
 // A pattern held back while the body is read is counted once, when it is
-// judged: in a held body, in a body streamed from its first byte, and in one
-// whose hold is given up part of the way.
+// judged, as long as the front door still holds all it has read of the
+// body: in a held body, and in a body too large to hold when the pattern is
+// judged at the moment the hold is given up, before a byte is passed on.
 func TestPatternHeldBackIsCountedOnce(t *testing.T) {
 	const drive = "traversal.value-drive-c-backslash-body"
 	form := "application/x-www-form-urlencoded"
@@ -85,14 +86,40 @@ func TestPatternHeldBackIsCountedOnce(t *testing.T) {
 
 	s = placedSite(t, func(p *pack.Pack) { p.Site.Thresholds["hold-limit-bytes"] = 16 })
 	want(t, s.do(srcA, post("/form", form, []byte(personal))), 403)
-	if c := s.ruleCount(drive); c != (RuleCount{drive, 1, 1}) {
-		t.Fatalf("streamed: %+v", c)
+	if c := s.ruleCount(drive); c != (RuleCount{drive, 1, 1}) || s.srv.Stats.Streamed.Load() != 0 {
+		t.Fatalf("over the hold limit, judged before a byte is passed on: %+v", c)
 	}
 
 	s = placedSite(t, func(p *pack.Pack) { p.Site.Thresholds["hold-source-bytes"] = 20 << 10 })
 	pad := "&pad=" + strings.Repeat("a", 60000)
 	want(t, s.do(srcA, post("/form", form, []byte(personal+pad))), 403)
-	if c := s.ruleCount(drive); c != (RuleCount{drive, 1, 1}) {
-		t.Fatalf("hold given up part of the way: %+v", c)
+	if c := s.ruleCount(drive); c != (RuleCount{drive, 1, 1}) || s.srv.Stats.Streamed.Load() != 0 {
+		t.Fatalf("hold given up part of the way, judged before a byte is passed on: %+v", c)
+	}
+}
+
+// A match found in a body the front door is already passing on is not
+// counted: the body is not split into fields, so it is not known whether a
+// field that is never read holds the match. The rule acts all the same: the
+// request is cut off and answered as refused.
+func TestMatchInABodyPassedOnIsNotCounted(t *testing.T) {
+	const drive = "traversal.value-drive-c-backslash-body"
+	form := "application/x-www-form-urlencoded"
+	pad := "pad=" + strings.Repeat("a", 60000)
+	for what, more := range map[string]func(p *pack.Pack){
+		"over the hold limit":     func(p *pack.Pack) { p.Site.Thresholds["hold-limit-bytes"] = 16 },
+		"over its source's share": func(p *pack.Pack) { p.Site.Thresholds["hold-source-bytes"] = 20 << 10 },
+	} {
+		s := placedSite(t, more)
+		want(t, s.do(srcA, post("/form", form, []byte(pad+`&v=C%3A%5CWindows%5Cx.txt`))), 403)
+		if s.srv.Stats.Streamed.Load() != 1 || s.srv.Stats.Aborted.Load() != 1 {
+			t.Fatalf("%s: the request was not cut off while it was passed on", what)
+		}
+		if c := s.ruleCount(drive); c != (RuleCount{}) {
+			t.Fatalf("%s: a match in a body that was passed on was counted: %+v", what, c)
+		}
+		if f, _, _ := s.srv.misses.file(s.srv.opt.Now()); f != nil && len(f.Rules) != 0 {
+			t.Fatalf("%s: counted %+v", what, f.Rules)
+		}
 	}
 }
