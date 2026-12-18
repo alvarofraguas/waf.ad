@@ -832,16 +832,27 @@ func TestSpoolIsBounded(t *testing.T) {
 	now := s.settle()
 	s.fill(now, 20)
 	s.a.SetLink(nil)
+	most := 0
 	for d := 0; d < 6; d++ {
 		for at := now.Add(time.Duration(d) * 24 * time.Hour); at.Before(now.Add(time.Duration(d+1) * 24 * time.Hour)); at = at.Add(5 * time.Minute) {
 			s.a.pollSending(ctxb, at)
-			if st := s.state(); len(st.Spool) > maxSpool || st.spoolBytes() > maxSpoolBytes {
+			st := s.state()
+			if len(st.Spool) > maxSpool || st.spoolBytes() > maxSpoolBytes {
 				t.Fatalf("the spool holds %d messages, %d bytes", len(st.Spool), st.spoolBytes())
 			}
-			if d < 2 {
+			most = max(most, len(st.Spool))
+			// Twenty batches of records more on each of two days, where
+			// a day seals twelve: there is more to seal than the day
+			// takes at every pass of those days.
+			if d < 2 && at.Equal(now.Add(time.Duration(d)*24*time.Hour)) {
 				s.fill(at, 20)
 			}
 		}
+	}
+	// What waited was more than a day's batches: the spool was kept under
+	// its bound over several days, with records left to seal.
+	if most <= batchesPerDay {
+		t.Fatalf("the spool never held more than %d messages", most)
 	}
 	info, err := os.Stat(filepath.Join(s.f.dir, FileSending))
 	if err != nil || info.Size() > maxSending {
