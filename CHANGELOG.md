@@ -4,6 +4,13 @@
 
 ### Added
 
+- **The keys of a release on an upgrade.** `wea-setup --upgrade
+  --manifest` hands the verified release on to the agent's upgrade, which
+  places its keys, and checks both keys against the manifest before
+  anything on the host changes. The upgrade names each key it placed or
+  replaced, and `agent status` has a line for the automation key: without
+  it no automated rules update is taken.
+
 - **A release ships its two public keys by itself.** `scripts/release.sh`
   puts `telemetry.pub` beside the programs of every target and
   `rules-auto.pub` beside `SHA256SUMS`, from `deploy/keys/`, and lists
@@ -60,13 +67,18 @@
     never depends on where its match stands. What depends on it is the
     count: a match is counted only when it is known that what is read
     holds it, which is when one value that is read holds it by itself or
-    the rule still matches the place with every value that is never read
-    emptied. Nothing is counted on a path that takes credentials, in a
-    body with a `Content-Encoding` or in UTF-16 or UTF-32, in a body that
-    is passed on as it arrives or of which more is to come, or in a place
-    with 1024 fields or more. Only a counted match moves the state of an
-    automated pattern, on the host and in a record, so no count and no
-    state follows from what a value that is never read holds. Of a refused
+    the rule matches the place whatever the values that are never read
+    hold: the place is matched with them emptied and with them filled,
+    and a match that runs across one is not counted. A body is counted
+    once it has arrived, with its length, in chunks or over HTTP/2.
+    Nothing is counted on a path that takes credentials, in a body with a
+    `Content-Encoding` or in UTF-16 or UTF-32, in a body that does not
+    parse as its type or is passed on as it arrives, or in a place with
+    1024 fields or more, and at most 64 matches of a request are placed.
+    What an automated pattern does on the host follows every match of
+    it; what a record says of it follows the counted matches only, so no
+    count and no state that leaves the host follows from what a value
+    that is never read holds. Of a refused
     path or header value the shape covers what the rule matched and 16
     bytes on each side. The record of a request in the ring is redacted
     by a wider reading of a name: the values it hides include those of
@@ -137,9 +149,11 @@
     each day, also with the range `0`, and with a state. All counts are
     of counted matches. The state is the one the counted matches give
     the pattern from the day the level left 0, kept by each front door
-    apart from the state the pattern has as a rule, which follows the
-    counted matches too: a pattern that matched only where nothing is
-    counted is one that matched nothing, for both. A reader
+    apart from the state the pattern has as a rule, which follows every
+    match of it and is told to the operator only: for its record, a
+    pattern that matched only where nothing is counted is one that
+    matched nothing. A record that has waited 7 days for room in a batch
+    is let go, and the agent's log says how many were. A reader
     refuses a `miss` whose shape is not dense. The
     usage record, a message of its own: operating system, product
     version, whether a rules update is in force, kind of web server and

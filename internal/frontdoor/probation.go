@@ -82,17 +82,15 @@ import (
 // restart. A pattern an update no longer carries loses its state, and with
 // no automated update in force there are none.
 //
-// Probation is given the matches that are counted and nothing of the
-// others (txn.hitCounted, counted.go): a match on a path that takes
-// credentials, in a header that is never read, in a field that is not to be
-// read or in a place where that is not known is noted for no source and
-// moves no state, and neither does the refusal by another pattern in such
-// a place. For such a match the pattern is only asked what it does
-// (Refuses): what an automated pattern does never depends on where its
-// match stands.
+// Probation is given every match of a pattern, wherever it stands, and
+// every refusal by another rule that answers for one: the state a pattern
+// has on the host is decided from all of them, at every telemetry level,
+// and what an automated pattern does never depends on where its match
+// stands.
 //
 // What telemetry tells of a pattern is not read from these states. A second
-// tracker (Server.told) is given the same matches under the same rules, and
+// tracker (Server.told) is given the matches that are counted and no
+// others (txn.hitCounted, counted.go), under the same rules, and
 // its states and its counts of the day are the "told" part of the record.
 // The agent makes the "hits" records from that part alone. The second
 // tracker runs while the level of the setting "telemetry" is not 0, and
@@ -960,20 +958,6 @@ func (p *probation) Match(id, sum string, src netip.Addr, now time.Time) (refuse
 	}
 	p.await(src, id, sec)
 	return false
-}
-
-// Refuses reports whether the automated pattern id, with the sum the
-// request's configuration has for it, refuses now. It notes nothing: it is
-// asked for a match that is not counted, which the pattern acts on as on
-// any other and which moves no state.
-func (p *probation) Refuses(id, sum string) bool {
-	if !p.active.Load() {
-		return false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e := p.live[id]
-	return e != nil && e.Sum == sum && e.State == ProbationRefuse
 }
 
 // Refused notes that another rule refused a request of src: the matches of
