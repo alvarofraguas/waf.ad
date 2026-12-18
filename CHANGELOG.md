@@ -50,9 +50,11 @@
     header is read cookie by cookie: a session cookie the pack names and
     a cookie named as a secret are never read, and of any other only the
     value is, never the name. A pattern of an automated rules update does
-    not look in any of these places: what it would find there is no match
-    of it, is not counted and refuses nothing, so a count of one such
-    pattern cannot follow from what another finds where nothing is read. Of a refused
+    not look in any of these places: what one of them holds by itself is
+    no match of it, is not counted and refuses nothing, so a count of one
+    such pattern cannot follow from what another finds where nothing is
+    read. Everywhere else it acts as any pattern does, whether or not the
+    match is counted. Of a refused
     path or header value the shape covers what the rule matched and 16
     bytes on each side. The record of a request in the ring is redacted
     by a wider reading of a name: the values it hides include those of

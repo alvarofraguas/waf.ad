@@ -1157,17 +1157,20 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 	// A rule the pack excepts on this path is counted like a rule in
 	// observe mode, so the daily report still shows what it sees there.
 	auto := autoSum != ""
-	if auto && !tx.hitCounted(rule, detail) {
-		// An automated pattern does not look where section 6.11 never
-		// reads: on a path that takes credentials, in a header that is
-		// never read, in a field that is not to be read. What it finds
-		// there is no match: it is not counted, it refuses nothing, and so
-		// nothing a count of the day says can follow from it.
+	if auto && tx.hitWithheld(rule, detail) {
+		// An automated pattern does not act where section 6.11 never
+		// reads: on a path that takes credentials, and where a header, a
+		// cookie or a field that is never read holds the match by itself.
+		// What it finds there is no match: it is not counted, it refuses
+		// nothing, and so nothing a count of the day says can follow from
+		// it. Everywhere else it acts as any pattern does.
 		return false
 	}
-	if auto && tx.s.told.active.Load() {
-		// The tracker of what telemetry tells is given the same matches;
-		// it began when the level left 0.
+	if auto && tx.s.told.active.Load() && tx.hitCounted(rule, detail) {
+		// A match that is counted for telemetry is given to the tracker
+		// of what telemetry tells, which began when the level left 0; a
+		// match the pattern acts on and that is not counted (a value too
+		// long or too late, a body that was streamed) is not.
 		tx.s.told.Match(rule, autoSum, tx.src, tx.now)
 		tx.autoTold = append(tx.autoTold, rule)
 	}

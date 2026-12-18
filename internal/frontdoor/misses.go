@@ -1469,6 +1469,93 @@ func (tx *txn) hitCounted(rule, place string) bool {
 	return held || !unread
 }
 
+// hitWithheld reports whether a match of an automated pattern at place is
+// one the pattern does not act on: a match on a path that takes credentials,
+// and one that a value which is never read holds by itself while no value
+// that is read does. Such a value is a header that is never read
+// (neverShaped), a cookie that is never read, and a field that is not to be
+// read (fieldUnread). Everywhere else the pattern acts: in a value too long
+// or too late to be counted, in a body that was not split into fields, and
+// in a match no one value holds by itself. Whether the match is counted is
+// another question (hitCounted).
+func (tx *txn) hitWithheld(rule, place string) bool {
+	if tx.flags&FlagAuthPath != 0 {
+		return true
+	}
+	switch place {
+	case "path", "method", "host":
+		return false
+	case "header":
+		holds := func(name, value string) bool {
+			head := tx.rt.matcher.Head()
+			head.Header(name, value)
+			return hasRule(head.Hits(), rule)
+		}
+		unread := false
+		for _, h := range tx.req.Headers {
+			if len(h.Value) > maxHeaderWindow {
+				continue
+			}
+			key := headerKey(h.Name)
+			if key != "cookie" {
+				if !holds(h.Name, h.Value) {
+					continue
+				}
+				if !neverShaped(h.Name) {
+					return false
+				}
+				unread = true
+				continue
+			}
+			for _, c := range cookies([]string{h.Value}) {
+				if len(c.Value) == 0 || !holds(h.Name, string(c.Value)) {
+					continue
+				}
+				if !slices.Contains(tx.cfg.SessionCookies, c.Name) && !secretName([]byte(c.Name)) {
+					return false
+				}
+				unread = true
+			}
+		}
+		return unread
+	}
+	// A field that is never read holds the match by itself, and no field
+	// that is read does, whatever its length and wherever it stands.
+	in := func(where string, fields []Field, up []int32) (read, unread bool) {
+		for i, f := range fields {
+			if len(f.Value) == 0 || !fieldUnread(fields, up, i) {
+				continue
+			}
+			if tx.rt.valueRefused(rule, where, f.Value) {
+				unread = true
+				break
+			}
+		}
+		if !unread {
+			return false, false
+		}
+		for i, f := range fields {
+			if len(f.Value) == 0 || fieldUnread(fields, up, i) {
+				continue
+			}
+			if tx.rt.valueRefused(rule, where, f.Value) {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	read, unread := false, false
+	if place != "body" {
+		read, unread = in("query", tx.query, nil)
+	}
+	if place != "query" && !read && tx.body != nil && tx.flags&FlagStreamed == 0 {
+		fields, up := tx.body()
+		r, u := in("body", fields, up)
+		read, unread = read || r, unread || u
+	}
+	return unread && !read
+}
+
 // refusalRead reports whether the refusal by another rule at place is one
 // the tracker of what telemetry tells is given as a second opinion: not on
 // a path that takes credentials, for a pattern only where its match would
