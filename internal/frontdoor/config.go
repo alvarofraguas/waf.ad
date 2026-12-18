@@ -25,6 +25,7 @@ import (
 
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/pack"
+	"web-edge-agent/telemetry/batch"
 )
 
 // Rule ids the front door raises by itself. A pack pattern uses its own id.
@@ -364,6 +365,10 @@ type Config struct {
 	// RulesSequence is the sequence of the rules update laid over the
 	// pack's patterns, or 0 for none (SPEC.md section 11.6).
 	RulesSequence uint64
+	// RulesPublished is the ids of the patterns of that update: with the
+	// rule part of this version they are the rules the project published
+	// (publishedRule).
+	RulesPublished map[string]bool
 	// Telemetry is the level of the setting "telemetry" in force, as the
 	// agent left it in the state directory (misses.go). It is not read
 	// from the pack: the host's own setting stands over the pack's, and
@@ -1145,4 +1150,13 @@ func ReadInForce(dir string) (rec InForce, ok bool, err error) {
 		return InForce{}, false, fmt.Errorf("%s was written by a newer front door (schema %d; this program reads up to %d)", path, rec.Schema, inForceSchema)
 	}
 	return rec, true, nil
+}
+
+// publishedRule reports whether the project published the rule: one of the
+// rule part of this version or of the front door's own shape rules, one of
+// the rules update laid over the pack, or a pattern of an automated update.
+// Any other is a rule of the operator's own pack. The counts of a day give
+// the published rules their place first (missDayTable.rule).
+func (c *Config) publishedRule(id string) bool {
+	return batch.Release().Has(id) || c != nil && c.RulesPublished[id]
 }

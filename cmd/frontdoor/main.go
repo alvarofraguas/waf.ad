@@ -380,7 +380,7 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 	// patterns. One that does not verify, or that this build cannot load,
 	// is left out: the pack alone is then in force, as before.
 	if u := readRulesUpdate(o.stateDir); u != nil {
-		with, _ := pack.WithRules(p, u)
+		with, ids := pack.WithRules(p, u)
 		if over, oerr := frontdoor.FromPack(with); oerr == nil {
 			// A pattern the update brings acts at once: it does not
 			// start an observe period of its own.
@@ -388,6 +388,10 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 				over.Promoted[id] = true
 			}
 			over.RulesSequence = u.Sequence
+			over.RulesPublished = make(map[string]bool, len(ids))
+			for _, id := range ids {
+				over.RulesPublished[id] = true
+			}
 			cfg, p = over, with
 		}
 	}
@@ -400,7 +404,7 @@ func openPackFile(o *options, path string, lowest uint64) (cfg *frontdoor.Config
 		with, added := pack.WithAutoRules(p, u)
 		cfg.AutoDigest = digest
 		if over, oerr := frontdoor.FromPack(with); oerr == nil {
-			over.RulesSequence = cfg.RulesSequence
+			over.RulesSequence, over.RulesPublished = cfg.RulesSequence, cfg.RulesPublished
 			for id := range cfg.Promoted {
 				over.Promoted[id] = true
 			}

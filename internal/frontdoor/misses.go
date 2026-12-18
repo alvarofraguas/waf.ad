@@ -293,13 +293,81 @@ type missDayTable struct {
 	near  int
 	// rules counts the rules of the day, and likely holds the refusals
 	// counted as likely wrong, with how many each rule has.
-	rules      map[string]*RuleCount
+	rules map[string]*RuleCount
+	// own is the ids in rules that the project did not publish, in the
+	// order they came: the ones that make room for a published rule.
+	own        []string
 	likely     []LikelyWrong
 	likelyRule map[string]int
 }
 
 func newDayTable(day string) *missDayTable {
 	return &missDayTable{day: day, count: map[missTableKey]int{}, rules: map[string]*RuleCount{}, likelyRule: map[string]int{}}
+}
+
+// rule returns the count of the day of a rule, making it, or nil when the
+// day has no room for it. A day counts MaxRuleCounts rules, and the rules
+// the project published have their place first: they are a known set, far
+// under that number. A rule of the operator's own pack has a place of its
+// own while there is one to spare; past that it is counted with the others
+// like it under batch.Own, which is how the agent counts every one of them
+// anyway, and one that has a place gives it to a published rule that would
+// have none.
+func (t *missDayTable) rule(id string, published bool) *RuleCount {
+	if c := t.rules[id]; c != nil {
+		return c
+	}
+	if !published {
+		if id == batch.Own || len(t.rules) >= MaxRuleCounts-1 {
+			return t.together()
+		}
+		t.own = append(t.own, id)
+	} else {
+		for len(t.rules) >= MaxRuleCounts {
+			if !t.fold() {
+				return nil
+			}
+		}
+	}
+	c := &RuleCount{Rule: id}
+	t.rules[id] = c
+	return c
+}
+
+// together returns the count of the own rules that have no place of their
+// own, making it; nil when published rules took every place.
+func (t *missDayTable) together() *RuleCount {
+	for t.rules[batch.Own] == nil {
+		if len(t.rules) < MaxRuleCounts {
+			t.rules[batch.Own] = &RuleCount{Rule: batch.Own}
+		} else if !t.fold() {
+			return nil
+		}
+	}
+	return t.rules[batch.Own]
+}
+
+// fold counts the own rule that came last with the others under batch.Own
+// and frees its place. It reports whether there was one.
+func (t *missDayTable) fold() bool {
+	if len(t.own) == 0 {
+		return false
+	}
+	id := t.own[len(t.own)-1]
+	t.own = t.own[:len(t.own)-1]
+	had := t.rules[id]
+	delete(t.rules, id)
+	if had == nil {
+		return true
+	}
+	c := t.rules[batch.Own]
+	if c == nil {
+		c = &RuleCount{Rule: batch.Own}
+		t.rules[batch.Own] = c
+	}
+	c.N = min(c.N+had.N, MaxMissCount)
+	c.Refused = min(c.Refused+had.Refused, MaxMissCount)
+	return true
 }
 
 // ruleCounts returns the counts of the day, by rule id.
@@ -445,23 +513,21 @@ func (m *misses) roll(now time.Time) {
 }
 
 // countRule counts one request that rule matched where this section reads,
-// and whether the rule refused it. A day counts MaxRuleCounts rules; a rule
-// past that is not counted.
-func (m *misses) countRule(rule string, refused bool, now time.Time) {
+// and whether the rule refused it. published says the project published the
+// rule (Config.publishedRule). A day counts MaxRuleCounts rules
+// (missDayTable.rule): every published rule among them, and the rules of
+// the operator's own pack that have no place counted together.
+func (m *misses) countRule(rule string, published, refused bool, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.off {
 		return
 	}
 	m.roll(now)
-	c := m.today.rules[rule]
+	c := m.today.rule(rule, published)
 	if c == nil {
-		if len(m.today.rules) >= MaxRuleCounts {
-			m.dropped.Add(1)
-			return
-		}
-		c = &RuleCount{Rule: rule}
-		m.today.rules[rule] = c
+		m.dropped.Add(1)
+		return
 	}
 	if c.N < MaxMissCount {
 		c.N++
@@ -990,8 +1056,9 @@ func (m *misses) file(now time.Time) (f *MissFile, changed, remove bool) {
 
 // restore takes the file of an earlier run: the records of today, so that
 // the day's cap holds across a restart, those of the day before, which the
-// agent may not have read to the end, and the refused shapes.
-func (m *misses) restore(f *MissFile, now time.Time) {
+// agent may not have read to the end, and the refused shapes. published
+// says which rules the project published, as for countRule.
+func (m *misses) restore(f *MissFile, published func(string) bool, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.roll(now)
@@ -1013,9 +1080,12 @@ func (m *misses) restore(f *MissFile, now time.Time) {
 			t.put(r)
 		}
 		for _, c := range rules {
-			if _, ok := t.rules[c.Rule]; !ok && len(t.rules) < MaxRuleCounts {
-				c := c
-				t.rules[c.Rule] = &c
+			if _, ok := t.rules[c.Rule]; ok && c.Rule != batch.Own {
+				continue
+			}
+			if have := t.rule(c.Rule, published != nil && published(c.Rule)); have != nil {
+				have.N = min(have.N+c.N, MaxMissCount)
+				have.Refused = min(have.Refused+c.Refused, MaxMissCount)
 			}
 		}
 		for _, l := range likely {

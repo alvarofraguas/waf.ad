@@ -296,7 +296,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		} else if f, ok, _ := ReadMisses(opt.StateDir); ok {
 			// The day's records of the run before, so the day's cap
 			// holds across a restart.
-			s.misses.restore(f, opt.Now())
+			s.misses.restore(f, cfg.publishedRule, opt.Now())
 		}
 	}
 	s.SetConfig(cfg)
@@ -1209,7 +1209,7 @@ func (tx *txn) judged(rule string, def cases.Action, from cases.Source, detail, 
 		// neither, is one request it matched.
 		if !slices.Contains(tx.ruleCounted, rule) {
 			tx.ruleCounted = append(tx.ruleCounted, rule)
-			tx.s.misses.countRule(rule, act == cases.Reject && !observed, tx.now)
+			tx.s.misses.countRule(rule, tx.cfg.publishedRule(rule), act == cases.Reject && !observed, tx.now)
 		}
 	}
 	if from == cases.SourcePackPattern && tx.rt.vocab != nil && tx.flags&FlagAuthPath == 0 && CommandRule(rule) && tx.hitCounted(rule, detail) {

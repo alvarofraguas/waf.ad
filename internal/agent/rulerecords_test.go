@@ -43,6 +43,9 @@ func TestRuleRecordsAndLikelyWrongOfADay(t *testing.T) {
 		{Rule: second, N: 3},
 		{Rule: "acme.one-query", N: 3},
 		{Rule: "acme.two-body", N: 4, Refused: 1},
+		// The own rules a front door had no place for, counted together
+		// there: they are counted with the others here.
+		{Rule: batch.Own, N: 2},
 		// An automated pattern is counted from its probation record.
 		{Rule: autoID(0), N: 500, Refused: 500},
 	}

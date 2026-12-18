@@ -69,7 +69,7 @@ func TestAutomatedRulesOverThePack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RulesSequence != 2 || cfg.AutoSequence != 9 || len(cfg.Auto) != 2 || len(cfg.Patterns) != len(plain.Patterns)+3 || cfg.AutoLeftOut != 0 {
+	if cfg.RulesSequence != 2 || len(cfg.RulesPublished) == 0 || cfg.AutoSequence != 9 || len(cfg.Auto) != 2 || len(cfg.Patterns) != len(plain.Patterns)+3 || cfg.AutoLeftOut != 0 {
 		t.Fatalf("release update %d, automated update %d with %d patterns, %d patterns in all", cfg.RulesSequence, cfg.AutoSequence, len(cfg.Auto), len(cfg.Patterns))
 	}
 	got := map[string]pack.Pattern{}

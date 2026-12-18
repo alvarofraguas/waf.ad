@@ -135,7 +135,7 @@ func TestMissDayBeforeIsKept(t *testing.T) {
 	m := newMisses()
 	m.enable()
 	now := s.srv.opt.Now()
-	m.restore(f, now)
+	m.restore(f, nil, now)
 	m.mu.Lock()
 	m.add(missTableKey{TierNear, "other", "query", "", "W<>"}, 1, now)
 	m.mu.Unlock()
@@ -146,7 +146,7 @@ func TestMissDayBeforeIsKept(t *testing.T) {
 	// One that starts on the day itself takes its records as today's.
 	m = newMisses()
 	m.enable()
-	m.restore(&MissFile{Schema: missSchema, Day: "2026-12-06", Records: f.BeforeRecords}, now.Add(-24*time.Hour))
+	m.restore(&MissFile{Schema: missSchema, Day: "2026-12-06", Records: f.BeforeRecords}, nil, now.Add(-24*time.Hour))
 	if today, _, _ := m.file(now.Add(-24 * time.Hour)); len(today.Records) != 1 || today.Before != "" {
 		t.Fatalf("on the day itself: %+v", today)
 	}
