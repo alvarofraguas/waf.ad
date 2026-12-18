@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"web-edge-agent/internal/pack"
@@ -65,12 +66,51 @@ func TestWindowsTelemetryKeyMustBeListed(t *testing.T) {
 	}
 }
 
+var standInOnce struct {
+	sync.Once
+	path string
+	err  error
+}
+
+// standIn puts a program at path that prints lines and exits 0: a real
+// program of this system, as "agent.exe" is one, because a script with that
+// name is no program on Windows and PowerShell cannot start it.
+func standIn(t *testing.T, path string, lines ...string) {
+	t.Helper()
+	standInOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "wea-standin")
+		if err != nil {
+			standInOnce.err = err
+			return
+		}
+		src := filepath.Join(dir, "main.go")
+		code := "package main\n\nimport \"os\"\n\nfunc main() {\n\tself, _ := os.Executable()\n\tdata, err := os.ReadFile(self + \".lines\")\n\tif err != nil {\n\t\tos.Exit(3)\n\t}\n\tos.Stdout.Write(data)\n}\n"
+		if standInOnce.err = os.WriteFile(src, []byte(code), 0o600); standInOnce.err != nil {
+			return
+		}
+		standInOnce.path = filepath.Join(dir, "standin.exe")
+		if out, err := exec.Command("go", "build", "-o", standInOnce.path, src).CombinedOutput(); err != nil {
+			standInOnce.err = fmt.Errorf("go build: %v: %s", err, out)
+		}
+	})
+	if standInOnce.err != nil {
+		t.Fatal(standInOnce.err)
+	}
+	program, err := os.ReadFile(standInOnce.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".lines", []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // After "status" the scripts say so when the level in force is 2: what is
 // sent and how to turn it off. At another level they say nothing more.
 func TestWindowsSaysWhenTelemetryIsOn(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("the stand-in program is a shell script")
-	}
 	for status, notice := range map[string]bool{
 		"telemetry: 2 (shapes and a daily usage record are sent, sealed)": true,
 		"telemetry: 1 (shapes are kept on this host; nothing is sent)":    false,
@@ -79,9 +119,7 @@ func TestWindowsSaysWhenTelemetryIsOn(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		agent := filepath.Join(dir, "agent.exe")
-		if err := os.WriteFile(agent, []byte("#!/bin/sh\necho 'agent: fixture'\necho '"+status+"'\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		standIn(t, agent, "agent: fixture", status)
 		out, ok := harness(t, fmt.Sprintf("Show-WeaAgentStatus '%s' '%s'", agent, dir), "WEA_T_LOG="+filepath.Join(dir, "icacls.log"))
 		if !ok || !strings.Contains(out, status) {
 			t.Fatalf("%s:\n%s", status, out)
@@ -97,9 +135,7 @@ func TestWindowsSaysWhenTelemetryIsOn(t *testing.T) {
 	// named and the command that changes nothing there is not.
 	dir := t.TempDir()
 	agent := filepath.Join(dir, "agent.exe")
-	if err := os.WriteFile(agent, []byte("#!/bin/sh\necho 'telemetry: 2 (shapes and a daily usage record are sent, sealed)'\necho 'telemetry off: the pack in force pins the host settings (host-settings 0)'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	standIn(t, agent, "telemetry: 2 (shapes and a daily usage record are sent, sealed)", "telemetry off: the pack in force pins the host settings (host-settings 0)")
 	out, ok := harness(t, fmt.Sprintf("Show-WeaAgentStatus '%s' '%s'", agent, dir), "WEA_T_LOG="+filepath.Join(dir, "icacls.log"))
 	if !ok || !strings.Contains(out, "in the thresholds of the pack") || !strings.Contains(out, "' misses -dir '") || strings.Contains(out, "' settings -dir '") {
 		t.Errorf("with the host settings pinned:\n%s", out)
