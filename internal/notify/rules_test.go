@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"web-edge-agent/internal/agent/wire"
 )
@@ -288,5 +289,38 @@ func TestAutomatedRulesFollowNoRedirect(t *testing.T) {
 	}
 	if elsewhere != 0 {
 		t.Fatalf("another server was asked %d times", elsewhere)
+	}
+}
+
+// The notifier follows no redirect whatever client it is given: one with a
+// redirect policy of its own, which would follow, is used with the
+// notifier's, and the client that was given is left as it was.
+func TestNoRedirectIsFollowedWithAClientThatWould(t *testing.T) {
+	s, now := newSources(t), t0
+	given := *s.srv.Client()
+	followed := 0
+	given.CheckRedirect = func(*http.Request, []*http.Request) error {
+		followed++
+		return nil
+	}
+	n, err := New(Config{HTTP: &given, Log: &bytes.Buffer{}, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.advice.rulesOwn, n.advice.rules, n.advice.rulesAuto = s.srv.URL+"/v1/rules", s.srv.URL+"/core.rules", s.srv.URL+"/v1/rules-auto"
+	s.mu.Lock()
+	s.body["/moved"] = `{"format":"wea-rules-auto/1","body":"b3du","sig":"b3du"}`
+	s.body["/v1/rules-auto"] = redirectsTo + "/moved"
+	s.mu.Unlock()
+	line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 9, Have: 41, Auto: true})
+	m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
+	if got, ok := m.(wire.RulesGot); err != nil || !ok || got.Read {
+		t.Fatalf("answer: %+v, %v", m, err)
+	}
+	if asked := s.requests(); len(asked) != 1 || asked[0] != "/v1/rules-auto" || followed != 0 {
+		t.Fatalf("asked %q, and the policy of the client was asked %d times", asked, followed)
+	}
+	if given.CheckRedirect == nil || given.CheckRedirect(nil, nil) != nil {
+		t.Fatal("the client that was given was changed")
 	}
 }

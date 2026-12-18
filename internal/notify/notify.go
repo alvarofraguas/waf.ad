@@ -369,9 +369,9 @@ func New(cfg Config) (*Notifier, error) {
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.Proxy = httpsProxyOnly
 		n.http = &http.Client{Transport: tr, CheckRedirect: noRedirect}
-	} else if n.http.CheckRedirect == nil {
-		// A client that was given follows no redirect either: the
-		// copy is the notifier's own.
+	} else {
+		// A client that was given follows no redirect either, whatever
+		// policy it came with: the copy is the notifier's own.
 		c := *n.http
 		c.CheckRedirect = noRedirect
 		n.http = &c
