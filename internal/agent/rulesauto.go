@@ -43,6 +43,22 @@ import (
 // ErrNoAutoRulesKey says the host has no automation key.
 var ErrNoAutoRulesKey = errors.New("this host has no automation key (" + FileAutoRulesKey + "): it takes no automated rules update")
 
+// printAutoKey writes the line of "agent status" about the automation key:
+// a host without one takes no automated rules update, and says so.
+func printAutoKey(dir string, w io.Writer) {
+	path := filepath.Join(dir, FileAutoRulesKey)
+	keys, err := readKeyFile(path)
+	_, statErr := os.Lstat(path)
+	switch {
+	case err == nil && len(keys) > 0:
+		fmt.Fprintf(w, "automation key: present\n")
+	case err == nil && errors.Is(statErr, os.ErrNotExist):
+		fmt.Fprintf(w, "automation key: none (%s is not there): no automated rules update is taken\n", FileAutoRulesKey)
+	default:
+		fmt.Fprintf(w, "automation key: %s cannot be used: no automated rules update is taken\n", FileAutoRulesKey)
+	}
+}
+
 // IsAutoRules reports whether a file names itself an automated rules
 // update. It says nothing about the signature.
 func IsAutoRules(raw []byte) bool {

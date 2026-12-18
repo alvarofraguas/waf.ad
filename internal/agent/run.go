@@ -380,6 +380,7 @@ func Status(dir string, w io.Writer, now time.Time) error {
 		fmt.Fprintf(w, "notices dropped: %d\n", out.Dropped)
 	}
 	printSending(dir, w, now)
+	printAutoKey(dir, w)
 	fmt.Fprintf(w, "cases held: %d\n", len(st.Cases))
 	fmt.Fprintf(w, "hits dropped at the case limit: %d\n", st.DroppedHits)
 	return nil
