@@ -288,12 +288,22 @@ func TestPlacedMatchesOfARequestAreBounded(t *testing.T) {
 		marks.WriteString(mark)
 	}
 	p.Rule.Patterns = append(p.Rule.Patterns, added...)
+	p.Rule.Patterns = append(p.Rule.Patterns, pack.Pattern{ID: verdictPackID, Where: "body", Match: []byte(verdictPackMark)})
 	cfg, err := FromPack(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.SetAuto(1, added)
 	cfg.Telemetry = TelemetrySend
+	s.cfg = cfg
+	s.srv.SetConfig(cfg)
+	// A rule that refuses the request is placed whatever the number of
+	// patterns that let it go on: its refusal is counted.
+	want(t, s.do(srcB, post("/search", formType, []byte("note="+marks.String()+verdictPackMark))), 403)
+	if c := s.ruleCount(verdictPackID); c != (RuleCount{verdictPackID, 1, 1}) {
+		t.Fatalf("the rule that refused beside %d patterns: %+v", len(added), c)
+	}
+	s = newSite(t, nil)
 	s.cfg = cfg
 	s.srv.SetConfig(cfg)
 	want(t, s.do(srcA, post("/search", formType, []byte("note="+marks.String()))), 200)

@@ -1509,8 +1509,15 @@ type placedMatch struct {
 // request: the count of the day, the shape of a refused value and the start
 // of a near record all ask, and the place is matched one time. A match in a
 // body that is still arriving is read again when more of the body is here.
-// No more than maxPlaced matches are placed for a request.
+// No more than maxPlaced matches are placed for a request, and
+// maxPlacedRefusing more for the rules that refuse it.
 func (tx *txn) matchAt(rule, place string) placedMatch {
+	return tx.matchAtMost(rule, place, maxPlaced+maxPlacedRefusing)
+}
+
+// matchAtMost is matchAt for a caller that places a match only while fewer
+// than room are placed.
+func (tx *txn) matchAtMost(rule, place string, room int) placedMatch {
 	at := -1
 	for i := range tx.placed {
 		if tx.placed[i].rule == rule && tx.placed[i].place == place {
@@ -1525,7 +1532,7 @@ func (tx *txn) matchAt(rule, place string) placedMatch {
 		}
 	}
 	m := placedMatch{rule: rule, place: place}
-	if at < 0 && len(tx.placed) >= maxPlaced {
+	if at < 0 && len(tx.placed) >= room {
 		return m
 	}
 	holds := func(pr *placeRead) {

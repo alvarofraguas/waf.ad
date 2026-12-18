@@ -34,8 +34,13 @@ import (
 // placed: the ones past them are not counted.
 
 // maxPlaced is the most matches, each a rule at a place, that are placed
-// for one request.
-const maxPlaced = 64
+// for one request of the rules that let it go on. The rule that refuses a
+// request is placed beside them (maxPlacedRefusing): its refusal is counted
+// whatever the number of patterns that matched and did nothing.
+const (
+	maxPlaced         = 64
+	maxPlacedRefusing = 8
+)
 
 // filler stands for a value that is never read when a place is matched the
 // second time. It is drawn when the process starts and is told to nobody.
@@ -75,7 +80,11 @@ func (tx *txn) whenCounted(rule, place string, wait bool, count func()) {
 	if tx.flags&FlagAuthPath != 0 {
 		return
 	}
-	m := tx.matchAt(rule, place)
+	room := maxPlaced + maxPlacedRefusing
+	if wait {
+		room = maxPlaced
+	}
+	m := tx.matchAtMost(rule, place, room)
 	if m.counted {
 		count()
 	} else if m.open && wait {
