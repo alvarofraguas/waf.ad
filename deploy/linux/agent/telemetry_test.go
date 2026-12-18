@@ -284,3 +284,37 @@ func TestInstallerPlacesTheTelemetryKeyAndSaysTheSame(t *testing.T) {
 		t.Fatal("install-agent.sh does not print the status through show_status")
 	}
 }
+
+// An upgrade compares the keys of a release with the tools it already
+// needs. On a host with no cmp and no diff, as a minimal one is, the same
+// key again is not placed again and nothing is recorded for it.
+func TestUpgradeComparesKeysOnAHostWithoutCmp(t *testing.T) {
+	bash(t)
+	key := map[string]string{"telemetry.pub": fixtureKey}
+	h := newUpgradeHost(t)
+	for _, name := range []string{"cmp", "diff"} {
+		// What a shell answers for a command that is not there.
+		if err := os.WriteFile(filepath.Join(h.dir, "stubs", name), []byte("#!/bin/sh\nexit 127\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, "data", "integrity.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{"linux-amd64/telemetry.pub": fixtureKey}
+	if out, code := h.upgrade(h.signedRelease("v2", key, listed)...); code != 0 {
+		t.Fatalf("upgrade: exit %d: %s", code, out)
+	}
+	if !strings.Contains(h.agentLog(), "key:telemetry.pub") || !strings.Contains(h.agentLog(), "key:rules.pub") {
+		t.Fatalf("the keys were not recorded:\n%s", h.agentLog())
+	}
+	os.Remove(filepath.Join(h.dir, "agent.log"))
+	if out, code := h.upgrade(h.signedRelease("v3", key, listed)...); code != 0 {
+		t.Fatalf("second upgrade: exit %d: %s", code, out)
+	}
+	// Each fixture release is signed with a key of its own, so the release
+	// key is another; the key telemetry is sealed to is the same.
+	if strings.Contains(h.agentLog(), "key:telemetry.pub") {
+		t.Fatalf("an unchanged key was recorded again:\n%s", h.agentLog())
+	}
+}

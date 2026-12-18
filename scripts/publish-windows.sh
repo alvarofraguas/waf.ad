@@ -112,7 +112,7 @@ for archive in "${drafts[@]}"; do
 		rel=${f#"$unpacked"/}
 		case $rel in
 		SHA256SUMS)
-			cmp -s "$f" "$work/draft/SHA256SUMS" || die "$name: its SHA256SUMS is not the draft's"
+			[[ "$(shasum -a 256 <"$f")" == "$(shasum -a 256 <"$work/draft/SHA256SUMS")" ]] || die "$name: its SHA256SUMS is not the draft's"
 			continue
 			;;
 		RELEASE | sbom.cdx.json | rules-auto.pub) ;;

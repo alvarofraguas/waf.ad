@@ -140,6 +140,18 @@ hash_of() {
   fi
 }
 
+# same_file: the two files are there and hold the same bytes. They are
+# compared by SHA-256, with the tool this script already needs: a minimal
+# host has no cmp, and a comparison that is not there must not read as a
+# difference.
+same_file() {
+  local a b
+  [ -f "$1" ] && [ -f "$2" ] || return 1
+  a="$(hash_of "$1")" && b="$(hash_of "$2")" || die "could not read the SHA-256 of $1 and $2"
+  [[ "$a" =~ ^[0-9a-f]{64}$ ]] && [[ "$b" =~ ^[0-9a-f]{64}$ ]] || die "could not read the SHA-256 of $1 and $2: sha256sum or shasum is needed"
+  [ "$a" = "$b" ]
+}
+
 main_pids() {
   local unit
   for unit in "${units[@]}"; do
@@ -263,17 +275,17 @@ if [ -n "$manifest" ]; then
   vr_auto_key
   # The release key that was just verified against its pin is the key
   # rules updates are verified with (SPEC section 11.6).
-  if [ -d "$dir" ] && ! cmp -s "$release_pub" "$dir/rules.pub"; then
+  if [ -d "$dir" ] && ! same_file "$release_pub" "$dir/rules.pub"; then
     install -m 0644 -o root -g root "$release_pub" "$dir/rules.pub"
     rules_placed=1
   fi
   # The same for the key telemetry is sealed to: without it nothing is sent.
-  if [ -n "$telemetry_pub" ] && [ -d "$dir" ] && ! cmp -s "$telemetry_pub" "$dir/telemetry.pub"; then
+  if [ -n "$telemetry_pub" ] && [ -d "$dir" ] && ! same_file "$telemetry_pub" "$dir/telemetry.pub"; then
     install -m 0644 -o root -g root "$telemetry_pub" "$dir/telemetry.pub"
     telemetry_placed=1
   fi
   # A release without an automation key leaves the host's file as it is.
-  if [ -n "$rules_auto_pub" ] && [ -d "$dir" ] && ! cmp -s "$rules_auto_pub" "$dir/rules-auto.pub"; then
+  if [ -n "$rules_auto_pub" ] && [ -d "$dir" ] && ! same_file "$rules_auto_pub" "$dir/rules-auto.pub"; then
     install -m 0644 -o root -g root "$rules_auto_pub" "$dir/rules-auto.pub"
     auto_placed=1
   fi

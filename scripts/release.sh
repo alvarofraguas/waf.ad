@@ -439,7 +439,9 @@ fi
 
 if [[ -f "$out/SHA256SUMS" ]]; then
   # A build of this same commit is already there: it must be these bytes.
-  if ! cmp -s "$out/SHA256SUMS" "$stage/SHA256SUMS"; then
+  # Compared by SHA-256: a comparison tool that is not there must not read
+  # as a difference.
+  if [[ "$(sha256 <"$out/SHA256SUMS")" != "$(sha256 <"$stage/SHA256SUMS")" ]]; then
     diff "$out/SHA256SUMS" "$stage/SHA256SUMS" >&2 || true
     die "$out holds a build of this commit with different bytes; the build is not reproducible here. Nothing was replaced"
   fi
