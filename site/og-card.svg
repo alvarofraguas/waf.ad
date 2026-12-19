@@ -25,6 +25,6 @@
     <text x="96" y="352" font-size="44" font-weight="700" fill="#ffffff">Autonomous WAF that blocks, contains,</text>
     <text x="96" y="410" font-size="44" font-weight="700" fill="#8f84ff">and heals your web servers.</text>
     <line x1="96" y1="464" x2="1104" y2="464" stroke="#2e2861" stroke-width="1.5"/>
-    <text x="96" y="518" font-size="23" font-weight="600" fill="#c4bdff">Zero cloud proxy  ·  Linux &amp; Windows Server  ·  1331 signed patterns  ·  GNU AGPLv3</text>
+    <text x="96" y="518" font-size="23" font-weight="600" fill="#c4bdff">Zero cloud proxy  ·  Linux &amp; Windows Server  ·  1351 signed patterns  ·  GNU AGPLv3</text>
   </g>
 </svg>

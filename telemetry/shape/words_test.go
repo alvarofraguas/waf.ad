@@ -18,6 +18,7 @@ import (
 // name of a person, a company, a product or a tool, nor the label a form
 // gives a field.
 var functions = map[string]string{
+	"attr":                "Jinja2: the built-in attr() filter used to bypass attribute access",
 	"cmdshell":            "SQL Server: the procedure xp_cmdshell",
 	"constructor":         "JavaScript: the constructor of an object, called to reach Function",
 	"count":               "SQL and XPath: count(*)",

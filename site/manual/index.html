@@ -480,7 +480,7 @@
         <p>Complete, end-to-end operational guide for installing, configuring, hardening, and running WAF.ad on Linux and Windows Server. Every command, threshold, file path, and control below matches the shipped Go 1.26 binaries and <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>.</p>
         <div class="meta-strip">
           <span class="meta-chip"><strong>Toolchain:</strong> Go 1.26.12</span>
-          <span class="meta-chip"><strong>Core pack:</strong> 1,331 signed patterns · 16 families</span>
+          <span class="meta-chip"><strong>Core pack:</strong> 1,351 signed patterns · 16 families</span>
           <span class="meta-chip"><strong>Platforms:</strong> Debian 12 · Ubuntu 22/24 · RHEL 9 · Windows Server 2019–2025</span>
           <span class="meta-chip"><strong>Updated:</strong> 2026-12-19</span>
         </div>
@@ -741,8 +741,8 @@ sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
           <li><strong>Specialized views:</strong> Matches raw + comment-stripped + comment-kept folded copies, plus a shell quote/backslash-stripped view for <code>cmdi</code> and an HTML parser start-tag markup view for <code>xss</code> / tag rules.</li>
         </ol>
 
-        <h3>1,331 Signed Patterns + 10 Structural Shape Rules</h3>
-        <p><code>packs/rules/core.json</code> ships <strong>1,331 signed patterns</strong> across 16 families (<code>cmdi</code> 348, <code>traversal</code> 302, <code>sqli</code> 121, <code>ssti</code> 115, <code>xss</code> 69, <code>deser</code> 55, <code>secretfile</code> 53, <code>webshell</code> 50, <code>nosql</code> 42, <code>ssrf</code> 38, <code>rfi</code> 37, <code>xxe</code> 32, <code>scanner</code> 23, <code>ldap</code> 20, <code>xpath</code> 20, <code>ssi</code> 6), plus 10 pattern-free structural rules: <code>request.path-dots</code>, <code>request.path-cookieless</code>, <code>request.path-separator</code>, <code>request.path-long</code>, <code>request.path-quote</code>, <code>request.field-name</code>, <code>traversal.short-name</code>, <code>traversal.rooted-file</code>, <code>xxe.external-entity</code>, <code>cmdi.address-chain</code>, <code>ssrf.local-host</code>, <code>traversal.unc-local</code>, <code>xss.active-markup</code>, and <code>sqli.quote-operator</code>.</p>
+        <h3>1,351 Signed Patterns + 10 Structural Shape Rules</h3>
+        <p><code>packs/rules/core.json</code> ships <strong>1,351 signed patterns</strong> across 16 families (<code>cmdi</code> 348, <code>traversal</code> 302, <code>sqli</code> 121, <code>ssti</code> 135, <code>xss</code> 69, <code>deser</code> 55, <code>secretfile</code> 53, <code>webshell</code> 50, <code>nosql</code> 42, <code>ssrf</code> 38, <code>rfi</code> 37, <code>xxe</code> 32, <code>scanner</code> 23, <code>ldap</code> 20, <code>xpath</code> 20, <code>ssi</code> 6), plus 10 pattern-free structural rules: <code>request.path-dots</code>, <code>request.path-cookieless</code>, <code>request.path-separator</code>, <code>request.path-long</code>, <code>request.path-quote</code>, <code>request.field-name</code>, <code>traversal.short-name</code>, <code>traversal.rooted-file</code>, <code>xxe.external-entity</code>, <code>cmdi.address-chain</code>, <code>ssrf.local-host</code>, <code>traversal.unc-local</code>, <code>xss.active-markup</code>, and <code>sqli.quote-operator</code>.</p>
 
         <h3>Observe Mode &amp; Signed Rule Updates</h3>
         <ul>
@@ -829,7 +829,7 @@ sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
               </tr>
               <tr>
                 <td>Req 6.4.2 (Automated Web App Protection)</td>
-                <td>Single-parser inline reverse proxy with 1,331 signed patterns, structural checks, and fail-closed boot guard.</td>
+                <td>Single-parser inline reverse proxy with 1,351 signed patterns, structural checks, and fail-closed boot guard.</td>
                 <td>Arm <code>reject</code> + <code>hold_service</code> (enables fail-closed boot guard)</td>
               </tr>
               <tr>
