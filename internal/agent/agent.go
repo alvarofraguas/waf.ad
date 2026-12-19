@@ -269,8 +269,14 @@ type Agent struct {
 	autoRulesPlaced bool
 	// autoRulesGone is true while this host has no automated update that
 	// verifies with its automation key.
-	autoRulesGone bool
-	autoRules     *AutoRulesStatus
+	autoRulesGone   bool
+	autoRules       *AutoRulesStatus
+	autoKeyStamp    string
+	autoUpdateStamp string
+	autoTendOK      bool
+	ruleKeyCache    map[string]cachedRuleKeys
+	settingsStamp   string
+	settingsChecked bool
 	// routes remembers, per site and request path, the file that declares
 	// the route, or "" for none. Memory only.
 	routes map[string]string

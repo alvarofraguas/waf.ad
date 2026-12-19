@@ -66,6 +66,7 @@ RestartSec=1
 MemoryMax=128M
 MemorySwapMax=0
 CPUQuota=25%
+Environment=GOMEMLIMIT=100MiB
 
 # nft and ip need CAP_NET_ADMIN and nothing else.
 User=root

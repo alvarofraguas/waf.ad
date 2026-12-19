@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -197,6 +198,9 @@ func cmdServe(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
+	}
+	if getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(100 << 20)
 	}
 	fmt.Fprintf(stdout, "watch listening on %s\n", ln.Addr())
 	return serve(ctx, ln, f.dir, store, bot, stderr)

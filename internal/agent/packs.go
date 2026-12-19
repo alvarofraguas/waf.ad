@@ -274,6 +274,18 @@ func fileStamp(path string) string {
 	return strconv.FormatInt(info.Size(), 10) + "@" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 }
 
+// stableFileStamp returns fileStamp(path) and whether the file's mtime is old
+// enough that coarse filesystem clocks cannot mask a same-size overwrite.
+func stableFileStamp(path string) (string, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", true
+	}
+	stamp := strconv.FormatInt(info.Size(), 10) + "@" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+	age := time.Since(info.ModTime())
+	return stamp, age > 100*time.Millisecond || age < -100*time.Millisecond
+}
+
 // loadPack reads the pack state from disk into the agent's own book and
 // rebuilds everything that depends on the pack.
 func (a *Agent) loadPack() error {
@@ -840,6 +852,15 @@ func (a *Agent) SyncPack(ctx context.Context, now time.Time, force bool) {
 	if fileStamp(filepath.Join(a.dir, FilePackState)) != a.packStamp {
 		if err := a.loadPack(); err != nil {
 			a.logf("pack state not loaded, the pack in memory stays in force: %v", err)
+			return
+		}
+	}
+	if !force && a.doorErr == nil {
+		seq := a.store.Sequence()
+		if seq == 0 {
+			return
+		}
+		if a.cfg.FrontDoorPack != "" && a.host.FrontDoorSequence == seq {
 			return
 		}
 	}

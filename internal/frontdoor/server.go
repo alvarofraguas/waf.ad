@@ -159,6 +159,10 @@ type Server struct {
 
 	rejectBuckets map[string]*rejectBucket
 	statsAt       time.Time
+
+	stateSaveMu    sync.Mutex
+	lastStateHash  [32]byte
+	lastStateSaved bool
 }
 
 type dedupeEntry struct {
@@ -385,7 +389,10 @@ func (s *Server) SaveState() error {
 		told = s.told
 	}
 	perr := s.probation.save(s.opt.StateDir, told)
-	if err := writeState(s.opt.StateDir, st); err != nil {
+	s.stateSaveMu.Lock()
+	err := writeStateIfChanged(s.opt.StateDir, st, &s.lastStateHash, &s.lastStateSaved)
+	s.stateSaveMu.Unlock()
+	if err != nil {
 		return err
 	}
 	return perr
@@ -878,9 +885,73 @@ type connState struct {
 	idle bool
 }
 
+var (
+	bufioReaderPool = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, readBufferSize) }}
+	bufioWriterPool = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, readBufferSize) }}
+	h2WriterPool    = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, h2MaxFrame) }}
+	windowBufPool   sync.Pool
+)
+
+func getBufioReader(r io.Reader) *bufio.Reader {
+	br := bufioReaderPool.Get().(*bufio.Reader)
+	br.Reset(r)
+	return br
+}
+
+func putBufioReader(br *bufio.Reader) {
+	if br != nil {
+		br.Reset(nil)
+		bufioReaderPool.Put(br)
+	}
+}
+
+func getBufioWriter(w io.Writer) *bufio.Writer {
+	bw := bufioWriterPool.Get().(*bufio.Writer)
+	bw.Reset(w)
+	return bw
+}
+
+func putBufioWriter(bw *bufio.Writer) {
+	if bw != nil {
+		bw.Reset(nil)
+		bufioWriterPool.Put(bw)
+	}
+}
+
+func getH2Writer(w io.Writer) *bufio.Writer {
+	bw := h2WriterPool.Get().(*bufio.Writer)
+	bw.Reset(w)
+	return bw
+}
+
+func putH2Writer(bw *bufio.Writer) {
+	if bw != nil {
+		bw.Reset(nil)
+		h2WriterPool.Put(bw)
+	}
+}
+
+func getWindowBuf(n int) *[]byte {
+	if n <= readBufferSize {
+		if p, ok := windowBufPool.Get().(*[]byte); ok && cap(*p) >= n {
+			*p = (*p)[:n]
+			return p
+		}
+	}
+	b := make([]byte, n)
+	return &b
+}
+
+func putWindowBuf(p *[]byte) {
+	if p != nil && cap(*p) <= readBufferSize {
+		windowBufPool.Put(p)
+	}
+}
+
 func (cs *connState) dropBackend() {
 	if cs.backend != nil {
 		cs.backend.Close()
+		putBufioReader(cs.bbr)
 		cs.backend, cs.bbr = nil, nil
 	}
 }
@@ -896,6 +967,7 @@ func (s *Server) dial(cs *connState) error {
 		if b, ok := cs.h2.h.takeIdle(); ok {
 			if !cs.h2.track(b.c) {
 				b.c.Close()
+				putBufioReader(b.br)
 				return errH2Stream
 			}
 			cs.backend, cs.bbr, cs.idle = b.c, b.br, true
@@ -910,7 +982,7 @@ func (s *Server) dial(cs *connState) error {
 		c.Close()
 		return errH2Stream
 	}
-	cs.backend, cs.bbr = c, bufio.NewReaderSize(c, readBufferSize)
+	cs.backend, cs.bbr = c, getBufioReader(c)
 	return nil
 }
 
@@ -938,11 +1010,19 @@ func (s *Server) serveConn(c net.Conn, peer netip.AddrPort) {
 			return
 		}
 	}
+	br := getBufioReader(c)
+	bw := getBufioWriter(c)
+	defer putBufioReader(br)
+	defer putBufioWriter(bw)
 	cs := &connState{
 		c: c, peer: peer,
-		br: bufio.NewReaderSize(c, readBufferSize), bw: bufio.NewWriterSize(c, readBufferSize),
+		br: br, bw: bw,
 	}
-	defer cs.dropBackend()
+	var winBuf *[]byte
+	defer func() {
+		cs.dropBackend()
+		putWindowBuf(winBuf)
+	}()
 	_, isTLS := c.(*tls.Conn)
 	for first := true; ; first = false {
 		rt := s.rt.Load()
@@ -977,7 +1057,8 @@ func (s *Server) serveConn(c net.Conn, peer netip.AddrPort) {
 			return
 		}
 		if cs.buf == nil {
-			cs.buf = make([]byte, rt.cfg.Window)
+			winBuf = getWindowBuf(rt.cfg.Window)
+			cs.buf = *winBuf
 		}
 		if !s.serveRequest(cs, rt, req) {
 			return
@@ -1559,9 +1640,9 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		s.logRequest(cfg, tx.now, tx.src, req.Method, path, status, tx.flags)
 	}()
 
-	rid := requestID()
 	answered := false // true once the web server was sent a whole request
 	refuse := func(code int, text string) bool {
+		rid := requestID()
 		status = code
 		tx.settle()
 		if !answered && code != 502 {
@@ -1868,24 +1949,8 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		opt.ForwardFor = tx.src.String()
 		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
 	}
-	scan := rt.matcher.NewBodyScan()
-	// A pattern judged by its place (rulematch/place.go) is held back while the body
-	// may still be held, and reported at once from the moment it is not.
-	scan.Defer()
 	holding := true
 	streaming := false
-	bodyHits := func() bool {
-		if !holding {
-			scan.Release()
-		}
-		hit := false
-		for _, h := range scan.New() {
-			if tx.judgeHit(h) {
-				hit = true
-			}
-		}
-		return hit
-	}
 	// The hold is taken as the body arrives, from the source's share of it:
 	// a Content-Length is a claim, not bytes.
 	var held []byte
@@ -1991,6 +2056,22 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	}
 	holdUntil := tx.now.Add(cfg.HoldTimeout)
 	if req.HasBody {
+		scan := rt.matcher.NewBodyScan()
+		// A pattern judged by its place (rulematch/place.go) is held back while the body
+		// may still be held, and reported at once from the moment it is not.
+		scan.Defer()
+		bodyHits := func() bool {
+			if !holding {
+				scan.Release()
+			}
+			hit := false
+			for _, h := range scan.New() {
+				if tx.judgeHit(h) {
+					hit = true
+				}
+			}
+			return hit
+		}
 		if req.ContentLength > cfg.HoldLimit {
 			holding = false
 			if no, code, text := unheld("over-limit"); no {

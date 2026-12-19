@@ -28,6 +28,7 @@ Environment=DEBIAN_FRONTEND=noninteractive
 # SPEC.md section 16.
 MemoryMax=256M
 CPUQuota=25%
+Environment=GOMEMLIMIT=200MiB
 UMask=0077
 
 # Sandbox. The agent is root and stays root, so what is fenced off is what
