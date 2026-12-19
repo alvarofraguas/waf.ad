@@ -78,7 +78,7 @@
         "description": "Tallafocs d'aplicacions web (WAF) autònom natiu de l'amfitrió amb contenció, anàlisi de postura i pedaços per a servidors web Linux i Windows. Sense proxy al núvol, sense mòduls de servidor web, paquets de polítiques signats fora de línia amb ed25519 i reversió amb un sol toc a Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
-        "softwareVersion": "1.0.0-beta.10",
+        "softwareVersion": "1.0.0-beta.11",
         "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022/2025",
         "programmingLanguage": "Go",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -101,7 +101,9 @@
           "Actualitzacions de seguretat simulades des del gestor de paquets del mateix servidor i Windows Update (apt, dnf, winget, .msu signats) amb marxa enrere, i reinicis només amb permís",
           "Escaneig de postura només de lectura en 10 tipus de troballes amb correccions reversibles i operacions de fitxers ancorades a l'arrel del lloc",
           "Esborranys opcionals de correcció de codi d'un sol fitxer amb Ollama sota baranes estrictes, llistes de denegació estàtiques, comprovació nativa de sintaxi, reproducció benigna i reversió de 10 minuts",
-          "Aprovacions amb botons de Telegram en llista permesa (Mode 0 Aprovació / Mode 1 Automàtic amb reversió) i supervisor independent fail-closed o fail-open"
+          "Aprovacions amb botons de Telegram en llista permesa (Mode 0 Aprovació / Mode 1 Automàtic amb reversió) i supervisor independent fail-closed o fail-open",
+          "Intercanvi de claus híbrid postquàntic TLS 1.3 (X25519MLKEM768) i telemetria segellada amb ML-KEM-768 + X25519, amb aplicació per paquet signat de tls-min (12 per a TLS 1.2 AEAD+PFS o 13 només TLS 1.3) i compilacions opcionals FIPS 140-3 en Go pur (WEA_FIPS=1)",
+          "Controls per a PCI DSS v4.0.1 i servidors regulats: censura integrada de PAN amb Luhn, mode d'anell sense càrrega útil (ring-payload: 0), detecció en flux d'alteracions de scripts i capçaleres de seguretat a les pàgines de pagament (response.payment-tamper), i aturada estricta fail-closed o retenció quirúrgica de ruta (page-hold) correlacionada amb l'anell"
         ]
       }
     ]
@@ -345,9 +347,9 @@
     }
     .nav-links .menu-panel a::after { display: none; }
     .nav-links .menu-panel .only-mobile { display: none; }
-    .menu-panel a[aria-current="page"] { background: var(--indigo-soft); color: var(--ink-strong); }
+    .menu-panel a[aria-current="page"] { background: var(--indigo-dim); color: var(--ink-strong); }
     .menu-panel .code {
-      font-family: var(--mono);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
@@ -360,7 +362,7 @@
       border-radius: var(--r-sm);
       background: var(--surface);
       border: 1px solid var(--line);
-      font-family: var(--mono);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
@@ -369,7 +371,7 @@
     @media (hover: hover) and (pointer: fine) {
       .nav-menu > summary:hover { color: var(--ink-strong); }
       .lang-switch > summary:hover { border-color: var(--line-strong); color: var(--ink-strong); }
-      .menu-panel a:hover { background: var(--indigo-soft); color: var(--ink-strong); }
+      .menu-panel a:hover { background: var(--indigo-dim); color: var(--ink-strong); }
     }
 
     /* Buttons (Emil Kowalski press feedback + taste-skill step) */
@@ -934,6 +936,9 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 16px;
     }
+    .cap-grid.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
     .cap-card {
       background: var(--surface);
       border: 1px solid var(--line);
@@ -1363,14 +1368,14 @@
       .nav-links .menu-panel .menu-langs a {
         flex: 1;
         justify-content: center;
-        font-family: var(--mono);
+        font-family: var(--font-mono);
         font-size: 12px;
         letter-spacing: 0.04em;
       }
       .hero { min-height: auto; padding: 32px 0 44px; }
       .stage-3d-wrap { height: 210px; }
       .facts-row { grid-template-columns: 1fr; gap: 10px; }
-      .cap-grid, .form-row { grid-template-columns: 1fr; }
+      .cap-grid, .cap-grid.cols-2, .form-row { grid-template-columns: 1fr; }
       .fam-grid { grid-template-columns: 1fr; }
       .feed-row { grid-template-columns: 60px minmax(0, 1fr); row-gap: 3px; }
       .feed-rule { grid-column: 2; }
@@ -1409,6 +1414,7 @@
             <a href="#model">Model IA</a>
             <a href="#siem">SIEM</a>
             <a href="#scope">Abast i límits</a>
+            <a class="only-mobile" href="/manual/">Manual</a>
             <a class="only-mobile" href="#compare">Comparativa</a>
             <a class="only-mobile" href="#quickstart">Instal·lació</a>
             <a class="only-mobile" href="#licensing">Llicències</a>
@@ -1421,6 +1427,7 @@
             </div>
           </div>
         </details>
+        <a href="/manual/">Manual</a>
         <a href="#compare">Comparativa</a>
         <a href="#licensing">Llicències</a>
       </nav>
@@ -1468,12 +1475,12 @@
           </div>
           <div class="facts-row">
             <div>
-              <div class="fact-num">16<span> famílies</span></div>
-              <div class="fact-lbl">de regles d'atac signades a <code>core.json</code></div>
+              <div class="fact-num">1331<span> regles</span></div>
+              <div class="fact-lbl">patrons signats en 16 famílies a <code>core.json</code></div>
             </div>
             <div>
               <div class="fact-num">1<span> dep. ext.</span></div>
-              <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code></div>
+              <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
               <div class="fact-num">0<span> núvol</span></div>
@@ -1666,7 +1673,7 @@
       <div class="wrap">
         <div class="sec-head">
           <div class="sec-kicker">Què inclou avui</div>
-          <h2>Sis capes de defensa deterministes en un sol servidor.</h2>
+          <h2>Nou capes de defensa deterministes en un sol servidor.</h2>
           <p class="sec-desc">Cada comportament següent està implementat, provat amb jocs de proves fora de línia i governat únicament per paquets verificats.</p>
         </div>
 
@@ -1674,7 +1681,7 @@
           <article class="cap-card">
             <span class="cap-num">01 / PROXY PERIMETRAL</span>
             <h3>Reescriptor HTTP/1.1 i H2 d'un sol analitzador</h3>
-            <p>Rebutja l'emmarcat ambigu, els hosts discordants i els CR/LF descodificats; analitza còpies en brut i normalitzades contra el paquet de regles signat i comprovacions estructurals de rutes; endureix les respostes amb regles signades.</p>
+            <p>Rebutja l'emmarcat ambigu, els hosts discordants i els CR/LF descodificats; normalitza la doble codificació percentual, l'UTF-8 sobrelarg i les seqüències d'escapament hexadecimals o octals a la consulta i al cos abans d'analitzar còpies en brut i plegades contra regles signades i comprovacions estructurals.</p>
             <div class="cap-tags">
               <span class="tag-mono">csp-strict</span>
               <span class="tag-mono">error-generic</span>
@@ -1683,9 +1690,9 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">02 / TELEMETRIA</span>
+            <span class="cap-num">02 / CORRELACIÓ</span>
             <h3>Correlació HTTP a SO en finestres de 10 s</h3>
-            <p>Correlaciona registres de peticions de frontdoor en memòria compartida amb lectors de només lectura per a <code>auditd</code>, Sysmon i 6 bases de dades locals (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle).</p>
+            <p>Correlaciona registres de peticions de frontdoor en memòria compartida amb lectors de només lectura per a <code>auditd</code>, Sysmon i 6 bases de dades locals (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle), admetent retenció quirúrgica de ruta correlacionada amb l'anell o aturada estricta del servei.</p>
             <div class="cap-tags">
               <span class="tag-mono">block_ip</span>
               <span class="tag-mono">quarantine</span>
@@ -1733,6 +1740,39 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">07 / CRIPTOGRAFIA POSTQUÀNTICA</span>
+            <h3>Intercanvi híbrid PQ i FIPS 140-3</h3>
+            <p>Go 1.26 activa per defecte TLS 1.3 postquàntic híbrid (<code>X25519MLKEM768</code>); la directiva <code>tls-min: 13</code> al paquet signat imposa TLS 1.3 en cada negociació (o <code>12</code> només per a TLS 1.2 AEAD+PFS). La telemetria se segella amb <code>ML-KEM-768 + X25519</code>, i <code>WEA_FIPS=1</code> compila binaris estàtics FIPS 140-3 en Go pur.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">X25519MLKEM768</span>
+              <span class="tag-mono">tls-min: 12 / 13</span>
+              <span class="tag-mono">GOFIPS140</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">08 / ENTORN REGULAT I PCI DSS v4.0.1</span>
+            <h3>Integritat de pagaments i CDE sense càrrega útil</h3>
+            <p>Censura integrada de PAN amb Luhn i <code>ring-payload: 0</code> per no desar cap byte de consulta ni de cos a la memòria. A les rutes marcades com a <code>payment</code>, l'inventari en flux d'etiquetes <code>&lt;script&gt;</code> i els resums de capçaleres de seguretat detecten alteracions (Req. 6.4.3 i 11.6.1), i <code>page-hold: 0</code> força aturades d'unitat fail-closed.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ring-payload: 0</span>
+              <span class="tag-mono">payment-tamper</span>
+              <span class="tag-mono">page-hold: 0</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">09 / CONSUM ACOTAT</span>
+            <h3>Binaris estàtics depurats i límits estrictes</h3>
+            <p>Binaris estàtics Go 1.26 reduïts (<code>-s -w</code>) amb memòries intermèdies reutilitzades per a HTTP/1.1 i H2, límits suaus de memòria dinàmica (<code>GOMEMLIMIT</code>), cgroups de systemd a Linux (<code>MemoryMax</code>, <code>CPUQuota</code>) i Job Objects de Windows a <code>frontdoor</code>, <code>agent</code> i <code>notify</code>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">GOMEMLIMIT</span>
+              <span class="tag-mono">cgroups / Job Objects</span>
+              <span class="tag-mono">E/S reutilitzada</span>
             </div>
           </article>
         </div>
@@ -1825,21 +1865,12 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">06 / SI ESTÀ APAGAT O CAIGUT</span>
-            <h3>La protecció no canvia</h3>
-            <p>Sense clau el model està apagat. La detecció, el bloqueig i les alertes funcionen igual, i una plantilla fixa ocupa el lloc de la nota. Una resposta que no passa el filtre es descarta de la mateixa manera.</p>
+            <span class="cap-num">06 / OPCIONAL I AL TEU PUNT D&#39;ACCÉS</span>
+            <h3>Apagat sense clau; HTTPS cap al teu punt d&#39;accés</h3>
+            <p>Sense clau el model està apagat: la detecció, el bloqueig i les alertes funcionen igual amb una plantilla fixa. Quan s&#39;activa, les crides van per HTTPS al punt d&#39;accés d&#39;Ollama amb la teva pròpia clau desada al fitxer d&#39;entorn del notificador, i només porten el nom del host, l&#39;adreça d&#39;origen del cas i camps tipats.</p>
             <div class="cap-tags">
               <span class="tag-mono">opcional</span>
-              <span class="tag-mono">plantilla fixa</span>
-            </div>
-          </article>
-
-          <article class="cap-card">
-            <span class="cap-num">07 / ON VAN LES DADES</span>
-            <h3>Al punt d&#39;accés que configureu</h3>
-            <p>Per defecte és el servei al núvol d&#39;Ollama amb la vostra pròpia clau, desada al fitxer d&#39;entorn del notificador. La crida inclou el nom del host i l&#39;adreça d&#39;origen del cas, i res més sobre els vostres visitants.</p>
-            <div class="cap-tags">
-              <span class="tag-mono">la vostra clau</span>
+              <span class="tag-mono">la teva clau</span>
               <span class="tag-mono">només HTTPS</span>
             </div>
           </article>
@@ -1856,7 +1887,7 @@
           <p class="sec-desc">WAF.ad pot escriure els seus esdeveniments en fitxers del mateix host. El recol·lector de logs que ja fas servir els envia a Elastic, Splunk, Wazuh o un servidor syslog. WAF.ad no obre cap connexió pròpia.</p>
         </div>
 
-        <div class="cap-grid">
+        <div class="cap-grid cols-2">
           <article class="cap-card">
             <span class="cap-num">01 / QUÈ S&#39;ESCRIU</span>
             <h3>Casos, coincidències i, si vols, totes les peticions</h3>
@@ -2006,6 +2037,27 @@
                 <td>Consola del proveïdor</td>
                 <td>Normalment una consola del fabricant</td>
               </tr>
+              <tr>
+                <td>TLS postquàntic i compilacions FIPS 140-3</td>
+                <td class="col-waf">TLS 1.3 <code>X25519MLKEM768</code>, <code>tls-min: 12/13</code> i <code>WEA_FIPS=1</code></td>
+                <td>Depèn del servidor web / OpenSSL</td>
+                <td>Només a la vora del proveïdor</td>
+                <td>No aplicable</td>
+              </tr>
+              <tr>
+                <td>Controls de pagament i CDE per a PCI DSS v4.0.1</td>
+                <td class="col-waf">Censura de PAN amb Luhn, <code>ring-payload: 0</code> i <code>payment-tamper</code></td>
+                <td>Només regles a mida</td>
+                <td>Nivell addicional / etiqueta JS</td>
+                <td>No aplicable</td>
+              </tr>
+              <tr>
+                <td>Límits de recursos i petjada al servidor</td>
+                <td class="col-waf"><code>GOMEMLIMIT</code> + cgroups de Linux / Job Objects de Windows</td>
+                <td>Comparteix la memòria del servidor web</td>
+                <td>Fora del servidor</td>
+                <td>Agent al servidor (variable)</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -2055,7 +2107,7 @@
               <div class="qs-num">3</div>
               <div>
                 <h4>Arrencada ordenada amb comprovació d'estat</h4>
-                <p>S'acobla de manera transparent, verifica la salut local HTTP/HTTPS i la pròpia integritat dels binaris, i inicia <code>wea-notify</code> només quan totes les comprovacions han anat bé.</p>
+                <p>S'acobla de manera transparent, verifica la salut local HTTP/HTTPS i la pròpia integritat dels binaris, i inicia <code>wea-notify</code> només quan totes les comprovacions han anat bé. Consulta el <a href="/manual/" style="color:var(--indigo);text-decoration:underline">Manual d'operador</a> complet per a la signatura de paquets, l'enduriment PCI DSS v4.0.1, l'enviament a SIEM i l'operació de flotes.</p>
               </div>
             </div>
           </div>
@@ -2244,6 +2296,7 @@
         <div class="foot-copy">© 2026 WAF.ad · Defensa autònoma de vora web · GNU AGPLv3 + Comercial</div>
       </div>
       <div class="foot-links">
+        <a href="/manual/">Manual d'operador</a>
         <a href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Guia de desplegament</a>

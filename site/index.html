@@ -78,7 +78,7 @@
         "description": "Host-native autonomous Web Application Firewall (WAF), containment, posture scanner, and patching agent for Linux and Windows web servers. Zero cloud proxy, zero web-server modules, offline ed25519-signed policy packs, and one-tap rollback in Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
-        "softwareVersion": "1.0.0-beta.10",
+        "softwareVersion": "1.0.0-beta.11",
         "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022/2025",
         "programmingLanguage": "Go",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -101,7 +101,9 @@
           "Simulated security updates from the host's own package manager and Windows Update (apt, dnf, winget, signed .msu) with rollback, and restarts only with permission",
           "Read-only posture scan across 10 finding kinds with reversible fixes and root-pinned file operations",
           "Optional guardrailed one-file Ollama code fix drafts with static deny-lists, native syntax checks, benign replay, and 10-minute rollback",
-          "Allowlisted Telegram button approvals (Mode 0 Approve / Mode 1 Auto with rollback) and independent fail-closed or fail-open supervisor"
+          "Allowlisted Telegram button approvals (Mode 0 Approve / Mode 1 Auto with rollback) and independent fail-closed or fail-open supervisor",
+          "Post-quantum hybrid TLS 1.3 key exchange (X25519MLKEM768) and ML-KEM-768 + X25519 sealed telemetry, with signed-pack tls-min enforcement (AEAD+PFS TLS 1.2 or TLS 1.3 only) and optional pure-Go FIPS 140-3 builds",
+          "PCI DSS v4.0.1 and regulated-host controls: built-in Luhn PAN redaction, zero-payload ring mode (ring-payload: 0), streaming payment-page script and security-header tamper detection (response.payment-tamper), and strict fail-closed or ring-correlated surgical path-hold"
         ]
       }
     ]
@@ -345,9 +347,9 @@
     }
     .nav-links .menu-panel a::after { display: none; }
     .nav-links .menu-panel .only-mobile { display: none; }
-    .menu-panel a[aria-current="page"] { background: var(--indigo-soft); color: var(--ink-strong); }
+    .menu-panel a[aria-current="page"] { background: var(--indigo-dim); color: var(--ink-strong); }
     .menu-panel .code {
-      font-family: var(--mono);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
@@ -360,7 +362,7 @@
       border-radius: var(--r-sm);
       background: var(--surface);
       border: 1px solid var(--line);
-      font-family: var(--mono);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
@@ -369,7 +371,7 @@
     @media (hover: hover) and (pointer: fine) {
       .nav-menu > summary:hover { color: var(--ink-strong); }
       .lang-switch > summary:hover { border-color: var(--line-strong); color: var(--ink-strong); }
-      .menu-panel a:hover { background: var(--indigo-soft); color: var(--ink-strong); }
+      .menu-panel a:hover { background: var(--indigo-dim); color: var(--ink-strong); }
     }
 
     /* Buttons (Emil Kowalski press feedback + taste-skill step) */
@@ -934,6 +936,9 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 16px;
     }
+    .cap-grid.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
     .cap-card {
       background: var(--surface);
       border: 1px solid var(--line);
@@ -1363,14 +1368,14 @@
       .nav-links .menu-panel .menu-langs a {
         flex: 1;
         justify-content: center;
-        font-family: var(--mono);
+        font-family: var(--font-mono);
         font-size: 12px;
         letter-spacing: 0.04em;
       }
       .hero { min-height: auto; padding: 32px 0 44px; }
       .stage-3d-wrap { height: 210px; }
       .facts-row { grid-template-columns: 1fr; gap: 10px; }
-      .cap-grid, .form-row { grid-template-columns: 1fr; }
+      .cap-grid, .cap-grid.cols-2, .form-row { grid-template-columns: 1fr; }
       .fam-grid { grid-template-columns: 1fr; }
       .feed-row { grid-template-columns: 60px minmax(0, 1fr); row-gap: 3px; }
       .feed-rule { grid-column: 2; }
@@ -1409,6 +1414,7 @@
             <a href="#model">AI model</a>
             <a href="#siem">SIEM</a>
             <a href="#scope">In &amp; Out of Scope</a>
+            <a class="only-mobile" href="/manual/">Manual</a>
             <a class="only-mobile" href="#compare">Compare</a>
             <a class="only-mobile" href="#quickstart">Install</a>
             <a class="only-mobile" href="#licensing">Licensing</a>
@@ -1421,6 +1427,7 @@
             </div>
           </div>
         </details>
+        <a href="/manual/">Manual</a>
         <a href="#compare">Compare</a>
         <a href="#licensing">Licensing</a>
       </nav>
@@ -1468,12 +1475,12 @@
           </div>
           <div class="facts-row">
             <div>
-              <div class="fact-num">16<span> families</span></div>
-              <div class="fact-lbl">of signed attack rules in <code>core.json</code></div>
+              <div class="fact-num">1331<span> rules</span></div>
+              <div class="fact-lbl">signed patterns across 16 families in <code>core.json</code></div>
             </div>
             <div>
               <div class="fact-num">1<span> ext dep</span></div>
-              <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code></div>
+              <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
               <div class="fact-num">0<span> cloud</span></div>
@@ -1666,7 +1673,7 @@
       <div class="wrap">
         <div class="sec-head">
           <div class="sec-kicker">What is built today</div>
-          <h2>Six deterministic defense layers on one host.</h2>
+          <h2>Nine deterministic defense layers on one host.</h2>
           <p class="sec-desc">Every behavior below is implemented, tested against offline fixtures, and driven solely by verified packs.</p>
         </div>
 
@@ -1674,7 +1681,7 @@
           <article class="cap-card">
             <span class="cap-num">01 / EDGE PROXY</span>
             <h3>Single-parser HTTP/1.1 &amp; H2 re-writer</h3>
-            <p>Rejects ambiguous framing, mismatched hosts, and decoded CR/LF; scans raw and normalized copies against the signed rule pack and structural path-shape checks; hardens responses with signed rules.</p>
+            <p>Rejects ambiguous framing, mismatched hosts, and decoded CR/LF; normalizes double percent-encoding, overlong UTF-8, and query/body hex/octal escapes before scanning raw and folded copies against signed rules and structural checks.</p>
             <div class="cap-tags">
               <span class="tag-mono">csp-strict</span>
               <span class="tag-mono">error-generic</span>
@@ -1683,9 +1690,9 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">02 / TELEMETRY</span>
+            <span class="cap-num">02 / CORRELATION</span>
             <h3>HTTP-to-OS correlation over 10 s</h3>
-            <p>Correlates shared-memory front-door request records with read-only <code>auditd</code>, Sysmon, and 6 local DB audit readers (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle).</p>
+            <p>Correlates shared-memory front-door request records with read-only <code>auditd</code>, Sysmon, and 6 local DB audit readers (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle), supporting ring-correlated surgical path-hold or strict service stop.</p>
             <div class="cap-tags">
               <span class="tag-mono">block_ip</span>
               <span class="tag-mono">quarantine</span>
@@ -1733,6 +1740,39 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">07 / POST-QUANTUM CRYPTO</span>
+            <h3>Hybrid PQ key exchange &amp; FIPS 140-3</h3>
+            <p>Go 1.26 enables hybrid post-quantum TLS 1.3 (<code>X25519MLKEM768</code>) by default; signed-pack <code>tls-min: 13</code> enforces TLS 1.3 on every handshake (or <code>12</code> for AEAD+PFS TLS 1.2 only). Telemetry seals with <code>ML-KEM-768 + X25519</code>, and <code>WEA_FIPS=1</code> builds static pure-Go FIPS 140-3 binaries.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">X25519MLKEM768</span>
+              <span class="tag-mono">tls-min: 12 / 13</span>
+              <span class="tag-mono">GOFIPS140</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">08 / REGULATED &amp; PCI DSS v4.0.1</span>
+            <h3>Payment integrity &amp; zero-payload CDE</h3>
+            <p>Built-in Luhn PAN scrubbing plus <code>ring-payload: 0</code> to store zero request query or body bytes in memory. On <code>payment</code>-marked routes, streaming <code>&lt;script&gt;</code> inventory and security-header digests detect tampering (Req 6.4.3 &amp; 11.6.1), and <code>page-hold: 0</code> forces fail-closed unit stops.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ring-payload: 0</span>
+              <span class="tag-mono">payment-tamper</span>
+              <span class="tag-mono">page-hold: 0</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">09 / BOUNDED FOOTPRINT</span>
+            <h3>Stripped static binaries &amp; strict caps</h3>
+            <p>Stripped (<code>-s -w</code>) Go 1.26 binaries with pooled HTTP/1.1 &amp; H2 buffers, soft heap caps (<code>GOMEMLIMIT</code>), Linux systemd cgroups (<code>MemoryMax</code>, <code>CPUQuota</code>), and Windows Job Objects across <code>frontdoor</code>, <code>agent</code>, and <code>notify</code>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">GOMEMLIMIT</span>
+              <span class="tag-mono">cgroups / Job Objects</span>
+              <span class="tag-mono">pooled I/O</span>
             </div>
           </article>
         </div>
@@ -1825,20 +1865,11 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">06 / IF IT IS OFF OR DOWN</span>
-            <h3>Protection does not change</h3>
-            <p>With no key the model is off. Detection, blocking and alerts work the same, and a fixed template takes the place of the note. A reply that fails screening is dropped the same way.</p>
+            <span class="cap-num">06 / OPTIONAL &amp; YOUR ENDPOINT</span>
+            <h3>Off without a key; HTTPS to your endpoint</h3>
+            <p>With no key the model is off—detection, blocking and alerts run identically using a fixed template. When enabled, calls go over HTTPS to Ollama&#39;s endpoint with your own key in the notifier&#39;s env file, carrying only the host name, case source address, and typed fields.</p>
             <div class="cap-tags">
               <span class="tag-mono">optional</span>
-              <span class="tag-mono">fixed template</span>
-            </div>
-          </article>
-
-          <article class="cap-card">
-            <span class="cap-num">07 / WHERE THE DATA GOES</span>
-            <h3>The endpoint you configure</h3>
-            <p>The default is Ollama&#39;s cloud endpoint with your own key, kept in the notifier&#39;s environment file. The call includes the host name and the source address of the case, and nothing else about your visitors.</p>
-            <div class="cap-tags">
               <span class="tag-mono">your key</span>
               <span class="tag-mono">HTTPS only</span>
             </div>
@@ -1856,7 +1887,7 @@
           <p class="sec-desc">WAF.ad can write its events to files on the host. The log forwarder you already run ships them to Elastic, Splunk, Wazuh or a syslog collector. WAF.ad opens no connection of its own.</p>
         </div>
 
-        <div class="cap-grid">
+        <div class="cap-grid cols-2">
           <article class="cap-card">
             <span class="cap-num">01 / WHAT IS WRITTEN</span>
             <h3>Cases, hits, and every request if you want it</h3>
@@ -2006,6 +2037,27 @@
                 <td>Provider console</td>
                 <td>Usually a vendor console</td>
               </tr>
+              <tr>
+                <td>Post-quantum TLS &amp; FIPS 140-3 builds</td>
+                <td class="col-waf">TLS 1.3 <code>X25519MLKEM768</code>, <code>tls-min: 12/13</code> &amp; <code>WEA_FIPS=1</code></td>
+                <td>Depends on web server / OpenSSL</td>
+                <td>Provider edge only</td>
+                <td>Not applicable</td>
+              </tr>
+              <tr>
+                <td>PCI DSS v4.0.1 payment &amp; CDE controls</td>
+                <td class="col-waf">Luhn PAN scrub, <code>ring-payload: 0</code> &amp; <code>payment-tamper</code></td>
+                <td>Custom rules only</td>
+                <td>Add-on tier / JS tag</td>
+                <td>Not applicable</td>
+              </tr>
+              <tr>
+                <td>Resource caps &amp; host footprint</td>
+                <td class="col-waf"><code>GOMEMLIMIT</code> + Linux cgroups / Windows Job Objects</td>
+                <td>Shares web server memory</td>
+                <td>Off-host</td>
+                <td>Host agent (varies)</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -2055,7 +2107,7 @@
               <div class="qs-num">3</div>
               <div>
                 <h4>Health-checked ordered startup</h4>
-                <p>Attaches transparently, verifies local HTTP/HTTPS health and binary self-integrity, and starts <code>wea-notify</code> only after every check passes.</p>
+                <p>Attaches transparently, verifies local HTTP/HTTPS health and binary self-integrity, and starts <code>wea-notify</code> only after every check passes. See the full <a href="/manual/" style="color:var(--indigo);text-decoration:underline">Operator Manual</a> for pack signing, PCI DSS v4.0.1 hardening, SIEM forwarding, and fleet operations.</p>
               </div>
             </div>
           </div>
@@ -2244,6 +2296,7 @@
         <div class="foot-copy">© 2026 WAF.ad · Autonomous Web-Edge Defense · GNU AGPLv3 + Commercial</div>
       </div>
       <div class="foot-links">
+        <a href="/manual/">Operator Manual</a>
         <a href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Deploy Guide</a>
