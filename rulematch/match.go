@@ -505,13 +505,23 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 		return
 	}
 	s.find(l, where, data, true)
-	folded := FoldBytes(make([]byte, 0, len(data)), data)
+	unescape := where == "query" || where == "body"
+	var folded []byte
+	if unescape {
+		folded = FoldStringBytes(make([]byte, 0, len(data)), data)
+	} else {
+		folded = FoldBytes(make([]byte, 0, len(data)), data)
+	}
 	s.folded.Scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
 	s.shell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
 	if bytes.Contains(data, commentOpen) {
 		// The copy with its comments kept; without a comment it is the
 		// folded copy.
-		folded = FoldKept(folded[:0], data)
+		if unescape {
+			folded = foldKeptString(folded[:0], data)
+		} else {
+			folded = FoldKept(folded[:0], data)
+		}
 		s.kept.Scan(0, folded, func(i int32) { l.add(s.ids[i], where, true) })
 		s.keptShell.scanSkipping(0, folded, true, func(i int32) { l.add(s.ids[i], where, true) })
 	}
@@ -721,6 +731,7 @@ func newBodyScan(set *patternSet, ends []endPattern) *BodyScan {
 	s.pct1.Fn = func(dst, src []byte, final bool) ([]byte, int) { return PercentDecode(dst, src, true, final) }
 	s.pct2.Fn = func(dst, src []byte, final bool) ([]byte, int) { return PercentDecode(dst, src, false, final) }
 	s.js.Fn = JSONUnescape
+	s.foldDecodedSt.unescape, s.foldQuotedSt.unescape = true, true
 	s.foldDecoded.Fn = s.foldDecodedSt.fold
 	s.foldQuoted.Fn = s.foldQuotedSt.fold
 	if set != nil && set.markup != nil {
