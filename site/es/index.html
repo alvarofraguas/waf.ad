@@ -6,7 +6,7 @@
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
   <title>WAF.ad — WAF autónomo que bloquea, contiene y repara tus servidores web</title>
-  <meta name="description" content="Protege servidores web Linux y Windows sin proxy en la nube. WAF.ad detiene ataques web, aísla compromisos, parchea paquetes vulnerables y aplica correcciones de código validadas sintácticamente, con reversión en un toque desde Telegram. GNU AGPLv3." />
+  <meta name="description" content="WAF autónomo nativo para Linux y Windows Server sin proxy en la nube. 1.331 reglas firmadas, TLS 1.3 poscuántico (X25519MLKEM768), controles PCI DSS v4.0.1, correlación SO, parcheo simulado y reversión en un toque en Telegram. GNU AGPLv3." />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/es/" />
   <link rel="alternate" hreflang="en" href="https://waf.ad/" />
@@ -104,6 +104,45 @@
           "Aprobaciones mediante botones de Telegram en lista permitida (Modo 0 Aprobación / Modo 1 Automático con reversión) y supervisor independiente fail-closed o fail-open",
           "Intercambio de claves híbrido poscuántico TLS 1.3 (X25519MLKEM768) y telemetría sellada con ML-KEM-768 + X25519, imposición de tls-min desde paquete firmado (solo TLS 1.2 AEAD+PFS o solo TLS 1.3) y compilaciones opcionales FIPS 140-3 en Go puro",
           "Controles para PCI DSS v4.0.1 y entornos regulados: enmascarado integrado de PAN por algoritmo de Luhn, modo de anillo sin carga útil (ring-payload: 0), detección en streaming de alteraciones de scripts y cabeceras de seguridad en páginas de pago (response.payment-tamper), y retención quirúrgica de rutas correlacionada con el anillo o parada estricta fail-closed"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://waf.ad/es/#faq",
+        "inLanguage": "es",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "¿Requiere WAF.ad un proxy en la nube o un módulo en el servidor web?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. WAF.ad se ejecuta directamente en tu servidor Linux o Windows Server como un proxy inverso transparente sin privilegios (nftables TPROXY en Linux sin modificar el servidor web; IIS/HTTP.sys o enlace reversible en Windows). Las claves privadas TLS permanecen siempre en tu servidor."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Qué controles de PCI DSS v4.0.1 y banca incluye WAF.ad?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Incluye tls-min en paquete firmado (12 solo TLS 1.2 AEAD+PFS; 13 solo TLS 1.3), enmascarado de PAN con Luhn y modo ring-payload: 0, detección en streaming de alteraciones de scripts y cabeceras en páginas de pago (response.payment-tamper, Req 6.4.3 y 11.6.1), parada estricta fail-closed (page-hold: 0), cofirma M-de-N, logs SIEM ECS JSONL y compilaciones FIPS 140-3 en Go puro (WEA_FIPS=1)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Está preparado WAF.ad para criptografía poscuántica?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sí en intercambio de claves y confidencialidad de telemetría: Go 1.26 habilita por defecto TLS 1.3 híbrido poscuántico (X25519MLKEM768), exigible en cada negociación con tls-min: 13, y la telemetría se sella con HPKE ML-KEM-768 + X25519 + AES-256-GCM. Las firmas de paquetes usan ed25519 y los certificados del sitio siguen tu CA X.509."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Controla un modelo de IA el bloqueo o ejecuta comandos en el servidor?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. La detección, el bloqueo, la contención y el parcheo son 100% deterministas desde paquetes firmados sin conexión con ed25519. Ollama es opcional, corre solo en el notificador sin privilegios y sin herramientas, nunca recibe contenido de visitantes y solo redacta notas o borradores de un archivo verificados con reversión en 10 minutos."
+            }
+          }
         ]
       }
     ]

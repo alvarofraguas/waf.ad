@@ -6,7 +6,7 @@
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
   <title>WAF.ad — WAF autonome qui bloque, isole et répare vos serveurs web</title>
-  <meta name="description" content="Protégez vos serveurs web Linux et Windows sans aucun proxy cloud. WAF.ad bloque les attaques web, isole les compromissions, corrige les paquets vulnérables et applique des correctifs de code vérifiés syntaxiquement — avec annulation en un clic sur Telegram. GNU AGPLv3." />
+  <meta name="description" content="WAF autonome natif pour Linux et Windows Server sans proxy cloud. 1 331 règles signées, TLS 1.3 post-quantique (X25519MLKEM768), contrôles PCI DSS v4.0.1, corrélation OS, correctifs simulés et annulation en un clic sur Telegram. GNU AGPLv3." />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/fr/" />
   <link rel="alternate" hreflang="en" href="https://waf.ad/" />
@@ -104,6 +104,45 @@
           "Approbations par boutons Telegram sur liste autorisée (Mode 0 Approbation / Mode 1 Auto avec retour arrière) et superviseur indépendant fail-closed ou fail-open",
           "Échange de clés hybride post-quantique TLS 1.3 (X25519MLKEM768) et télémétrie scellée ML-KEM-768 + X25519, avec application de tls-min par pack signé (TLS 1.2 AEAD+PFS ou TLS 1.3 uniquement) et compilations FIPS 140-3 en pur Go optionnelles (WEA_FIPS=1)",
           "Contrôles PCI DSS v4.0.1 et hôtes réglementés : masquage intégré des PAN par algorithme de Luhn, mode anneau sans charge utile (ring-payload: 0), détection en flux de l'altération des scripts et en-têtes de sécurité sur les pages de paiement (response.payment-tamper), et blocage chirurgical de chemin corrélé à l'anneau (page-hold) ou arrêt strict fail-closed"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://waf.ad/fr/#faq",
+        "inLanguage": "fr",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "WAF.ad nécessite-t-il un proxy cloud ou un module de serveur web ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Non. WAF.ad s'exécute directement sur votre serveur Linux ou Windows Server en tant que proxy inverse transparent non privilégié (nftables TPROXY sous Linux sans modifier le serveur web ; IIS/HTTP.sys ou liaison réversible sous Windows). Les clés privées TLS restent sur votre serveur."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Quels contrôles PCI DSS v4.0.1 et bancaires WAF.ad inclut-il ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "WAF.ad inclut tls-min par pack signé (12 pour TLS 1.2 AEAD+PFS uniquement ; 13 pour TLS 1.3 uniquement), le masquage intégré des PAN par Luhn et ring-payload: 0, la détection en flux de l'altération des scripts et en-têtes sur les pages de paiement (response.payment-tamper, Req 6.4.3 et 11.6.1), l'arrêt strict fail-closed (page-hold: 0), la cosignature M-sur-N, les journaux SIEM ECS JSONL et les compilations FIPS 140-3 en pur Go (WEA_FIPS=1)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "WAF.ad est-il prêt pour la cryptographie post-quantique ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Oui pour l'échange de clés et la confidentialité de la télémétrie : Go 1.26 active par défaut TLS 1.3 hybride post-quantique (X25519MLKEM768), imposable sur chaque connexion via tls-min: 13, et la télémétrie est scellée par HPKE ML-KEM-768 + X25519 + AES-256-GCM. Les signatures de packs utilisent ed25519 et les certificats suivent votre AC X.509."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Un modèle d'IA contrôle-t-il le blocage ou exécute-t-il des commandes ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Non. La détection, le blocage, le confinement et les correctifs sont 100 % déterministes à partir de packs signés hors ligne en ed25519. Ollama est optionnel, s'exécute uniquement dans le notifieur non privilégié sans aucun outil, ne reçoit jamais les données des visiteurs et ne rédige que des notes de cas ou des correctifs sur un fichier vérifiés avec retour arrière en 10 minutes."
+            }
+          }
         ]
       }
     ]

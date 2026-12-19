@@ -1,0 +1,155 @@
+# WAF.ad — Complete Technical Reference (`llms-full.txt`)
+
+> Host-native autonomous Web Application Firewall (WAF), HTTP-to-OS correlation, containment, posture scanner, and simulated patching agent for Linux and Windows Server. Zero cloud proxy, zero web-server modules, offline `ed25519`-signed policy packs, hybrid post-quantum TLS 1.3 (`X25519MLKEM768`), PCI DSS v4.0.1 controls, and one-tap rollback in Telegram.
+
+- **Website:** https://waf.ad/ (also `/ca/`, `/es/`, `/fr/`)
+- **Operator Manual:** https://waf.ad/manual/
+- **Summary for LLMs:** https://waf.ad/llms.txt
+- **Repository:** https://github.com/alvarofraguas/waf.ad
+- **Specification:** https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md
+- **Current Public Beta:** `v1.0.0-beta.11` (updated 2026-12-19)
+- **Toolchain & License:** Go 1.26.12 (`golang.org/x/sys` is the sole external dependency), GNU AGPLv3 + Commercial Licence
+
+---
+
+## 1. Architecture & Privilege Separation
+
+WAF.ad deploys three privilege-separated Go binaries on the protected host (`wea-frontdoor`, `wea-agent`, `wea-attach`) and opens no new public port:
+
+1. **`wea-frontdoor`** (`wea-frontdoor` on Linux; `NT SERVICE\wea-frontdoor-PORT` on Windows):
+   - Unprivileged single-parser HTTP/1.1 & HTTP/2 reverse proxy on the site's public web port.
+   - Re-writes every valid request as clean HTTP/1.1 over loopback to the existing web server.
+   - Holds read-only access to the site TLS private key (in-place Windows CNG store without export on Windows).
+   - Writes fixed-size request records to a shared-memory ring and hit queue.
+   - Cannot read `notify.env`, cannot connect to the agent socket/pipe, never executes host commands, and never waits on the agent.
+2. **`wea-agent run`** (`root` on Linux; `LocalSystem` on Windows):
+   - Never parses untrusted HTTP traffic, holds zero Telegram bot tokens, zero Ollama API keys, zero pack signing keys, and makes zero outbound internet calls.
+   - Reads the shared-memory ring, `auditd` (Linux), Sysmon (Windows), and 6 local read-only database audit logs (PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, Oracle).
+   - Executes reversible containment, posture scans/fixes, and simulated package installs using explicit argument arrays (never a shell) and root-pinned `sitefs` file handles (symlink-safe, FIFO-safe).
+3. **`wea-agent notify`** (`wea-notify` on Linux; `NT SERVICE\wea-notify` on Windows):
+   - Separate unprivileged process from the `wea-agent` binary and the sole outbound egress process.
+   - Communicates with `wea-agent run` only over a restricted local Unix socket or DACL-restricted named pipe using a fixed typed protocol.
+   - Long-polls Telegram (`getUpdates`, one bot per host, allowlisted user IDs, one-time buttons only; typed messages are ignored), fetches public security advisories (Debian DSA/DLA, Ubuntu USN, CISA KEV, NIST NVD, Microsoft MSRC), sends optional sealed telemetry to `in.waf.ad`, optionally calls Ollama (zero LLM tools), and optionally sends 1/min mTLS heartbeats to `wea-watch`.
+4. **`wea-attach`** (`wea-attach.service` on Linux; Windows supervisor):
+   - Applies/removes transparent attachment and probes front-door health once per second (`/run/wea-frontdoor/INSTANCE/health.sock` on Linux; `127.0.0.1:PORT` on Windows).
+5. **`packsign` & `packsnap`** (Operator Workstation Only):
+   - Offline `ed25519` signing tools (private keys encrypted with PBKDF2-SHA256 + AES-256-GCM; never installed on web hosts). Supports M-of-N dual-control co-signing (`packsign cosign -threshold`).
+
+---
+
+## 2. Installation & Transparent Attachment
+
+### Supported Platforms
+- **Linux (`linux-amd64`, `linux-arm64`):** Debian 12, Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, RHEL / AlmaLinux / Rocky Linux 9. Attaches via `nftables` TPROXY redirect on public ports (IPv4 + IPv6) with **zero web-server configuration edits** while preserving real client source IPs on loopback. Works with nginx, Apache httpd, Caddy, Tomcat, LiteSpeed, HAProxy, Envoy, Traefik, Kestrel, Gunicorn, Uvicorn, Puma, or any standalone HTTP listener.
+- **Windows Server (`windows-amd64`):** Windows Server 2019, 2022, 2025 (build 17763+; English UI required for HTTPS `netsh` parsing). Moves IIS/HTTP.sys site and SSL cert bindings to loopback (keys stay in CNG) or performs a recorded, byte-identical reversible `listen-line:<port>` edit for Apache/nginx/Tomcat (`wea-attach.exe rerecord-other` updates recorded hashes after intentional config edits).
+
+### Native Packages & Guided Setup
+```sh
+# Debian / Ubuntu
+sudo dpkg -i web-edge-agent_<version>_amd64.deb
+sudo wea-setup --detect-only --json
+sudo wea-setup --manifest SHA256SUMS --release-pub release.pub
+
+# RHEL / AlmaLinux / Rocky 9
+sudo dnf install ./web-edge-agent-*.rpm
+sudo wea-setup --detect-only --json
+sudo wea-setup --manifest SHA256SUMS --release-pub release.pub
+```
+```powershell
+# Windows Server (elevated PowerShell)
+msiexec /i web-edge-agent-<version>-x64.msi /qn
+& "C:\Program Files\wea\package\setup.ps1" -DetectOnly
+& "C:\Program Files\wea\package\setup.ps1" -Manifest .\SHA256SUMS -ReleasePub .\release.pub
+```
+
+### Fail-Closed Boot Guard vs Fail-Open Bypass
+- **Fail-closed (default when `hold_service` is armed):** Loads `/etc/wea-frontdoor/boot-guard.nft` (`wea-attach-guard.service`) before `network-pre.target` and orders `wea-attach.service` before site units; `attach attach` swaps out the guard atomically in the same `nft` transaction.
+- **Fail-open (default otherwise):** After 3 missed 1/s probes, detaches traffic to the web server while retaining a kernel per-source connection rate limit, marks host `bypassed`, opens `needs_help`, and re-attaches automatically with exponential backoff once the front door stays healthy for the bypass window (5 s).
+
+---
+
+## 3. Load Balancers, CDNs & Client IP Attribution
+
+- Configure proxy source CIDRs in the signed pack's `trusted_hops` (never include untrusted visitor ranges).
+- **AWS ALB / Azure App GW / GCP LB / nginx / HAProxy HTTP:** Reads rightmost non-hop IP from `X-Forwarded-For`; set `hop-idle-seconds` above the balancer's idle timeout (default 120 s); add `-h2c` for plaintext HTTP/2 target groups.
+- **AWS NLB:** With Client IP preservation ON, do not list NLB in `trusted_hops`. With Proxy Protocol v2 ON (or HAProxy TCP `send-proxy-v2`), pass `-proxy-protocol` to `wea-frontdoor` and list NLB subnets in `trusted_hops`.
+- **Cloudflare:** List Cloudflare's published IPv4 & IPv6 CIDRs in `trusted_hops`; frontdoor reads `X-Forwarded-For` and restricts origin exposure via firewall or Authenticated Origin Pulls.
+
+---
+
+## 4. Offline Signed Policy Packs & Dual-Control Co-Signing
+
+```sh
+packsign keygen -key operator-a.key -pub operator-a.pub
+packsign sign -key operator-a.key -rule packs/rules/core.json -site site-web01.json \
+  -host web-01 -sequence 1 -expires 2027-06-30 -out web-01.pack
+packsign cosign -key operator-b.key -in web-01.pack -out web-01-cosigned.pack -threshold 2
+sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack
+```
+- Sequence numbers must strictly increase; each front door pins its sequence floor in `pack-in-force.json` + `pack.prev`.
+- Expired packs continue enforcing while opening one `needs_help` case.
+
+---
+
+## 5. Detection Engine, Normalization & Signed Rule Updates
+
+- **Single-parser smuggling defense:** Rejects dual `Content-Length`, `Content-Length` + `Transfer-Encoding`, non-`chunked` `Transfer-Encoding`, mismatched `Host`, oversized bodies, and decoded CR/LF.
+- **Normalization pipeline (on copy; forwarded request unchanged):** Double percent-decoding, form/multipart/JSON splitting, named base64 field decoding, illegal 2-/3-/4-byte **overlong UTF-8** decoding to ASCII `< 0x80` everywhere, printable-ASCII **hex (`\xHH`) and octal (`\ooo`)** escape folding in query and body values, comment-stripped and comment-kept folding (preserving MySQL `/*!`), `//` & `/./` collapsing, Windows `^` removal, shell quote/backslash-stripped view for `cmdi`, and HTML start-tag markup view for `xss`/tags.
+- **1,331 signed patterns in 16 families (`packs/rules/core.json`):** `cmdi` (348), `traversal` (302), `sqli` (121), `ssti` (115), `xss` (69), `deser` (55), `secretfile` (53), `webshell` (50), `nosql` (42), `ssrf` (38), `rfi` (37), `xxe` (32), `scanner` (23), `ldap` (20), `xpath` (20), `ssi` (6).
+- **Structural rules (pattern-free):** `request.path-dots`, `request.path-cookieless`, `request.path-separator`, `request.path-long`, `request.path-quote`, `request.field-name`, `traversal.short-name`, `traversal.rooted-file`, `xxe.external-entity`, `cmdi.address-chain`, `ssrf.local-host`, `traversal.unc-local`, `xss.active-markup`, `sqli.quote-operator`.
+- **Signed rule updates (`SPEC.md` §11.6):** Daily release-key updates (`core.rules`, verified with `rules.pub`) and optional automated updates (`auto.rules`, verified with `rules-auto.pub`, capped at +50 patterns/day, local observe probation before refusing). Disable with `rule-updates: 0` or remove `rules-auto.pub`.
+
+---
+
+## 6. Cryptography, TLS Hardening & Post-Quantum Readiness
+
+- **Hybrid Post-Quantum TLS 1.3:** Go 1.26 enables `X25519MLKEM768` by default for TLS 1.3 clients.
+- **Hybrid Post-Quantum Telemetry:** Sealed with HPKE `ML-KEM-768 + X25519 + HKDF-SHA256 + AES-256-GCM` in 3 fixed padded sizes.
+- **Classical surfaces (explicitly noted):** Pack/release signatures use `ed25519`; site TLS certificates use the host's existing X.509 RSA/ECDSA certificates.
+- **Signed-pack `tls-min` threshold:**
+  - `tls-min: 12` — TLS 1.2+ with AEAD + PFS cipher suites only (`ECDHE` + `AES-GCM` / `ChaCha20-Poly1305`; CBC disabled).
+  - `tls-min: 13` — TLS 1.3 only, guaranteeing `X25519MLKEM768` negotiation on every modern handshake.
+- **Pure-Go FIPS 140-3 builds:** `WEA_FIPS=1 ./scripts/release.sh <tag>` compiles static binaries with `GOFIPS140=v1.0.0` (`DefaultGODEBUG=fips140=on`).
+
+---
+
+## 7. Banking & PCI DSS v4.0.1 Controls
+
+| PCI DSS v4.0.1 Requirement | WAF.ad Control | Configuration |
+|---|---|---|
+| Req 3.3.1 / 3.4 (PAN protection) | Built-in Luhn PAN redaction (`redactCards`) + zero-payload ring mode | `thresholds["ring-payload"] = 0` |
+| Req 4.2.1 (Strong cryptography) | AEAD+PFS TLS 1.2 or TLS 1.3 only (`X25519MLKEM768`) + optional FIPS 140-3 | `thresholds["tls-min"] = 12` or `13`; `WEA_FIPS=1` |
+| Req 6.4.2 (Automated WAF) | Single-parser inline proxy + 1,331 signed patterns + fail-closed boot guard | Arm `reject` & `hold_service` |
+| Req 6.4.3 & 11.6.1 (Payment-page script & header integrity) | Streaming `<script>` scanner (external `src`+`integrity`, inline `sha256-...`) + security-header digest (`CSP`, `HSTS`, `X-Frame-Options`, `X-Content-Type-Options`) on `payment` paths | `path_marks["payment"]`, optional `allowlists["payment-script-hashes"]`, `response.payment-tamper` |
+| Req 7 / 8 (Change control) | Offline dual-control M-of-N co-signing, pinned host settings, no web admin UI | `pack_signatures: 2`, `thresholds["host-settings"] = 0` |
+| Req 10 (Audit logging) | ECS JSONL event files shipped by host forwarder; zero headers/cookies/bodies | `thresholds["event-log"] = 1` |
+| Strict fail-closed containment | Immediate full unit stop instead of surgical path-hold | `thresholds["page-hold"] = 0` |
+
+---
+
+## 8. Correlation, Containment, Patching & Optional AI Helper
+
+- **10-second HTTP-to-OS correlation:** Links shared-memory ring entries with `auditd`, Sysmon, and 6 local read-only DB audit logs.
+- **Surgical path-hold vs full hold:** Default `page-hold: 1` isolates suspected entry pages via `deny-path` (using recent `cmdi` hits or ring correlation `[at-10s, at+1s]` skipping rejected requests and static assets); `page-hold: 0` stops the unit directly. Legitimate commands can be allowlisted with exact `shells:<unit>` shapes.
+- **Simulated security updates:** Queries `apt`, `dnf`, or Windows Update (`Microsoft.Update.Session`), cross-checks Debian DSA/DLA, Ubuntu USN, MSRC, CISA KEV, and NIST NVD (`version.attacked-cve`), simulates before installing, restarts affected services (never `ssh`/`wea-*`), runs health probes, and rolls back automatically on failure. Reboots only on tap or inside operator-approved `reboot-preapproved` windows.
+- **Optional Ollama helper (off without `OLLAMA_API_KEY`):** Runs only in unprivileged `wea-notify`, has **zero tools**, never picks actions/commands/packages/paths. One-file code fix drafts mask secrets locally, touch only baseline-verified files with confirmed weak code, exclude third-party and auth/session/crypto lines, pass static deny-lists + native syntax checks + benign replay, write as the file's owner, and auto-rollback on 3 consecutive probe failures over 10 minutes.
+
+---
+
+## 9. SIEM Forwarding, Fleet Watcher & Telemetry
+
+- **SIEM (`event-log: 1` or `2`):** Writes size-rotated ECS JSONL to `/var/lib/wea-frontdoor/PORT/events.jsonl` and `/var/lib/wea-agent/events.jsonl` (`%ProgramData%\wea\...` on Windows) across datasets `wafad.hit`, `wafad.request`, `wafad.case`, and `wafad.miss`. Ready configs for Filebeat (+ Kibana `docs/siem-kibana-dashboard.ndjson`), Splunk, Wazuh, and rsyslog.
+- **Fleet Watcher (`wea-watch`):** Receives 1/min outbound mTLS heartbeats (auto-renewing 365-day certs at 30 days remaining) and alerts via its own Telegram bot after 3 missed heartbeats or bot token/chat failures.
+- **Telemetry (`SPEC.md` §6.11):** Default level 2 (with 24h+ advance `host.telemetry-on` notice). Sends only reduced syntax shapes (`W`, `9`, published keywords), daily rule hit ranges (`0`, `1-9`, `10-99`, `100+`), and a 5-field usage bucket, sealed with `ML-KEM-768 + X25519 + AES-256-GCM`. Never reads auth paths, secret fields, auth/cookie headers, or uploads. Set `telemetry` to `1` (local only) or `0` (off + purge local files).
+
+---
+
+## 10. Resource Caps & Day-2 Operations
+
+- Stripped (`-s -w`) static Go 1.26 binaries with pooled H1/H2 I/O buffers, `GOMEMLIMIT`, Linux systemd cgroups (`MemoryMax`, `MemorySwapMax=0`, `CPUQuota`), and Windows Job Objects:
+  - `wea-frontdoor`: 512 MiB RAM, 50% CPU (`systemd-analyze security` 1.7 OK)
+  - `wea-agent`: 256 MiB RAM, 25% CPU
+  - `wea-notify`: 128 MiB RAM, 25% CPU
+  - `wea-attach`: 128 MiB RAM, 25% CPU (30 s drift check; 1.9 OK)
+  - `wea-watch`: 100 MiB `GOMEMLIMIT`
+- **Core CLI commands:** `wea-agent status`, `wea-agent settings`, `wea-agent rules`, `wea-agent misses`, `wea-agent report -wrong <id>`, `wea-agent integrity -accept`, `wea-agent baseline -accept`, `wea-agent upgrade -rollback`.
