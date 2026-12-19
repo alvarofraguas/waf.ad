@@ -670,38 +670,65 @@ func sameCertificate(cert certSource) func([][]byte, [][]*x509.Certificate) erro
 	}
 }
 
-// tlsMinimum is the lowest handshake version the pack admits. It is
-// TLS 1.2 unless the pack arms tls.old as alert_only: that pack keeps
-// clients that need an older handshake, and each such handshake is
-// reported.
-func tlsMinimum(cfg *frontdoor.Config) uint16 {
-	if cfg != nil && cfg.Arming[frontdoor.RuleTLS] == cases.AlertOnly {
-		return tls.VersionTLS10
-	}
-	return tls.VersionTLS12
+// pciTLS12Ciphers limits TLS 1.2 to forward-secret AEAD suites (no CBC or RSA
+// key exchange), meeting PCI DSS v4.0.1 requirement 4.2.1.
+var pciTLS12Ciphers = []uint16{
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
 }
 
-// siteTLS is the TLS configuration of the public listener. The minimum
-// version is the one of the pack in force at each handshake, so a reload
-// that changes the arming of tls.old changes it. The two configurations
-// are made once, so each keeps its session ticket keys.
+// tlsPolicy returns the TLS minimum version and whether AEAD-only TLS 1.2
+// cipher pinning is enforced for the pack in force.
+func tlsPolicy(cfg *frontdoor.Config) (minVersion uint16, aeadOnly bool) {
+	if cfg != nil {
+		switch {
+		case cfg.TLSMin >= 13:
+			return tls.VersionTLS13, false
+		case cfg.TLSMin >= 12:
+			return tls.VersionTLS12, true
+		case cfg.Arming[frontdoor.RuleTLS] == cases.AlertOnly:
+			return tls.VersionTLS10, false
+		}
+	}
+	return tls.VersionTLS12, false
+}
+
+// siteTLS is the TLS configuration of the public listener. The policy follows
+// the pack in force at each handshake, so a reload that changes tls-min or
+// tls.old takes effect without restarting. Each configuration is built once
+// so it keeps its session ticket keys.
 func siteTLS(cert certSource, h2 bool, inForce func() *frontdoor.Config) *tls.Config {
-	base := func(min uint16) *tls.Config {
+	base := func(min uint16, ciphers []uint16) *tls.Config {
 		return &tls.Config{
 			MinVersion:     min,
+			CipherSuites:   ciphers,
 			NextProtos:     nextProtos(h2),
 			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert.get() },
 		}
 	}
-	strict, old := base(tls.VersionTLS12), base(tls.VersionTLS10)
+	strict := base(tls.VersionTLS12, nil)
+	aead := base(tls.VersionTLS12, pciTLS12Ciphers)
+	tls13 := base(tls.VersionTLS13, nil)
+	old := base(tls.VersionTLS10, nil)
 	return &tls.Config{
 		MinVersion: tls.VersionTLS10,
 		NextProtos: nextProtos(h2),
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-			if tlsMinimum(inForce()) < tls.VersionTLS12 {
+			minVer, aeadOnly := tlsPolicy(inForce())
+			switch {
+			case minVer >= tls.VersionTLS13:
+				return tls13, nil
+			case aeadOnly:
+				return aead, nil
+			case minVer < tls.VersionTLS12:
 				return old, nil
+			default:
+				return strict, nil
 			}
-			return strict, nil
 		},
 	}
 }

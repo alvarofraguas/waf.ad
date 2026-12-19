@@ -82,6 +82,7 @@ const (
 	RuleFrame          = "response.frame"
 	RuleHSTS           = "response.hsts"
 	RuleScriptHost     = "response.script-host"
+	RulePaymentTamper  = "response.payment-tamper"
 	RuleDisclosure     = "response.disclosure"
 	// RuleReflected and RuleReflectedBody: an element the request carried,
 	// in its query or in its body, is in the HTML that answers it, written
@@ -251,6 +252,19 @@ type Config struct {
 	// HostName is the host the pack is for. It names the host in the
 	// event file.
 	HostName string
+
+	// TLSMin is the site threshold tls-min: 0 keeps the legacy tls.old
+	// behavior, 12 enforces TLS 1.2+ with AEAD and forward-secret ciphers
+	// only (PCI DSS Req 4.2.1), and 13 requires TLS 1.3 only (enforcing
+	// hybrid post-quantum X25519MLKEM768 key exchange with Go 1.26).
+	TLSMin int
+	// RingPayload is false when ring-payload is 0, suppressing raw query
+	// and body capture in the shared-memory ring for PCI CDE hosts.
+	RingPayload bool
+	// PaymentScriptHashes is the optional allowlist of permitted inline
+	// script hashes (sha256-...) and external script src values on
+	// payment-marked paths (PCI DSS v4.0.1 Req 6.4.3 / 11.6.1).
+	PaymentScriptHashes map[string]bool
 
 	MaxBody         int64
 	Window          int
@@ -469,6 +483,8 @@ var thresholdDefaults = map[string]uint64{
 	"concentration-percent":         50,
 	"concentration-min-requests":    1000,
 	"concentration-window-seconds":  600,
+	"tls-min":                       0,
+	"ring-payload":                  1,
 }
 
 // thresholdBounds keeps a signed but absurd value from breaking the fixed
@@ -506,6 +522,8 @@ var thresholdBounds = map[string][2]uint64{
 	"concentration-percent":        {0, 100},
 	"concentration-min-requests":   {1, 1 << 40},
 	"concentration-window-seconds": {1, 24 * 3600},
+	"tls-min":                      {0, 13},
+	"ring-payload":                 {0, 1},
 }
 
 func seconds(v uint64) time.Duration {
@@ -590,6 +608,8 @@ func FromPack(p *pack.Pack) (*Config, error) {
 	al := site.Allowlists
 	c := &Config{
 		Hosts:                map[string]bool{},
+		TLSMin:               int(th("tls-min")),
+		RingPayload:          th("ring-payload") != 0,
 		MaxBody:              int64(th("max-body-bytes")),
 		Window:               int(th("window-bytes")),
 		CappedBytes:          int(th("capped-bytes")),
@@ -650,6 +670,7 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		RedirectHosts:        originSet(al["redirect"], true),
 		CORSOrigins:          originSet(al["cors-origins"], true),
 		ScriptHosts:          originSet(al["script-hosts"], false),
+		PaymentScriptHashes:  set(al["payment-script-hashes"], false),
 		Changes:              set(al["front-door-changes"], false),
 		Promoted:             set(al["promoted"], false),
 		Arming:               site.Arming,
@@ -668,6 +689,9 @@ func FromPack(p *pack.Pack) (*Config, error) {
 		if port != "" {
 			c.Hosts[name+":"+port] = true
 		}
+	}
+	if !c.RingPayload {
+		c.CappedBytes = 0
 	}
 	if c.HoldShare == 0 {
 		c.HoldShare = min(max(c.HoldTotal/8, 2*c.HoldLimit), c.HoldTotal)

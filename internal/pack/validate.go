@@ -90,7 +90,7 @@ var frontDoorRules = map[string]bool{
 	"request.path-long": true, "request.path-quote": true,
 	"origin.foreign":    true,
 	"response.location": true, "response.cors": true, "response.frame": true, "response.hsts": true,
-	"response.script-host": true, "response.disclosure": true, "response.error-detail": true,
+	"response.script-host": true, "response.payment-tamper": true, "response.disclosure": true, "response.error-detail": true,
 	"xss.reflected-markup": true, "xss.reflected-markup-body": true,
 	"response.private-key": true, "response.site-key": true,
 	"tls.old": true, "volume.source": true, "observe.daily": true,
@@ -232,6 +232,7 @@ var thresholdRanges = map[string][2]uint64{
 	"event-log-megabytes":           {1, 4096},
 	"notice-summary-minutes":        {0, 24 * 60},
 	"hold-second-signal":            {0, 1},
+	"page-hold":                     {0, 1},
 	"source-rate-seconds":           {1, 3600},
 	"source-long-rate-requests":     {0, 1 << 40},
 	"source-long-rate-seconds":      {1, 24 * 3600},
@@ -262,6 +263,8 @@ var thresholdRanges = map[string][2]uint64{
 	"concentration-percent":         {0, 100},
 	"concentration-min-requests":    {1, 1 << 40},
 	"concentration-window-seconds":  {1, 24 * 3600},
+	"tls-min":                       {0, 13},
+	"ring-payload":                  {0, 1},
 	"second-step-seconds":           {0, maxSeconds},
 	"source-bytes":                  {0, 1<<64 - 1},
 	"source-requests":               {0, 1<<64 - 1},
@@ -427,7 +430,7 @@ var plainLists = map[string]bool{
 	"login-capture": true, "base64-fields": true, "response-patterns": true,
 	"front-door-changes": true, "promoted": true,
 	"egress-admin-ports": true, "egress-metadata": true,
-	"codefix-sites": true, "codefix-templates": true, "auto-sites": true, "csp-script-hashes": true, "csp-style-hashes": true,
+	"codefix-sites": true, "codefix-templates": true, "auto-sites": true, "csp-script-hashes": true, "csp-style-hashes": true, "payment-script-hashes": true,
 }
 
 // codefixTemplates is the closed set of typed fix templates of SPEC section

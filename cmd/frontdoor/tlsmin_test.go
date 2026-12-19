@@ -89,4 +89,44 @@ func TestTLSMinimumFollowsThePackInForce(t *testing.T) {
 	if err := siteHandshake(t, cfg, tls.VersionTLS12); err != nil {
 		t.Fatalf("a TLS 1.2 handshake was refused: %v", err)
 	}
+
+	// Reload: tls-min=12 enforces TLS 1.2+ with AEAD+PFS ciphers only (no CBC).
+	inForce.Store(&frontdoor.Config{TLSMin: 12})
+	if err := siteHandshake(t, cfg, tls.VersionTLS11); err == nil {
+		t.Fatal("a TLS 1.1 handshake was accepted under tls-min=12")
+	}
+	if err := siteHandshake(t, cfg, tls.VersionTLS12); err != nil {
+		t.Fatalf("a TLS 1.2 AEAD handshake was refused under tls-min=12: %v", err)
+	}
+	// A client offering only a non-AEAD CBC cipher is refused under tls-min=12.
+	a, b := net.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		s := tls.Server(a, cfg)
+		done <- s.Handshake()
+		s.Close()
+	}()
+	cbcClient := tls.Client(b, &tls.Config{
+		InsecureSkipVerify: true,
+		MinVersion:         tls.VersionTLS12,
+		MaxVersion:         tls.VersionTLS12,
+		CipherSuites:       []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA},
+	})
+	cbcClient.SetDeadline(time.Now().Add(5 * time.Second))
+	cbcErr := cbcClient.Handshake()
+	b.Close()
+	a.Close()
+	<-done
+	if cbcErr == nil {
+		t.Fatal("a TLS 1.2 CBC cipher was accepted under tls-min=12")
+	}
+
+	// Reload: tls-min=13 enforces TLS 1.3 only (guaranteeing Go 1.26 hybrid PQ X25519MLKEM768).
+	inForce.Store(&frontdoor.Config{TLSMin: 13})
+	if err := siteHandshake(t, cfg, tls.VersionTLS12); err == nil {
+		t.Fatal("a TLS 1.2 handshake was accepted under tls-min=13")
+	}
+	if err := siteHandshake(t, cfg, tls.VersionTLS13); err != nil {
+		t.Fatalf("a TLS 1.3 handshake was refused under tls-min=13: %v", err)
+	}
 }

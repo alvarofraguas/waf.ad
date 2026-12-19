@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"path"
 	"slices"
@@ -25,12 +26,22 @@ import (
 // shell starts after the pages were closed.
 
 const (
+	// ThresholdPageHold controls whether a shell first attempts a narrow
+	// front-door path hold (1, default) or immediately stops the entire
+	// service (0, strict/banking fail-closed mode).
+	ThresholdPageHold = "page-hold"
 	// holdKindPath is the HoldKind of a hold that refuses pages at the
 	// front door and leaves the unit running.
 	holdKindPath = "path"
 	// suspectWindow is how long a page that was sent a command pattern
 	// stays a suspect for a shell of its unit.
 	suspectWindow = time.Hour
+	// ringCorrelateWindow is how far back in the front-door request ring
+	// holdPages looks for a triggering request when no prior command-rule
+	// hit was recorded (e.g. a front-door bypass).
+	ringCorrelateWindow = 10 * time.Second
+	ringCorrelateTail   = 256
+	maxRingBytes        = 256 << 20
 	// maxHeldPages bounds the pages one hold refuses, and the suspects
 	// kept for a site.
 	maxHeldPages = 8
@@ -147,6 +158,9 @@ func (a *Agent) holdPages(ctx context.Context, s Signal, now time.Time) bool {
 	if p == nil || a.env.EdgeFix == nil || s.Unit == "" {
 		return false
 	}
+	if threshold(p, ThresholdPageHold, 1) == 0 {
+		return false
+	}
 	if c, k, ok := a.pageHold(s.Unit); ok {
 		// A request that was in progress when the pages were closed may
 		// still start its shell. A shell after that came another way.
@@ -172,6 +186,24 @@ func (a *Agent) holdPages(ctx context.Context, s Signal, now time.Time) bool {
 	sort.SliceStable(pages, func(i, j int) bool { return pages[i].at.After(pages[j].at) })
 	if len(pages) > maxHeldPages {
 		pages = pages[:maxHeldPages]
+	}
+	if len(pages) == 0 {
+		// No prior command-pattern hit was recorded (e.g. a bypass that
+		// passed the front door). Correlate the shell timestamp against
+		// recent non-static requests in each site's front-door ring.
+		for _, site := range sites {
+			for _, sp := range a.ringSuspects(site, s.At) {
+				if a.pageFixed(site, sp.path) ||
+					slices.ContainsFunc(pages, func(o suspectPage) bool { return o.path == sp.path }) {
+					continue
+				}
+				pages = append(pages, sp)
+			}
+		}
+		sort.SliceStable(pages, func(i, j int) bool { return pages[i].at.After(pages[j].at) })
+		if len(pages) > maxHeldPages {
+			pages = pages[:maxHeldPages]
+		}
 	}
 	if len(pages) == 0 {
 		return false
@@ -303,4 +335,75 @@ func (a *Agent) releasePages(ctx context.Context, c cases.Case, k *containment, 
 	}
 	_, err := a.book.Move(c.ID, cases.Resolved, cases.CauseReleaseTrue, now)
 	return err
+}
+
+var staticAssetExts = map[string]bool{
+	".css": true, ".js": true, ".mjs": true, ".map": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".svg": true, ".ico": true,
+	".woff": true, ".woff2": true, ".ttf": true, ".eot": true, ".otf": true,
+}
+
+func isStaticAssetPath(urlPath string) bool {
+	if i := strings.IndexAny(urlPath, "?#"); i >= 0 {
+		urlPath = urlPath[:i]
+	}
+	if urlPath == "" || urlPath == "/" {
+		return true
+	}
+	ext := strings.ToLower(path.Ext(urlPath))
+	return staticAssetExts[ext]
+}
+
+// ringSuspects reads the tail of a site's front-door request ring and returns
+// non-rejected, non-static request paths that arrived within
+// ringCorrelateWindow before at.
+func (a *Agent) ringSuspects(site Site, at time.Time) []suspectPage {
+	if site.Ring == "" && site.HitQueue == "" {
+		return nil
+	}
+	sf, err := openShared(ringPath(site), maxRingBytes)
+	if err != nil {
+		return nil
+	}
+	defer sf.Close()
+	head := make([]byte, queueHeader)
+	if readAtFull(sf.f, head, 0) != nil || string(head[:8]) != queueMagic {
+		return nil
+	}
+	written := binary.LittleEndian.Uint64(head[offNext:])
+	if written == 0 {
+		return nil
+	}
+	start := uint64(0)
+	if written > ringCorrelateTail {
+		start = written - ringCorrelateTail
+	}
+	recs, _, _, err := readQueue(sf.f, sf.size, start, ringCorrelateTail)
+	if err != nil {
+		return nil
+	}
+	earliest := at.Add(-ringCorrelateWindow)
+	latest := at.Add(time.Second)
+	var out []suspectPage
+	for i := len(recs) - 1; i >= 0; i-- {
+		rec := recs[i]
+		if rec.Flags&frontdoor.FlagRejected != 0 {
+			continue
+		}
+		if rec.Time.Before(earliest) || rec.Time.After(latest) {
+			continue
+		}
+		if isStaticAssetPath(rec.Path) {
+			continue
+		}
+		tmpl, ok := pageTemplate(site, rec.Path)
+		if !ok || slices.ContainsFunc(out, func(o suspectPage) bool { return o.path == tmpl }) {
+			continue
+		}
+		out = append(out, suspectPage{path: tmpl, rule: RuleShell, at: rec.Time})
+		if len(out) >= maxHeldPages {
+			break
+		}
+	}
+	return out
 }
