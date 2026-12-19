@@ -2,7 +2,7 @@
 
 > Host-native autonomous Web Application Firewall (WAF), containment, posture scanner, and patching agent for internet-facing Linux and Windows web servers. Zero cloud proxy, zero web-server modules, offline ed25519-signed policy packs, and one-tap rollback in Telegram.
 
-Current release: `v1.0.0-beta.11` (Public Beta, 2026-12-19)
+Current release: `v1.0.0-beta.12` (Public Beta, 2026-12-19)
 License: GNU AGPLv3 open source (`LICENSE`), with commercial licensing available by arrangement (OEM, MSSP, or proprietary integration).
 Implementation: Go 1.26 with one external dependency (`golang.org/x/sys`), stripped (`-s -w`) reproducible static builds, optional pure-Go FIPS 140-3 builds (`WEA_FIPS=1` / `GOFIPS140=v1.0.0`), CycloneDX 1.5 SBOM, and Authenticode-signed Windows releases.
 

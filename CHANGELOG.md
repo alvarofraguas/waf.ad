@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.12 (2026-12-19)
+
+### Added
+
+- **PCI DSS v4.0.1 & banking controls.**
+  - Signed-pack `tls-min` threshold: `12` restricts TLS 1.2 to AEAD + PFS cipher suites only (disabling CBC); `13` enforces TLS 1.3 only, ensuring Go 1.26's default hybrid post-quantum key exchange (`X25519MLKEM768`) on every handshake.
+  - Signed-pack `ring-payload = 0`: skips capturing request query and body bytes in the front-door shared-memory ring for cardholder data environments (alongside built-in Luhn PAN scrubbing).
+  - Payment-page `<script>` and security-header tamper detection (`response.payment-tamper`, PCI DSS v4.0.1 Req 6.4.3 & 11.6.1): streams `<script>` inventory (external `src`+`integrity`, inline `sha256-<base64>`) and digests `CSP`/`HSTS`/`X-Frame-Options`/`X-Content-Type-Options` on `payment`-marked routes against the observed baseline and optional `payment-script-hashes` allowlist.
+  - Signed-pack `page-hold` threshold: `0` forces immediate fail-closed full service stop on shell compromise; `1` (default) retains surgical path-hold and correlates the front-door request ring (`[at-10s, at+1s]`, skipping rejected requests and static assets) to isolate unblocked bypass paths.
+  - Optional pure-Go FIPS 140-3 release builds via `WEA_FIPS=1 ./scripts/release.sh` (`GOFIPS140=v1.0.0`).
+- **Overlong UTF-8 & escape normalization + 10 new rules (1,331 total; `core.rules` seq 2).**
+  - Decodes illegal 2-, 3-, and 4-byte overlong UTF-8 encodings of ASCII bytes (`< 0x80`) everywhere in `rulematch/fold.go`, and unfolds printable-ASCII hex (`\xHH`) and octal (`\ooo`) escapes in query and body values.
+  - Added 8 Jinja2 SSTI global rules (`cycler`, `joiner`, `lipsum`, `namespace`) and 2 `xxe.entity-decl` rules to `packs/rules/core.json`, signed as `packs/rules/core.rules` sequence 2.
+- **Operator Manual & documentation.**
+  - Added the 12-chapter searchable/printable Operator Manual at `site/manual/index.html` (`https://waf.ad/manual/`), reconciled `SPEC.md`, updated all 4 website locales + `og-card.png`, and added `site/llms-full.txt` and localized `FAQPage` JSON-LD.
+
+### Fixed & Optimized
+
+- **Eliminated `wea-agent` CPU burn and routine audit-cursor disk writes.** Replaced JSON round-trip in `Store.Current()` with direct `clonePack` (87× faster), hoisted pack reads out of `enqueue()` loops, switched `runStatus()` to in-memory `integrityState()`, and batched cursor-only `auditd`/Sysmon updates under the 30-second write cadence.
+- **Cross-binary resource optimization.** Stripped (`-s -w`) static release binaries (~31% smaller), `GOMEMLIMIT` soft heap caps across `frontdoor`, `agent`, `notify`, and `watch`, Windows Job Object caps on `wea-agent` and `wea-notify`, pooled HTTP/1.1 & HTTP/2 I/O buffers, deferred `requestID()`/`NewBodyScan()`, 5 s Linux TLS cert stat cache, hash-guarded `SaveState()`, and `attach` 30 s drift check interval.
+
+## 1.0.0-beta.11 (2026-12-18)
 
 ### Added
 
