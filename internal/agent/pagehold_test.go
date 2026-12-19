@@ -11,6 +11,7 @@ import (
 	"web-edge-agent/cmd/frontdoor/operator"
 	"web-edge-agent/internal/agent/wire"
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/pack"
 )
 
@@ -250,5 +251,54 @@ func TestShellInStepsWithNoPage(t *testing.T) {
 	w.a.Signal(context.Background(), child(120, t0.Add(time.Second)), t0.Add(time.Second))
 	if w.stops() != 0 || len(w.edges) != 0 || len(w.byAction(cases.KillChild)) != 1 || len(w.byAction(cases.HoldService)) != 0 {
 		t.Fatalf("no suspect page: ran %v, edges %+v, cases %+v", w.host.argvs(), w.edges, w.a.Book().List())
+	}
+}
+
+// Strict/banking packs set page-hold=0: a shell immediately stops the whole
+// service rather than leaving the unit running behind a path hold.
+func TestPageHoldZeroForcesFullServiceStop(t *testing.T) {
+	w := newPages(t, func(s *pack.SitePart) {
+		if s.Thresholds == nil {
+			s.Thresholds = map[string]uint64{}
+		}
+		s.Thresholds[ThresholdPageHold] = 0
+	})
+	ctx := context.Background()
+	w.hitRule(t, fixtureCommand, "/Reach.php?host=x", 1)
+	w.a.Signal(ctx, child(300, t0.Add(10*time.Second)), t0.Add(10*time.Second))
+	if w.stops() != 1 || len(w.edges) != 0 {
+		t.Fatalf("page-hold=0: stops=%d edges=%+v (want 1 stop, 0 path holds)", w.stops(), w.edges)
+	}
+}
+
+// When an exploit bypasses the front door (200 OK, no prior command hit),
+// holdPages correlates recent non-static requests from the front-door ring
+// and isolates only the triggering path instead of stopping the service.
+func TestRingCorrelatedPageHoldOnBypass(t *testing.T) {
+	w := newPages(t)
+	ctx := context.Background()
+	ringFile := filepath.Join(t.TempDir(), "ring")
+	mem := make([]byte, frontdoor.RingSize(16, 0))
+	ring, err := frontdoor.NewRing(mem, 16, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Static asset, rejected probe, and stale request must all be ignored;
+	// only the recent 200 OK /intranet/hello bypass request should be held.
+	ring.Put(&frontdoor.Record{Time: t0.Add(-30 * time.Second), Method: "GET", Path: "/old/page", Status: 200})
+	ring.Put(&frontdoor.Record{Time: t0.Add(8 * time.Second), Method: "GET", Path: "/static/app.css", Status: 200})
+	ring.Put(&frontdoor.Record{Time: t0.Add(9 * time.Second), Method: "GET", Path: "/blocked/probe", Status: 403, Flags: frontdoor.FlagRejected})
+	ring.Put(&frontdoor.Record{Time: t0.Add(9 * time.Second), Method: "GET", Path: "/intranet/hello", Status: 200})
+	if err := os.WriteFile(ringFile, mem, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.a.cfg.Sites[0].Ring = ringFile
+
+	w.a.Signal(ctx, child(300, t0.Add(10*time.Second)), t0.Add(10*time.Second))
+	if w.stops() != 0 {
+		t.Fatalf("ring correlation should keep unit running, got stops=%d (%v)", w.stops(), w.host.argvs())
+	}
+	if got := w.pagesAsked(operator.DenyPath); len(got) != 1 || got[0] != "/intranet/hello" {
+		t.Fatalf("correlated deny paths = %v, want [/intranet/hello]", got)
 	}
 }

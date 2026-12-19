@@ -133,16 +133,17 @@ type Server struct {
 	// told is the second tracker, of what telemetry tells of those
 	// patterns: it is given the matches counted for telemetry only.
 	// toldOn is true while the level of the setting is not 0.
-	told   *probation
-	toldOn atomic.Bool
-	cfgMu  sync.Mutex
-	volume *volume
-	once   *onceSet
-	share  *concentration
-	misses *misses // shapes of what passed (misses.go)
-	fixes  atomic.Pointer[edgeSet]
-	fixMu  sync.Mutex
-	Stats  Stats
+	told    *probation
+	toldOn  atomic.Bool
+	cfgMu   sync.Mutex
+	volume  *volume
+	once    *onceSet
+	payment *paymentBaseline
+	share   *concentration
+	misses  *misses // shapes of what passed (misses.go)
+	fixes   atomic.Pointer[edgeSet]
+	fixMu   sync.Mutex
+	Stats   Stats
 
 	mu       sync.Mutex
 	dedupe   map[string]dedupeEntry
@@ -233,7 +234,7 @@ func New(cfg *Config, opt Options) (*Server, error) {
 		opt.WriteTimeout = min(opt.BackendTimeout, 60*time.Second)
 	}
 	s := &Server{
-		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), told: newTold(), volume: newVolume(), once: newOnceSet(), share: newConcentration(), misses: newMisses(),
+		opt: opt, caps: NewCaps(), observe: newObserve(), probation: newProbation(), told: newTold(), volume: newVolume(), once: newOnceSet(), payment: newPaymentBaseline(), share: newConcentration(), misses: newMisses(),
 		dedupe: map[string]dedupeEntry{}, inflight: map[string]bool{}, conns: map[net.Conn]bool{},
 		busy: make(chan struct{}, busySlots), rejectBuckets: map[string]*rejectBucket{},
 	}
@@ -342,6 +343,7 @@ func (s *Server) SetConfig(cfg *Config) {
 		s.probation.touch(true)
 	}
 	s.toldOn.Store(cfg.Telemetry != TelemetryOff)
+	s.payment.reset()
 	s.hold.SetShare(cfg.HoldShare)
 	s.rt.Store(rt)
 }
@@ -1611,7 +1613,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	var capped []byte
 	if authPath {
 		tx.flags |= FlagAuthPath
-	} else if req.HasQuery {
+	} else if req.HasQuery && cfg.CappedBytes > 0 {
 		capped = append(capped, req.RawQuery...)
 		capped = append(capped, '\n')
 	}
@@ -1624,10 +1626,18 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	}
 	// The record keeps what was sent without the values of secret fields
 	// (redact.go).
-	seq := s.ring.Put(&Record{Time: tx.now, Source: tx.src, Method: req.Method, Path: path, Flags: tx.flags, Capped: redactRecord(capped)})
+	redacted := capped
+	if len(capped) > 0 {
+		redacted = redactRecord(capped)
+	}
+	seq := s.ring.Put(&Record{Time: tx.now, Source: tx.src, Method: req.Method, Path: path, Flags: tx.flags, Capped: redacted})
 	status := 0
 	defer func() {
-		s.ring.SetResult(seq, uint16(status), tx.flags, redactRecord(capped))
+		finalCapped := capped
+		if len(capped) > 0 {
+			finalCapped = redactRecord(capped)
+		}
+		s.ring.SetResult(seq, uint16(status), tx.flags, finalCapped)
 		if tx.flags&FlagRejected == 0 {
 			s.probation.Done(tx.now, tx.autoSeen)
 		}
@@ -1944,7 +1954,7 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	siteKey := s.siteKey.Load()
 	keyRejects := siteKey != nil && cfg.action(RuleSiteKey, cases.Reject, cases.SourceFrontDoor) == cases.Reject ||
 		cfg.action(RulePrivateKey, cases.AlertOnly, cases.SourceFrontDoor) == cases.Reject
-	opt := RewriteOptions{Identity: authPath && rt.failure != nil || tx.reflect != nil, Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
+	opt := RewriteOptions{Identity: authPath && rt.failure != nil || tx.reflect != nil || marks[MarkPayment], Readable: cfg.Changes[ChangeErrorGeneric] || keyRejects}
 	if cfg.ForwardHeader {
 		opt.ForwardFor = tx.src.String()
 		opt.HopScheme = inPrefixes(cfg.TrustedHops, cs.peer.Addr())
@@ -2561,8 +2571,17 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 	var keyHeld []byte
 	keyWork := 0
 	var scripts *scriptScanner
+	var payScripts *paymentScriptScanner
+	paymentCheck := marks[MarkPayment] && resp.Status >= 200 && resp.Status < 300
+	var payHeaderDigest string
+	if paymentCheck {
+		payHeaderDigest = paymentHeaderDigest(resp, extra, strip)
+	}
 	if scanText && isHTML(resp.Get("Content-Type")) {
 		scripts = &scriptScanner{}
+		if paymentCheck {
+			payScripts = &paymentScriptScanner{}
+		}
 	}
 	echo := tx.reflect
 	if !scanText || !isHTML(resp.Get("Content-Type")) {
@@ -2614,6 +2633,17 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 					}
 				})
 			}
+			if payScripts != nil {
+				payScripts.Write(window, cfg.PaymentScriptHashes, func(item string) {
+					detail := "unauthorized script: " + item
+					if len(detail) > maxRecDetail {
+						detail = detail[:maxRecDetail]
+					}
+					if tx.respRule(RulePaymentTamper, RulePaymentTamper+"\x00"+volumePath+"\x00"+item, "unauth", strings.ToValidUTF8(detail, "?")) {
+						cut = true
+					}
+				})
+			}
 			// A private key: the window that holds it is not sent. An
 			// encoded body is decoded from its start each time, within
 			// the bounds of keyleak.go.
@@ -2661,6 +2691,15 @@ func (s *Server) serveRequest(cs *connState, rt *inForce, req *Request) (keep bo
 		}
 	}
 	cs.backend.SetReadDeadline(time.Time{})
+	if paymentCheck {
+		scriptDigest := ""
+		if payScripts != nil {
+			scriptDigest = payScripts.Digest()
+		}
+		if detail, changed := s.payment.check(volumePath, payHeaderDigest, scriptDigest); changed {
+			tx.respRule(RulePaymentTamper, RulePaymentTamper+"\x00"+volumePath, payHeaderDigest+":"+scriptDigest, detail)
+		}
+	}
 	relayed = true // the whole body was read, and scanned
 	var last []byte
 	if chunked {
