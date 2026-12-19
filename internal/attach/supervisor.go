@@ -22,7 +22,7 @@ const (
 	MaxBackoff = 10 * time.Minute
 	// CheckEvery is how many probes apart a RedirectChecker is asked
 	// whether the redirect is still in place.
-	CheckEvery = 5
+	CheckEvery = 30
 )
 
 // RedirectChecker is a Redirect that can tell whether it is in place.

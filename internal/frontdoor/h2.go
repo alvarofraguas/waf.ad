@@ -308,6 +308,7 @@ func (h *h2Conn) shutdown() {
 	}
 	for _, b := range h.idle {
 		b.c.Close()
+		putBufioReader(b.br)
 	}
 	h.idle = nil
 	h.mu.Unlock()
@@ -752,7 +753,11 @@ func (h *h2Conn) open(id uint32, fields []Header, over, endStream bool) *h2Error
 func (h *h2Conn) run(st *h2Stream, rt *inForce, req *Request, rej error) {
 	defer h.wg.Done()
 	s := h.s
-	cs := &connState{c: st, peer: h.peer, h2: st, bw: bufio.NewWriterSize(st, h2MaxFrame)}
+	bw := getH2Writer(st)
+	defer putH2Writer(bw)
+	cs := &connState{c: st, peer: h.peer, h2: st, bw: bw}
+	var winBuf *[]byte
+	defer func() { putWindowBuf(winBuf) }()
 	keep, faulted := false, false
 	func() {
 		// A fault while serving this stream ends the client connection it
@@ -773,7 +778,8 @@ func (h *h2Conn) run(st *h2Stream, rt *inForce, req *Request, rej error) {
 			s.emit(Event{Time: now, Rule: RuleFraming, Action: cases.Reject, Source: h.peer.Addr(), Detail: refused.Reason, Status: uint16(refused.Status)})
 			s.respond(cs, refused.Status, refused.Reason)
 		} else {
-			cs.buf = make([]byte, rt.cfg.Window)
+			winBuf = getWindowBuf(rt.cfg.Window)
+			cs.buf = *winBuf
 			keep = s.serveRequest(cs, rt, req)
 		}
 	}()

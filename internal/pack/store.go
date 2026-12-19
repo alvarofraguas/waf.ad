@@ -274,6 +274,17 @@ func (s *Store) Current() *Pack {
 	return s.current()
 }
 
+// Sequence returns the sequence number of the pack in force, or 0 when there
+// is none, without copying the pack.
+func (s *Store) Sequence() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == nil {
+		return 0
+	}
+	return s.cur.Sequence
+}
+
 func (s *Store) current() *Pack {
 	if s.cur == nil {
 		return nil

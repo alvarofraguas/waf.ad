@@ -590,11 +590,14 @@ func recordInForce(o *options, sequence uint64, raw []byte, stderr io.Writer) {
 // siteCert serves the site's own certificate from where the web server
 // keeps it, and reloads it when the files change (section 6.3). The key is
 // held in memory only.
+const certStatPoll = 5 * time.Second
+
 type siteCert struct {
 	mu            sync.Mutex
 	cert, key     string
 	loaded        *tls.Certificate
 	certAt, keyAt time.Time
+	checkedAt     time.Time
 	// onKey is given the key file each time it is loaded, so the front
 	// door knows the key it must not relay.
 	onKey func(file []byte)
@@ -613,6 +616,10 @@ func (c *siteCert) watchKey(fn func(file []byte)) {
 func (c *siteCert) get() (*tls.Certificate, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := time.Now()
+	if c.loaded != nil && now.Sub(c.checkedAt) < certStatPoll {
+		return c.loaded, nil
+	}
 	ci, err := os.Stat(c.cert)
 	if err != nil {
 		return c.loaded, orLoaded(c.loaded, err)
@@ -621,6 +628,7 @@ func (c *siteCert) get() (*tls.Certificate, error) {
 	if err != nil {
 		return c.loaded, orLoaded(c.loaded, err)
 	}
+	c.checkedAt = now
 	if c.loaded != nil && ci.ModTime().Equal(c.certAt) && ki.ModTime().Equal(c.keyAt) {
 		return c.loaded, nil
 	}

@@ -1036,6 +1036,15 @@ func (m *misses) enable() {
 // last call. remove is true when there is to be no file: the level went to
 // 0 since the last call.
 func (m *misses) file(now time.Time) (f *MissFile, changed, remove bool) {
+	return m.snapshot(now, false)
+}
+
+// fileIfChanged is file, returning nil without allocating when nothing changed.
+func (m *misses) fileIfChanged(now time.Time) (f *MissFile, changed, remove bool) {
+	return m.snapshot(now, true)
+}
+
+func (m *misses) snapshot(now time.Time, onlyChanged bool) (f *MissFile, changed, remove bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.off {
@@ -1045,6 +1054,9 @@ func (m *misses) file(now time.Time) (f *MissFile, changed, remove bool) {
 	m.roll(now)
 	changed = m.dirty
 	m.dirty = false
+	if onlyChanged && !changed {
+		return nil, false, false
+	}
 	f = &MissFile{Schema: missSchema, Day: m.today.day, Records: m.today.records(), Refused: slices.Clone(m.refused),
 		Rules: m.today.ruleCounts(), Likely: m.today.likelyWrong()}
 	if m.before != nil {
@@ -1342,7 +1354,7 @@ func (s *Server) saveMisses(now time.Time) error {
 	if s.opt.StateDir == "" {
 		return nil
 	}
-	f, changed, remove := s.misses.file(now)
+	f, changed, remove := s.misses.fileIfChanged(now)
 	if remove {
 		// Nothing is kept at level 0, also not what was written before.
 		if err := os.Remove(filepath.Join(s.opt.StateDir, FileMisses)); err != nil && !errors.Is(err, fs.ErrNotExist) {

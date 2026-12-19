@@ -2,6 +2,7 @@ package frontdoor
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -537,6 +538,29 @@ func writeState(dir string, st *savedState) error {
 	if err != nil {
 		return err
 	}
+	return writeStateBytes(dir, data)
+}
+
+// writeStateIfChanged writes the state file only when its serialized bytes
+// differ from the last successful write, avoiding periodic fsyncs while idle.
+func writeStateIfChanged(dir string, st *savedState, last *[32]byte, saved *bool) error {
+	st.Schema = stateSchema
+	data, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	if *saved && sum == *last {
+		return nil
+	}
+	if err := writeStateBytes(dir, data); err != nil {
+		return err
+	}
+	*last, *saved = sum, true
+	return nil
+}
+
+func writeStateBytes(dir string, data []byte) error {
 	tmp, err := os.CreateTemp(dir, stateFile+".*")
 	if err != nil {
 		return err

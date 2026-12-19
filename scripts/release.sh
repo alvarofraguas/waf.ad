@@ -239,7 +239,7 @@ for target in $TARGETS; do
   mkdir "$stage/$os-$arch"
   # shellcheck disable=SC2086
   GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=true \
-    -ldflags "-X $module/internal/build.Version=$tag -buildid=" \
+    -ldflags "-s -w -X $module/internal/build.Version=$tag -buildid=" \
     -o "$stage/$os-$arch/" $packages
 done
 

@@ -233,14 +233,20 @@ func (a *Agent) setting(p *pack.Pack, name string, fallback int) int {
 // pollSettings takes DIR/settings.json. A value that differs from the one
 // the agent last took opens an alert case, once for the change.
 func (a *Agent) pollSettings(now time.Time) {
+	stamp, stable := stableFileStamp(filepath.Join(a.dir, FileSettings))
+	if stable && a.settingsChecked && stamp == a.settingsStamp {
+		return
+	}
 	values, ignored, err := ReadHostSettings(a.dir)
 	if err != nil {
+		a.settingsChecked = false
 		if !a.settingsBad {
 			a.settingsBad = true
 			a.logf("host settings: %s cannot be read, the values last taken stay in force: %v", FileSettings, err)
 		}
 		return
 	}
+	a.settingsStamp, a.settingsChecked = stamp, stable
 	if ignored > 0 && !a.settingsBad {
 		a.logf("host settings: %d entries of %s are not on the list or outside their range and are ignored", ignored, FileSettings)
 	}

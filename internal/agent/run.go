@@ -212,7 +212,7 @@ func Run(ctx context.Context, dir string, cfg *Config, env *Env) error {
 	var current io.ReadWriteCloser
 	var currentN uint64
 	heartbeat := func(now time.Time) {
-		writeJSON(filepath.Join(dir, FileRun), a.runStatus(now))
+		writeJSONNoSync(filepath.Join(dir, FileRun), a.runStatus(now))
 	}
 	defer func() {
 		if current != nil {

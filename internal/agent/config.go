@@ -322,12 +322,22 @@ var syncFile = (*os.File).Sync
 // writeFile replaces path atomically: the bytes are written beside it,
 // synced, and renamed over it.
 func writeFile(path string, data []byte, mode os.FileMode) error {
+	return writeFileOpt(path, data, mode, true)
+}
+
+// writeFileNoSync replaces path atomically without fsync, for ephemeral status
+// files rewritten every tick (run.json).
+func writeFileNoSync(path string, data []byte, mode os.FileMode) error {
+	return writeFileOpt(path, data, mode, false)
+}
+
+func writeFileOpt(path string, data []byte, mode os.FileMode, sync bool) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(data); err == nil {
+	if _, err = tmp.Write(data); err == nil && sync {
 		err = syncFile(tmp)
 	}
 	if cerr := tmp.Close(); err == nil {
@@ -350,6 +360,14 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return writeFile(path, append(data, '\n'), 0o600)
+}
+
+func writeJSONNoSync(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		return err
+	}
+	return writeFileNoSync(path, append(data, '\n'), 0o600)
 }
 
 // stateSchema is the schema number of the state files this program writes

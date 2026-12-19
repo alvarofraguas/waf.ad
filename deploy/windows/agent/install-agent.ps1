@@ -238,6 +238,18 @@ function Install-Service([string] $Name, [string] $DisplayName, [string] $Descri
     if ($nowSid -eq '' -or $nowSid -ne (Resolve-AccountSid $Account)) { throw "the service $Name is set to run as '$($now.StartName)', not '$Account'; it was not started" }
 }
 
+# The resource caps of a service (SPEC.md section 16). Written to the service's
+# registry Environment value so internal/service puts the process in a job
+# object and sets GOMEMLIMIT below the hard memory cap.
+function Set-ServiceCaps([string] $Name, [long] $MemoryBytes, [int] $CpuPercent) {
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    if (-not (Test-Path -LiteralPath $key)) { throw "the service $Name has no registry key; its caps were not set" }
+    $values = [string[]] @("WEA_MEMORY_MAX=$MemoryBytes", "WEA_CPU_QUOTA=$CpuPercent")
+    New-ItemProperty -LiteralPath $key -Name 'Environment' -PropertyType MultiString -Value $values -Force | Out-Null
+    $now = @((Get-ItemProperty -LiteralPath $key -Name 'Environment').Environment)
+    if (($now -join ';') -ne ($values -join ';')) { throw "the caps of the service $Name were not written; it was not started" }
+}
+
 # An account name as a SID; '' when the host does not know it. The account
 # of a service is derived from the service name, so it resolves before the
 # service exists.
@@ -505,6 +517,7 @@ $agentArguments = @(('"' + $agentExe + '"'), '-log-file', ('"' + (Join-Path $age
 Install-Service -Name 'wea-agent' -DisplayName 'web_agent host agent' `
     -Description 'Host agent of web_agent_v1.0: keeps cases and applies the controls the operator approved in the signed pack. Makes no network call.' `
     -CommandLine ($agentArguments -join ' ') -Account 'LocalSystem'
+Set-ServiceCaps -Name 'wea-agent' -MemoryBytes 268435456 -CpuPercent 25
 
 # 2. The notifier, as its own account, never elevated: it keeps the one
 #    privilege every process needs and no other. It starts after the agent,
@@ -515,6 +528,7 @@ $notifyArguments = @(('"' + $agentExe + '"'), '-log-file', ('"' + $notifyLog + '
 Install-Service -Name 'wea-notify' -DisplayName 'web_agent notifier' `
     -Description 'Notifier of web_agent_v1.0: the only process that talks to Telegram and Ollama. Runs as its own unprivileged account.' `
     -CommandLine ($notifyArguments -join ' ') -Account $NotifierAccount -DependsOn @('wea-agent') -Privileges 'SeChangeNotifyPrivilege' -Credential $credential
+Set-ServiceCaps -Name 'wea-notify' -MemoryBytes 134217728 -CpuPercent 25
 
 function Restore-Backup {
     if (-not (Test-Path -LiteralPath $backupDir -PathType Container)) { return }

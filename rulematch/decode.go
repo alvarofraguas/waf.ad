@@ -2,6 +2,7 @@ package rulematch
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -29,6 +30,10 @@ func Unhex(c byte) (byte, bool) {
 // off by the end of src is left unconsumed; the second result is the number
 // of bytes consumed. The result is never longer than src.
 func PercentDecode(dst, src []byte, plus, final bool) ([]byte, int) {
+	if bytes.IndexByte(src, '%') < 0 && (!plus || bytes.IndexByte(src, '+') < 0) {
+		return append(dst, src...), len(src)
+	}
+	dst = slices.Grow(dst, len(src))
 	i := 0
 	for i < len(src) {
 		c := src[i]

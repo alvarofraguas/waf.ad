@@ -27,9 +27,7 @@ func (a *Agent) Heartbeat(now time.Time) wire.Heartbeat {
 	h := wire.Heartbeat{Host: a.cfg.Host, Version: build.Stamp(), BinaryHash: a.binaryHash,
 		ExecFeed: wire.FeedOff, AuditRules: wire.FeedOff, DBAudit: wire.FeedOff,
 		Bypass: wire.BypassOff, Integrity: a.integrity, At: now.Unix()}
-	if p := a.store.Current(); p != nil {
-		h.PackSequence = p.Sequence
-	}
+	h.PackSequence = a.store.Sequence()
 	if a.env.GOOS == "linux" || a.env.GOOS == "windows" {
 		// The daemon, then its rules. With the daemon gone the rules cannot
 		// be listed, so they are missing with it.

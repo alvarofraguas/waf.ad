@@ -201,8 +201,31 @@ func (a *Agent) pollRules(ctx context.Context, now time.Time) {
 	}
 }
 
+type cachedRuleKeys struct {
+	stamp string
+	keys  []ed25519.PublicKey
+	err   error
+}
+
+func (a *Agent) readKeyFileCached(path string) ([]ed25519.PublicKey, error) {
+	stamp, stable := stableFileStamp(path)
+	if stable && a.ruleKeyCache != nil {
+		if c, ok := a.ruleKeyCache[path]; ok && c.stamp == stamp {
+			return c.keys, c.err
+		}
+	}
+	keys, err := readKeyFile(path)
+	if stable {
+		if a.ruleKeyCache == nil {
+			a.ruleKeyCache = map[string]cachedRuleKeys{}
+		}
+		a.ruleKeyCache[path] = cachedRuleKeys{stamp: stamp, keys: keys, err: err}
+	}
+	return keys, err
+}
+
 func (a *Agent) pollRulesLane(ctx context.Context, l rulesLane, now time.Time) {
-	keys, err := readKeyFile(filepath.Join(a.dir, l.key))
+	keys, err := a.readKeyFileCached(filepath.Join(a.dir, l.key))
 	if err != nil || len(keys) == 0 {
 		return
 	}

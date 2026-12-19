@@ -266,7 +266,12 @@ func stateRank(state string) int {
 func (a *Agent) tendAutoRules(ctx context.Context, now time.Time) {
 	st := &a.st.RulesAuto
 	keyPath, kept := filepath.Join(a.dir, FileAutoRulesKey), filepath.Join(a.dir, FileAutoRulesUpdate)
-	keys, err := readKeyFile(keyPath)
+	keyStamp, keyStable := stableFileStamp(keyPath)
+	keptStamp, keptStable := stableFileStamp(kept)
+	if keyStable && keptStable && a.autoTendOK && !a.autoRulesGone && keyStamp == a.autoKeyStamp && keptStamp == a.autoUpdateStamp {
+		return
+	}
+	keys, err := a.readKeyFileCached(keyPath)
 	have := err == nil && len(keys) > 0
 	if have {
 		if key := keyIdentity(keys); st.Key != key {
@@ -290,6 +295,7 @@ func (a *Agent) tendAutoRules(ctx context.Context, now time.Time) {
 					// The key is back: the update is handed over again.
 					a.autoRulesGone, a.autoRulesPlaced = false, false
 				}
+				a.autoKeyStamp, a.autoUpdateStamp, a.autoTendOK = keyStamp, keptStamp, keyStable && keptStable
 				return
 			}
 			os.Remove(kept)
@@ -300,6 +306,7 @@ func (a *Agent) tendAutoRules(ctx context.Context, now time.Time) {
 			}
 		}
 	}
+	a.autoTendOK = false
 	a.autoRulesGone = true
 	lane := a.rulesLanes()[1]
 	done := map[string]bool{}

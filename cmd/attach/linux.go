@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"web-edge-agent/cmd/attach/hostrecord"
 	"web-edge-agent/internal/attach"
@@ -35,8 +36,32 @@ func recordRule(ctx context.Context, e *env, path string) error {
 // supervisor.
 type checkedLinux struct {
 	*attach.Linux
-	e      *env
-	record string
+	e          *env
+	record     string
+	want       string
+	wantSize   int64
+	wantMod    time.Time
+	wantCached bool
+}
+
+func (c *checkedLinux) loadWant() (string, error) {
+	info, err := os.Stat(c.record)
+	if err != nil {
+		c.wantCached = false
+		return "", err
+	}
+	age := time.Since(info.ModTime())
+	stable := age > 100*time.Millisecond || age < -100*time.Millisecond
+	if stable && c.wantCached && info.Size() == c.wantSize && info.ModTime().Equal(c.wantMod) {
+		return c.want, nil
+	}
+	want, err := hostrecord.LoadRule(c.record)
+	if err != nil {
+		c.wantCached = false
+		return "", err
+	}
+	c.want, c.wantSize, c.wantMod, c.wantCached = want, info.Size(), info.ModTime(), stable
+	return want, nil
 }
 
 func (c *checkedLinux) RedirectInPlace(ctx context.Context) (bool, error) {
@@ -53,7 +78,7 @@ func (c *checkedLinux) RedirectInPlace(ctx context.Context) (bool, error) {
 	if c.record == "" {
 		return true, nil
 	}
-	want, err := hostrecord.LoadRule(c.record)
+	want, err := c.loadWant()
 	if err != nil {
 		return true, nil // nothing to compare with; the table is there
 	}

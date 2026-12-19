@@ -523,7 +523,13 @@ func (s *patternSet) findNormalized(l *hitList, where string, data []byte) {
 
 // DecodeTwice applies percent-decoding twice (section 6.5).
 func DecodeTwice(data []byte, plus bool) []byte {
+	if bytes.IndexByte(data, '%') < 0 && (!plus || bytes.IndexByte(data, '+') < 0) {
+		return data
+	}
 	once, _ := PercentDecode(nil, data, plus, true)
+	if bytes.IndexByte(once, '%') < 0 {
+		return once
+	}
 	twice, _ := PercentDecode(nil, once, false, true)
 	return twice
 }
@@ -595,12 +601,19 @@ func (s *HeadScan) Header(name, value string) {
 	}
 	// "_" and "-" name one header to a CGI-style server.
 	key := HeaderKey(name)
+	raw := []byte(value)
+	var decoded []byte
+	var decodedOK bool
 	for _, set := range [2]*patternSet{m.headers[key], m.anyHeader} {
 		if set == nil {
 			continue
 		}
-		set.find(&s.l, "header", []byte(value), false)
-		set.findNormalized(&s.l, "header", DecodeTwice([]byte(value), false))
+		if !decodedOK {
+			decoded = DecodeTwice(raw, false)
+			decodedOK = true
+		}
+		set.find(&s.l, "header", raw, false)
+		set.findNormalized(&s.l, "header", decoded)
 		if key != "cookie" {
 			continue
 		}

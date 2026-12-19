@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 	"strconv"
 )
 
@@ -83,6 +84,13 @@ func limitSelf() (Limits, error) {
 	}
 	if err := applyLimits(l); err != nil {
 		return Limits{}, err
+	}
+	// Keep the Go garbage collector below the hard memory cap so bursts
+	// trigger collection rather than hitting the process limit.
+	if l.MemoryMax != 0 && os.Getenv("GOMEMLIMIT") == "" {
+		if soft := int64(l.MemoryMax * 4 / 5); soft > 0 {
+			debug.SetMemoryLimit(soft)
+		}
 	}
 	return l, nil
 }

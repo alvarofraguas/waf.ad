@@ -68,6 +68,7 @@ ProtectProc=invisible
 # multicast addresses; a cloud metadata service (169.254.169.254) is.
 IPAddressDeny=link-local multicast
 MemoryMax=128M
+Environment=GOMEMLIMIT=100MiB
 UMask=0077
 
 [Install]
