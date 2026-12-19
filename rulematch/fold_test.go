@@ -69,6 +69,19 @@ func TestFoldBytes(t *testing.T) {
 		{"scheme", "HTTP://a", "http:/a"},
 		{"slash then comment", "a//**/b", "a/ b"},
 		{"space ends the run", "/ /", "/ /"},
+		{"overlong utf8 2-byte ascii", ".\xc1\xa7et\xc1\x83lass()", ".getclass()"},
+		{"overlong utf8 2-byte slash collapse", "/a\xc0\xaf\xc0\xafb", "/a/b"},
+		{"overlong utf8 2-byte space", "union\xc0\xa0select", "union select"},
+		{"overlong utf8 3-byte ascii", "\xe0\x81\xa7et", "get"},
+		{"overlong utf8 4-byte ascii", "\xf0\x80\x81\xa7et", "get"},
+		{"valid utf8 preserved", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"},
+		{"octal escape printable ascii", "__glo\\142als__", "__globals__"},
+		{"octal escape uppercase folded", "__\\107LOBALS__", "__globals__"},
+		{"octal escape non-printable kept", "a\\000b\\177c", "a\\000b\\177c"},
+		{"hex escape printable ascii", "\\x5f\\x5fclass\\x5f\\x5f", "__class__"},
+		{"hex escape uppercase X", "\\X5F\\X43lass", "_class"},
+		{"hex escape non-printable kept", "a\\x00b\\x1fc\\x7fd", "a\\x00b\\x1fc\\x7fd"},
+		{"windows path not an escape", `C:\Users\admin\file.txt`, `c:\users\admin\file.txt`},
 	} {
 		if got := string(FoldBytes(nil, []byte(c.in))); got != c.want {
 			t.Errorf("%s: fold(%q) = %q, want %q", c.name, c.in, got, c.want)
@@ -315,7 +328,8 @@ func FuzzFold(f *testing.F) {
 		plain := true
 		for i, c := range data {
 			if (c >= 'A' && c <= 'Z') || (foldSpace(c) && (c != ' ' || (i > 0 && data[i-1] == ' '))) ||
-				(c == '/' && i+1 < len(data) && data[i+1] == '*') {
+				c == '^' || c == '\\' || c == 0xC0 || c == 0xC1 || c == 0xE0 || c == 0xF0 ||
+				(c == '/' && i+1 < len(data) && (data[i+1] == '*' || data[i+1] == '/' || data[i+1] == '.')) {
 				plain = false
 				break
 			}

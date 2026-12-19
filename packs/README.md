@@ -315,6 +315,10 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.velocity-set` | query, body | `#set($` |
 | `ssti.twig-self` | query, body | `{{_self` |
 | `ssti.jinja-config` | query, body | `{{config` |
+| `ssti.jinja-lipsum` | query, body | `{{lipsum` |
+| `ssti.jinja-cycler` | query, body | `{{cycler` |
+| `ssti.jinja-joiner` | query, body | `{{joiner` |
+| `ssti.jinja-namespace` | query, body | `{{namespace` |
 | `ssti.js-constructor` | query, body | `constructor.constructor` |
 | `ssti.jndi-lookup` | query, body, ua, any header | `${jndi:` |
 | `ssti.log4j-lower` | query, body, any header | `${lower:` |
@@ -556,6 +560,7 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `xxe.system-http-squote` | query, body | `SYSTEM 'http://` |
 | `xxe.system-php-dquote` | query, body | `SYSTEM "php:` |
 | `xxe.parameter-entity` | query, body | `<!ENTITY␣%␣` |
+| `xxe.entity-decl` | query, body | `<!ENTITY␣` |
 | `xxe.xinclude` | query, body | `<xi:include` |
 | `xxe.system-root-dquote` | query, body | `SYSTEM "/` |
 | `xxe.system-backslash-dquote` | query, body | `SYSTEM "\` |

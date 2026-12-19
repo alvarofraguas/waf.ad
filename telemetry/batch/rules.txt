@@ -796,6 +796,14 @@ ssti.java-scriptengine-body
 ssti.java-scriptengine-query
 ssti.jinja-config-body
 ssti.jinja-config-query
+ssti.jinja-cycler-body
+ssti.jinja-cycler-query
+ssti.jinja-joiner-body
+ssti.jinja-joiner-query
+ssti.jinja-lipsum-body
+ssti.jinja-lipsum-query
+ssti.jinja-namespace-body
+ssti.jinja-namespace-query
 ssti.jndi-lookup-body
 ssti.jndi-lookup-header
 ssti.jndi-lookup-query
@@ -1289,6 +1297,8 @@ xss.textarea-tag-query
 xss.underline-tag-query
 xss.video-tag-query
 xss.xmp-tag-query
+xxe.entity-decl-body
+xxe.entity-decl-query
 xxe.parameter-entity-body
 xxe.parameter-entity-query
 xxe.system-backslash-dquote-body

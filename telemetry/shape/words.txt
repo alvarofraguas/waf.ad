@@ -1,6 +1,7 @@
 cmdshell
 constructor
 count
+cycler
 decode
 getdeclaredmethod
 getenv
@@ -9,9 +10,12 @@ getproperty
 getrealpath
 getruntime
 gzinflate
+joiner
 length
+lipsum
 lower
 mid
+namespace
 ord
 processbuilder
 scriptenginemanager

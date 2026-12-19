@@ -41,6 +41,93 @@ type folder struct {
 // commentOpen is what the two foldings differ on.
 var commentOpen = []byte("/*")
 
+// decodeFoldedEscape decodes a single overlong UTF-8 ASCII sequence (RFC 3629
+// illegal 2/3/4-byte encodings of 0x00..0x7F) or printable-ASCII string escape
+// (\x20..\x7E, \040..\176) starting at src[0]. needMore is true when final is
+// false and src holds an incomplete prefix that could still complete a sequence.
+func decodeFoldedEscape(src []byte, final bool) (b byte, step int, needMore bool) {
+	c := src[0]
+	switch c {
+	case 0xC0, 0xC1:
+		if len(src) < 2 {
+			return 0, 0, !final
+		}
+		if src[1]&0xC0 == 0x80 {
+			return (c&0x01)<<6 | (src[1] & 0x3F), 2, false
+		}
+	case 0xE0:
+		if len(src) < 2 {
+			return 0, 0, !final
+		}
+		if src[1] == 0x80 || src[1] == 0x81 {
+			if len(src) < 3 {
+				return 0, 0, !final
+			}
+			if src[2]&0xC0 == 0x80 {
+				return (src[1]&0x01)<<6 | (src[2] & 0x3F), 3, false
+			}
+		}
+	case 0xF0:
+		if len(src) < 2 {
+			return 0, 0, !final
+		}
+		if src[1] == 0x80 {
+			if len(src) < 3 {
+				return 0, 0, !final
+			}
+			if src[2] == 0x80 || src[2] == 0x81 {
+				if len(src) < 4 {
+					return 0, 0, !final
+				}
+				if src[3]&0xC0 == 0x80 {
+					return (src[2]&0x01)<<6 | (src[3] & 0x3F), 4, false
+				}
+			}
+		}
+	case '\\':
+		if len(src) < 2 {
+			return 0, 0, !final
+		}
+		switch src[1] {
+		case 'x', 'X':
+			if len(src) < 3 {
+				return 0, 0, !final
+			}
+			hi, ok1 := Unhex(src[2])
+			if !ok1 {
+				return 0, 0, false
+			}
+			if len(src) < 4 {
+				return 0, 0, !final
+			}
+			lo, ok2 := Unhex(src[3])
+			if ok2 {
+				v := hi<<4 | lo
+				if v >= 0x20 && v <= 0x7E {
+					return v, 4, false
+				}
+			}
+		case '0', '1':
+			if len(src) < 3 {
+				return 0, 0, !final
+			}
+			if !isOctal(src[2]) {
+				return 0, 0, false
+			}
+			if len(src) < 4 {
+				return 0, 0, !final
+			}
+			if isOctal(src[3]) {
+				v := (src[1]-'0')<<6 | (src[2]-'0')<<3 | (src[3] - '0')
+				if v >= 0x20 && v <= 0x7E {
+					return v, 4, false
+				}
+			}
+		}
+	}
+	return 0, 0, false
+}
+
 // fold appends the folding of src to dst and returns the bytes consumed. When
 // final is false, a comment that could still close within the bound is left
 // unconsumed.
@@ -51,54 +138,65 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 	i := 0
 	for i < len(src) {
 		c := src[i]
+		step := 1
+		if c == '\\' || c == 0xC0 || c == 0xC1 || c == 0xE0 || c == 0xF0 {
+			b, n, more := decodeFoldedEscape(src[i:], final)
+			if more {
+				return dst, i
+			}
+			if n > 0 {
+				c, step = b, n
+			}
+		}
+		next := i + step
 		if foldSpace(c) {
 			if !f.space {
 				dst = append(dst, ' ')
 				f.space = true
 			}
 			f.slash = false
-			i++
+			i = next
 			continue
 		}
 		if c == '^' {
 			// The Windows command line drops a caret outside quotes, so
 			// "who^ami" is the command "whoami".
-			i++
+			i = next
 			continue
 		}
 		if c == '.' && f.slash {
 			// "/./" names the same file as "/".
-			if i+1 >= len(src) && !final {
+			if next >= len(src) && !final {
 				return dst, i
 			}
-			if i+1 < len(src) && src[i+1] == '/' {
-				i += 2
+			if next < len(src) && src[next] == '/' {
+				i = next + 1
 				continue
 			}
 		}
 		if c == '/' && f.keep {
-			if i+1 >= len(src) && !final {
+			if next >= len(src) && !final {
 				// Held back as the other folding holds it, so the
 				// two write a "/" in the same window.
 				return dst, i
 			}
 			if f.slash {
 				// "//" names the same file as "/".
-				i++
+				i = next
 				continue
 			}
 		} else if c == '/' {
-			if i+1 >= len(src) && !final {
+			if next >= len(src) && !final {
 				return dst, i
 			}
-			if i+1 < len(src) && src[i+1] == '*' {
-				if i+2 >= len(src) && !final {
+			if step == 1 && next < len(src) && src[next] == '*' {
+				if next+1 >= len(src) && !final {
 					return dst, i
 				}
-				if i+2 < len(src) && src[i+2] == '!' {
+				if next+1 < len(src) && src[next+1] == '!' {
 					dst = append(dst, c)
 					f.space, f.slash = false, true
-					i++
+					i = next
 					continue
 				}
 				// The comment closes within the bound when a "*/"
@@ -129,7 +227,7 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 				}
 			} else if f.slash {
 				// "//" names the same file as "/".
-				i++
+				i = next
 				continue
 			}
 		} else if c >= 'A' && c <= 'Z' {
@@ -137,7 +235,7 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 		}
 		dst = append(dst, c)
 		f.space, f.slash = false, c == '/'
-		i++
+		i = next
 	}
 	return dst, i
 }
