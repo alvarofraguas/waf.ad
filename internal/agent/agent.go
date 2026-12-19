@@ -947,6 +947,10 @@ func (a *Agent) endTimed(now time.Time) {
 // pending returns the buttons a case offers now: its exact pending action.
 // A tap is applied only when its button id is in this list.
 func (a *Agent) pending(c cases.Case) []telegram.Kind {
+	return a.pendingWith(c, a.telemetry() != frontdoor.TelemetryOff)
+}
+
+func (a *Agent) pendingWith(c cases.Case, telemetryOn bool) []telegram.Kind {
 	x := a.extras[c.ID]
 	if x == nil {
 		x = &extra{}
@@ -972,7 +976,7 @@ func (a *Agent) pending(c cases.Case) []telegram.Kind {
 		}
 		// A refused request whose shape the host kept can be marked as
 		// refused wrongly, once.
-		if _, ok := a.refusedRecord(c, x); ok {
+		if _, ok := a.refusedRecordWith(c, x, telemetryOn); ok {
 			return []telegram.Kind{telegram.RefusedWrongly, telegram.Acknowledge}
 		}
 		return []telegram.Kind{telegram.Acknowledge}

@@ -444,3 +444,72 @@ func TestDigestCountsAFoldedCaseOnce(t *testing.T) {
 		t.Fatalf("digests: %+v, want one with 1 case and the 5 requests after the first notice", digests)
 	}
 }
+
+// Routine audit lines that emit no signals advance the saved cursor on the
+// counter interval rather than rewriting cases.json on every 2-second pass.
+func TestAuditCursorAdvanceBatchesSaves(t *testing.T) {
+	f := newFixture(t)
+	f.addPack(5, nil)
+	logPath := filepath.Join(t.TempDir(), "audit.log")
+	if err := os.WriteFile(logPath, []byte("type=SYSCALL msg=audit(1700000000.001:1): arch=c000003e syscall=59 success=yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := f.open()
+	a.cfg.ExecFeed = logPath
+	ctx := context.Background()
+
+	// Initial pass records the starting offset and saves immediately.
+	a.Tick(ctx, t0, false)
+	if !a.st.Feed.Started || a.st.Feed.Offset == 0 {
+		t.Fatalf("initial feed state not recorded: %+v", a.st.Feed)
+	}
+	savesAfterInit := a.saves
+	offsetAfterInit := a.st.Feed.Offset
+
+	// Append a routine non-signal line; the cursor advances in memory without
+	// rewriting cases.json before countersEvery.
+	appendLine := func(line string) {
+		t.Helper()
+		fh, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fh.Close()
+		if _, err := fh.WriteString(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendLine("type=PROCTITLE msg=audit(1700000002.001:2): proctitle=6E6674\n")
+	a.Tick(ctx, t0.Add(2*time.Second), false)
+	if a.st.Feed.Offset <= offsetAfterInit {
+		t.Fatalf("cursor did not advance: %d <= %d", a.st.Feed.Offset, offsetAfterInit)
+	}
+	if a.saves != savesAfterInit {
+		t.Fatalf("routine cursor advance rewrote cases.json at once (%d saves, want %d)", a.saves, savesAfterInit)
+	}
+
+	// After countersEvery, the advanced cursor is persisted.
+	a.Tick(ctx, t0.Add(2*time.Second+countersEvery), false)
+	if a.saves != savesAfterInit+1 {
+		t.Fatalf("cursor advance was not saved after countersEvery (%d saves, want %d)", a.saves, savesAfterInit+1)
+	}
+
+	// Another cursor advance is flushed immediately on Close.
+	offsetBeforeClose := a.st.Feed.Offset
+	appendLine("type=PROCTITLE msg=audit(1700000040.001:3): proctitle=6E6674\n")
+	a.Tick(ctx, t0.Add(4*time.Second+countersEvery), false)
+	if a.st.Feed.Offset <= offsetBeforeClose || a.saves != savesAfterInit+1 {
+		t.Fatalf("pre-close state: offset=%d (prev %d), saves=%d", a.st.Feed.Offset, offsetBeforeClose, a.saves)
+	}
+	wantOffset := a.st.Feed.Offset
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, loaded, err := loadCases(filepath.Join(f.dir, FileCases))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Feed.Offset != wantOffset {
+		t.Fatalf("saved feed offset after Close = %d, want %d", loaded.Feed.Offset, wantOffset)
+	}
+}

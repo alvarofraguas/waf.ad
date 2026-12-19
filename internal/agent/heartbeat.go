@@ -47,9 +47,7 @@ func (a *Agent) Heartbeat(now time.Time) wire.Heartbeat {
 	}
 	// Drift of the attach table is the attachment check's finding; it is the
 	// agent's own state all the same.
-	if a.attachDrift && h.Integrity != wire.IntegrityUnknown {
-		h.Integrity = wire.IntegrityFailed
-	}
+	h.Integrity = a.integrityState()
 	counts := map[cases.State]uint64{}
 	for _, c := range a.book.List() {
 		counts[c.State]++
@@ -60,6 +58,15 @@ func (a *Agent) Heartbeat(now time.Time) wire.Heartbeat {
 		}
 	}
 	return h
+}
+
+// integrityState returns the agent's current integrity verdict without
+// building a full heartbeat.
+func (a *Agent) integrityState() string {
+	if a.attachDrift && a.integrity != wire.IntegrityUnknown {
+		return wire.IntegrityFailed
+	}
+	return a.integrity
 }
 
 // beat writes the heartbeat when one is due.

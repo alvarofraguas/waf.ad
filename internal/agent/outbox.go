@@ -9,6 +9,7 @@ import (
 
 	"web-edge-agent/internal/agent/wire"
 	cases "web-edge-agent/internal/case"
+	"web-edge-agent/internal/frontdoor"
 	"web-edge-agent/internal/telegram"
 )
 
@@ -412,7 +413,12 @@ func (a *Agent) enqueue(now time.Time) {
 			queued[e.Notice.CaseID] = true
 		}
 	}
-	every := a.summaryEvery()
+	p := a.store.Current()
+	var every time.Duration
+	if p != nil {
+		every = time.Duration(p.Site.Thresholds[ThresholdNoticeSummary]) * time.Minute
+	}
+	telemetryOn := a.telemetryWith(p) != frontdoor.TelemetryOff
 	for _, c := range a.book.List() {
 		if c.State == cases.Watching {
 			continue
@@ -421,14 +427,14 @@ func (a *Agent) enqueue(now time.Time) {
 		if x == nil {
 			x = a.extra(c.ID)
 		}
-		offer := a.pending(c)
+		offer := a.pendingWith(c, telemetryOn)
 		stamp := fmt.Sprintf("%s@%d@%v", c.State, c.UpdatedAt.UnixNano(), offer)
 		if x.Detail != "" {
 			// A case whose plan or fix was applied, put back or rolled
 			// back says so, even when its state did not change.
 			stamp += "@" + x.Detail
 		}
-		a.logCase(c, x, stamp)
+		a.logCase(p, c, x, stamp)
 		urgent := needsOperator(c, offer)
 		switch {
 		case x.Sent == stamp:

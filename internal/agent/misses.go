@@ -895,7 +895,11 @@ func (st *missStore) confirm(id uint64) bool {
 // telemetry is the level of the setting in force: the host's value over the
 // pack's, 2 when neither names one, 0 with no pack.
 func (a *Agent) telemetry() int {
-	p := a.store.Current()
+	return a.telemetryWith(a.store.Current())
+}
+
+// telemetryWith is telemetry for a pack the caller already read.
+func (a *Agent) telemetryWith(p *pack.Pack) int {
 	if p == nil {
 		return frontdoor.TelemetryOff
 	}
@@ -1600,7 +1604,11 @@ func (r *Report) Print(w io.Writer) {
 // kept, when it was marked before, when the setting is 0, or when the shape
 // is not one this version makes.
 func (a *Agent) refusedRecord(c cases.Case, x *extra) (batch.Record, bool) {
-	if c.Action != cases.Reject || x.Refused == "" || x.Wrong || a.telemetry() == frontdoor.TelemetryOff {
+	return a.refusedRecordWith(c, x, a.telemetry() != frontdoor.TelemetryOff)
+}
+
+func (a *Agent) refusedRecordWith(c cases.Case, x *extra, telemetryOn bool) (batch.Record, bool) {
+	if c.Action != cases.Reject || x.Refused == "" || x.Wrong || !telemetryOn {
 		return batch.Record{}, false
 	}
 	kept, ok := a.missStore().Refused[x.Refused]
