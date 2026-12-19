@@ -232,9 +232,9 @@ mkdir -p "$(dirname "$out")"
 stage="$(mktemp -d "$(dirname "$out")/.release-stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
-fips_env=()
+gofips140="off"
 if [[ "${WEA_FIPS:-0}" == "1" ]]; then
-  fips_env=(GOFIPS140=v1.0.0)
+  gofips140="v1.0.0"
   echo "release: FIPS 140-3 mode enabled (GOFIPS140=v1.0.0)"
 fi
 
@@ -244,7 +244,7 @@ for target in $TARGETS; do
   echo "release: building $tag for $target with $pinned"
   mkdir "$stage/$os-$arch"
   # shellcheck disable=SC2086
-  env "${fips_env[@]}" GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=true \
+  GOFIPS140="$gofips140" GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=true \
     -ldflags "-s -w -X $module/internal/build.Version=$tag -buildid=" \
     -o "$stage/$os-$arch/" $packages
 done
