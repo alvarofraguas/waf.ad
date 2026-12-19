@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1331 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1351 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -315,10 +315,20 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `ssti.velocity-set` | query, body | `#set($` |
 | `ssti.twig-self` | query, body | `{{_self` |
 | `ssti.jinja-config` | query, body | `{{config` |
+| `ssti.jinja-config-sp` | query, body | `{{ config` |
 | `ssti.jinja-lipsum` | query, body | `{{lipsum` |
+| `ssti.jinja-lipsum-sp` | query, body | `{{ lipsum` |
 | `ssti.jinja-cycler` | query, body | `{{cycler` |
+| `ssti.jinja-cycler-sp` | query, body | `{{ cycler` |
 | `ssti.jinja-joiner` | query, body | `{{joiner` |
+| `ssti.jinja-joiner-sp` | query, body | `{{ joiner` |
 | `ssti.jinja-namespace` | query, body | `{{namespace` |
+| `ssti.jinja-namespace-sp` | query, body | `{{ namespace` |
+| `ssti.jinja-request-dot` | query, body | `{{request.` |
+| `ssti.jinja-request-dot-sp` | query, body | `{{ request.` |
+| `ssti.jinja-session-pipe` | query, body | `{{session\|` |
+| `ssti.jinja-session-pipe-sp` | query, body | `{{ session\|` |
+| `ssti.jinja-attr-filter` | query, body | `\|attr(` |
 | `ssti.js-constructor` | query, body | `constructor.constructor` |
 | `ssti.jndi-lookup` | query, body, ua, any header | `${jndi:` |
 | `ssti.log4j-lower` | query, body, any header | `${lower:` |

@@ -1330,6 +1330,26 @@
     {"id": "xxe.system-drive-c-squote-query", "where": "query", "match": "U1lTVEVNICdjOg=="},
     {"id": "xxe.system-drive-c-squote-body", "where": "body", "match": "U1lTVEVNICdjOg=="},
     {"id": "xxe.system-dot-squote-query", "where": "query", "match": "U1lTVEVNICcu"},
-    {"id": "xxe.system-dot-squote-body", "where": "body", "match": "U1lTVEVNICcu"}
+    {"id": "xxe.system-dot-squote-body", "where": "body", "match": "U1lTVEVNICcu"},
+    {"id": "ssti.jinja-config-sp-query", "where": "query", "match": "e3sgY29uZmln"},
+    {"id": "ssti.jinja-config-sp-body", "where": "body", "match": "e3sgY29uZmln"},
+    {"id": "ssti.jinja-lipsum-sp-query", "where": "query", "match": "e3sgbGlwc3Vt"},
+    {"id": "ssti.jinja-lipsum-sp-body", "where": "body", "match": "e3sgbGlwc3Vt"},
+    {"id": "ssti.jinja-cycler-sp-query", "where": "query", "match": "e3sgY3ljbGVy"},
+    {"id": "ssti.jinja-cycler-sp-body", "where": "body", "match": "e3sgY3ljbGVy"},
+    {"id": "ssti.jinja-joiner-sp-query", "where": "query", "match": "e3sgam9pbmVy"},
+    {"id": "ssti.jinja-joiner-sp-body", "where": "body", "match": "e3sgam9pbmVy"},
+    {"id": "ssti.jinja-namespace-sp-query", "where": "query", "match": "e3sgbmFtZXNwYWNl"},
+    {"id": "ssti.jinja-namespace-sp-body", "where": "body", "match": "e3sgbmFtZXNwYWNl"},
+    {"id": "ssti.jinja-request-dot-query", "where": "query", "match": "e3tyZXF1ZXN0Lg=="},
+    {"id": "ssti.jinja-request-dot-body", "where": "body", "match": "e3tyZXF1ZXN0Lg=="},
+    {"id": "ssti.jinja-request-dot-sp-query", "where": "query", "match": "e3sgcmVxdWVzdC4="},
+    {"id": "ssti.jinja-request-dot-sp-body", "where": "body", "match": "e3sgcmVxdWVzdC4="},
+    {"id": "ssti.jinja-session-pipe-query", "where": "query", "match": "e3tzZXNzaW9ufA=="},
+    {"id": "ssti.jinja-session-pipe-body", "where": "body", "match": "e3tzZXNzaW9ufA=="},
+    {"id": "ssti.jinja-session-pipe-sp-query", "where": "query", "match": "e3sgc2Vzc2lvbnw="},
+    {"id": "ssti.jinja-session-pipe-sp-body", "where": "body", "match": "e3sgc2Vzc2lvbnw="},
+    {"id": "ssti.jinja-attr-filter-query", "where": "query", "match": "fGF0dHIo"},
+    {"id": "ssti.jinja-attr-filter-body", "where": "body", "match": "fGF0dHIo"}
   ]
 }
