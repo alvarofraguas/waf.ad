@@ -6,7 +6,7 @@
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
   <title>WAF.ad — WAF autònom que bloqueja, conté i repara els teus servidors web</title>
-  <meta name="description" content="Protegeix servidors web Linux i Windows sense cap proxy al núvol. WAF.ad atura atacs web, aïlla compromisos, actualitza paquets vulnerables i aplica correccions de codi amb verificació de sintaxi, amb reversió en un toc a Telegram. GNU AGPLv3." />
+  <meta name="description" content="WAF autònom natiu per a Linux i Windows Server sense proxy al núvol. 1.331 regles signades, TLS 1.3 postquàntic (X25519MLKEM768), controls PCI DSS v4.0.1, correlació SO, pedaços simulats i reversió en un toc a Telegram. GNU AGPLv3." />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/ca/" />
   <link rel="alternate" hreflang="en" href="https://waf.ad/" />
@@ -104,6 +104,45 @@
           "Aprovacions amb botons de Telegram en llista permesa (Mode 0 Aprovació / Mode 1 Automàtic amb reversió) i supervisor independent fail-closed o fail-open",
           "Intercanvi de claus híbrid postquàntic TLS 1.3 (X25519MLKEM768) i telemetria segellada amb ML-KEM-768 + X25519, amb aplicació per paquet signat de tls-min (12 per a TLS 1.2 AEAD+PFS o 13 només TLS 1.3) i compilacions opcionals FIPS 140-3 en Go pur (WEA_FIPS=1)",
           "Controls per a PCI DSS v4.0.1 i servidors regulats: censura integrada de PAN amb Luhn, mode d'anell sense càrrega útil (ring-payload: 0), detecció en flux d'alteracions de scripts i capçaleres de seguretat a les pàgines de pagament (response.payment-tamper), i aturada estricta fail-closed o retenció quirúrgica de ruta (page-hold) correlacionada amb l'anell"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://waf.ad/ca/#faq",
+        "inLanguage": "ca",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "WAF.ad requereix un proxy al núvol o un mòdul al servidor web?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. WAF.ad s'executa directament al teu servidor Linux o Windows Server com un proxy invers transparent sense privilegis (nftables TPROXY a Linux sense editar el servidor web; IIS/HTTP.sys o edició reversible a Windows). Les claus privades TLS no surten mai del servidor."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Quins controls per a PCI DSS v4.0.1 i banca inclou WAF.ad?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Inclou tls-min per paquet signat (12 només TLS 1.2 AEAD+PFS; 13 només TLS 1.3), censura integrada de PAN amb Luhn i mode ring-payload: 0, detecció en flux d'alteracions de scripts i capçaleres en pàgines de pagament (response.payment-tamper, Req 6.4.3 i 11.6.1), aturada estricta fail-closed (page-hold: 0), co-signatura M-de-N, registres SIEM ECS JSONL i compilacions FIPS 140-3 en Go pur (WEA_FIPS=1)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Està preparat WAF.ad per a criptografia postquàntica?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sí en intercanvi de claus i confidencialitat de telemetria: Go 1.26 activa per defecte TLS 1.3 híbrid postquàntic (X25519MLKEM768), exigible a cada connexió amb tls-min: 13, i la telemetria es segella amb HPKE ML-KEM-768 + X25519 + AES-256-GCM. Les signatures de paquets són ed25519 i els certificats del lloc segueixen la teva CA X.509."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Un model d'IA controla el bloqueig o executa ordres al servidor?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. La detecció, el bloqueig, la contenció i els pedaços són 100% deterministes a partir de paquets signats fora de línia amb ed25519. Ollama és opcional, s'executa només al notificador sense privilegis i sense eines, no rep mai dades dels visitants i només redacta notes de cas o esborranys verificats d'un sol fitxer amb reversió de 10 minuts."
+            }
+          }
         ]
       }
     ]
