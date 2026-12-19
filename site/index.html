@@ -6,7 +6,7 @@
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
   <title>WAF.ad — Autonomous WAF That Blocks, Contains &amp; Heals Your Web Servers</title>
-  <meta name="description" content="Protect Linux and Windows web servers with zero cloud proxy. WAF.ad stops web attacks, isolates compromises, patches vulnerable packages, and applies syntax-checked code fixes—with one-tap rollback in Telegram. GNU AGPLv3." />
+  <meta name="description" content="Host-native autonomous WAF for Linux &amp; Windows Server with zero cloud proxy. 1,331 signed rules, post-quantum TLS 1.3 (X25519MLKEM768), PCI DSS v4.0.1 controls, OS correlation, simulated patching, and one-tap Telegram rollback. GNU AGPLv3." />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/" />
   <link rel="alternate" hreflang="en" href="https://waf.ad/" />
@@ -104,6 +104,45 @@
           "Allowlisted Telegram button approvals (Mode 0 Approve / Mode 1 Auto with rollback) and independent fail-closed or fail-open supervisor",
           "Post-quantum hybrid TLS 1.3 key exchange (X25519MLKEM768) and ML-KEM-768 + X25519 sealed telemetry, with signed-pack tls-min enforcement (AEAD+PFS TLS 1.2 or TLS 1.3 only) and optional pure-Go FIPS 140-3 builds",
           "PCI DSS v4.0.1 and regulated-host controls: built-in Luhn PAN redaction, zero-payload ring mode (ring-payload: 0), streaming payment-page script and security-header tamper detection (response.payment-tamper), and strict fail-closed or ring-correlated surgical path-hold"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://waf.ad/#faq",
+        "inLanguage": "en",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does WAF.ad require a cloud proxy or web server module?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. WAF.ad runs directly on your Linux or Windows Server host as an unprivileged transparent reverse proxy (nftables TPROXY on Linux with zero web-server edits; IIS/HTTP.sys or reversible listen-line attachment on Windows). TLS private keys stay on your server."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What PCI DSS v4.0.1 and banking controls does WAF.ad include?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "WAF.ad includes signed-pack tls-min enforcement (12 for AEAD+PFS TLS 1.2 only, 13 for TLS 1.3 only), built-in Luhn PAN redaction plus ring-payload: 0 zero-payload CDE mode, streaming payment-page script and security-header tamper detection (response.payment-tamper for Req 6.4.3 and 11.6.1), strict fail-closed page-hold: 0 stops, dual-control M-of-N pack co-signing, ECS JSONL SIEM logs, and optional pure-Go FIPS 140-3 builds (WEA_FIPS=1)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is WAF.ad post-quantum cryptography ready?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes for key exchange and telemetry confidentiality: Go 1.26 enables hybrid post-quantum TLS 1.3 (X25519MLKEM768) by default (enforceable on every handshake via tls-min: 13), and telemetry messages seal with HPKE ML-KEM-768 + X25519 + AES-256-GCM. Pack signatures remain classical ed25519 and site certificates follow your X.509 CA."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does an AI model control blocking or run commands on the host?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Detection, blocking, containment, and patching are 100% deterministic from offline ed25519-signed packs. Ollama is optional, runs only in the unprivileged notifier with zero tools, never receives visitor payloads, and can only draft plain case notes or baseline-verified one-file patches checked by the agent's static deny-lists, syntax checks, and 10-minute rollback."
+            }
+          }
         ]
       }
     ]
