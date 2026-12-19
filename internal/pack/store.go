@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -276,14 +278,71 @@ func (s *Store) current() *Pack {
 	if s.cur == nil {
 		return nil
 	}
-	// Re-open the saved bytes so the caller's copy shares no maps or slices
-	// with the pack in force.
-	p, err := open(s.raw, s.keys, s.host, true)
-	if err != nil {
-		cp := *s.cur
-		return &cp
+	// Deep-copy s.cur so the caller's copy shares no maps or slices with
+	// the pack in force, without re-decoding JSON or re-verifying Ed25519
+	// signatures on every read.
+	return clonePack(s.cur)
+}
+
+func cloneStringSliceMap(m map[string][]string) map[string][]string {
+	if m == nil {
+		return nil
 	}
-	return p
+	out := make(map[string][]string, len(m))
+	for k, v := range m {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
+func clonePack(p *Pack) *Pack {
+	cp := *p
+	cp.RuleSigners = slices.Clone(p.RuleSigners)
+	if p.Rule.Patterns != nil {
+		total := 0
+		for _, pat := range p.Rule.Patterns {
+			total += len(pat.Match)
+		}
+		var buf []byte
+		if total > 0 {
+			buf = make([]byte, 0, total)
+		}
+		pats := make([]Pattern, len(p.Rule.Patterns))
+		for i, pat := range p.Rule.Patterns {
+			if pat.Match != nil {
+				if len(pat.Match) == 0 {
+					pat.Match = []byte{}
+				} else {
+					start := len(buf)
+					buf = append(buf, pat.Match...)
+					pat.Match = buf[start:len(buf):len(buf)]
+				}
+			}
+			pats[i] = pat
+		}
+		cp.Rule.Patterns = pats
+	}
+	if p.Rule.Profiles != nil {
+		profs := make([]Profile, len(p.Rule.Profiles))
+		for i, prof := range p.Rule.Profiles {
+			prof.WritableDirs = slices.Clone(prof.WritableDirs)
+			profs[i] = prof
+		}
+		cp.Rule.Profiles = profs
+	}
+	cp.Rule.Snapshot = slices.Clone(p.Rule.Snapshot)
+
+	cp.Site.Arming = maps.Clone(p.Site.Arming)
+	cp.Site.Releases = slices.Clone(p.Site.Releases)
+	cp.Site.Thresholds = maps.Clone(p.Site.Thresholds)
+	cp.Site.Allowlists = cloneStringSliceMap(p.Site.Allowlists)
+	cp.Site.TrustedHops = slices.Clone(p.Site.TrustedHops)
+	cp.Site.TrustedNetworks = slices.Clone(p.Site.TrustedNetworks)
+	cp.Site.PathMarks = cloneStringSliceMap(p.Site.PathMarks)
+	cp.Site.Bindings = maps.Clone(p.Site.Bindings)
+	cp.Site.UnitMap = cloneStringSliceMap(p.Site.UnitMap)
+	cp.Site.FileHashes = maps.Clone(p.Site.FileHashes)
+	return &cp
 }
 
 // CheckExpiry is the scheduled check "the pack in force has expired". The

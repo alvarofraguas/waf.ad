@@ -272,7 +272,13 @@ func (a *Agent) pollSysmon(ctx context.Context, now time.Time) {
 			a.logf("exec feed: the Sysmon log was cleared; events before the clear may not have been read")
 		}
 		if st := (feedState{Path: sysmonCursor, Record: w.reader.Cursor(), Started: true}); a.st.Feed != st {
-			a.st.Feed, a.dirty = st, true
+			initial := !a.st.Feed.Started
+			a.st.Feed = st
+			if initial || rep.Lost {
+				a.dirty = true
+			} else {
+				a.counted = true
+			}
 		}
 		for _, ev := range rep.Events {
 			for _, s := range a.sysmonSignals(p, w, cl, &plan, ev, now) {

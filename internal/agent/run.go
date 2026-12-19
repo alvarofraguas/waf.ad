@@ -63,7 +63,7 @@ type runStatus struct {
 // runStatus returns what "agent run" writes for "agent status".
 func (a *Agent) runStatus(now time.Time) runStatus {
 	return runStatus{PID: a.env.pid(), At: now.UTC(), NotifierConnected: a.link != nil, NotifierSending: a.link != nil && a.sending,
-		Version: build.Stamp(), BinaryHash: a.binaryHash, Integrity: a.Heartbeat(now).Integrity, Drift: a.drift, Rings: a.rates, AutoRules: a.autoRules}
+		Version: build.Stamp(), BinaryHash: a.binaryHash, Integrity: a.integrityState(), Drift: a.drift, Rings: a.rates, AutoRules: a.autoRules}
 }
 
 // Tick is one pass of the agent. slow also runs the passes that read a log

@@ -6,6 +6,7 @@ import (
 
 	cases "web-edge-agent/internal/case"
 	"web-edge-agent/internal/eventlog"
+	"web-edge-agent/internal/pack"
 )
 
 // The agent's event file (SPEC.md section 13.2): one JSON line each time a
@@ -49,12 +50,11 @@ type caseLine struct {
 
 // logCase writes the case when what it says changed since it was last
 // written. stamp is the case's state, time and detail, as enqueue makes it.
-func (a *Agent) logCase(c cases.Case, x *extra, stamp string) {
-	p := a.store.Current()
-	if p == nil || p.Site.Thresholds[ThresholdEventLog] == 0 {
+func (a *Agent) logCase(p *pack.Pack, c cases.Case, x *extra, stamp string) {
+	if x.Logged == stamp {
 		return
 	}
-	if x.Logged == stamp {
+	if p == nil || p.Site.Thresholds[ThresholdEventLog] == 0 {
 		return
 	}
 	if a.events == nil {

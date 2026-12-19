@@ -401,9 +401,11 @@ func (a *Agent) pollAuditLog(ctx context.Context, now time.Time) {
 	if used == 0 && full {
 		used = n // one line longer than a chunk is not an audit record
 	}
-	st.Offset += int64(used)
-	feedIdentity(st, info, f)
-	a.dirty = true
+	if used > 0 {
+		st.Offset += int64(used)
+		feedIdentity(st, info, f)
+		a.counted = true
+	}
 	a.feed = feedReader{now: now}
 	units := siteUnits(p)
 	sent := 0
