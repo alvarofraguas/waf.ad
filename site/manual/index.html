@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-type="software" data-radius="sharp">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAF.ad Operator Manual — Installation, Signed Packs, PCI DSS v4.0.1 &amp; Operations</title>
+  <meta name="description" content="Complete operator manual for WAF.ad: architecture, Linux and Windows installation, load balancers, offline ed25519 packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, telemetry, and day-2 operations." />
+  <meta name="theme-color" content="#09071a" />
+  <link rel="canonical" href="https://waf.ad/manual/" />
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://waf.ad/manual/" />
+  <meta property="og:site_name" content="WAF.ad" />
+  <meta property="og:title" content="WAF.ad Operator Manual — Complete Reference" />
+  <meta property="og:description" content="End-to-end documentation for deploying, hardening, and operating WAF.ad on Linux and Windows Server." />
+  <meta property="og:image" content="https://waf.ad/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="WAF.ad Operator Manual" />
+  <meta name="twitter:description" content="End-to-end documentation for deploying, hardening, and operating WAF.ad on Linux and Windows Server." />
+  <meta name="twitter:image" content="https://waf.ad/og-card.png" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://waf.ad/manual/#article",
+        "headline": "WAF.ad Operator Manual",
+        "description": "Complete operational documentation for WAF.ad covering architecture, installation, load balancers, offline signed packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, telemetry, and tuning.",
+        "url": "https://waf.ad/manual/",
+        "inLanguage": "en",
+        "dateModified": "2026-12-19",
+        "publisher": {
+          "@type": "Organization",
+          "name": "WAF.ad",
+          "url": "https://waf.ad/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "WAF.ad", "item": "https://waf.ad/" },
+          { "@type": "ListItem", "position": 2, "name": "Operator Manual", "item": "https://waf.ad/manual/" }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #09071a;
+      --bg-alt: #100c29;
+      --surface: #141033;
+      --surface-elevated: #1b1642;
+      --ink: #ecebff;
+      --ink-strong: #ffffff;
+      --muted: #a6a0d4;
+      --muted-soft: #7b74ab;
+      --line: rgba(143, 132, 255, 0.16);
+      --line-strong: rgba(143, 132, 255, 0.34);
+
+      --indigo: #8f84ff;
+      --indigo-deep: #5b4bff;
+      --indigo-dim: rgba(143, 132, 255, 0.13);
+      --coral: #ff6b5a;
+      --coral-dim: rgba(255, 107, 90, 0.14);
+      --emerald: #34d399;
+      --emerald-dim: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-dim: rgba(251, 191, 36, 0.13);
+
+      --code-bg: #0b0820;
+      --code-ink: #ecebff;
+      --code-muted: #827bb6;
+      --nav-bg: rgba(9, 7, 26, 0.84);
+
+      --lg-a: #8f84ff;
+      --lg-b: #c4bdff;
+      --lg-c: #6c5ff0;
+      --lg-d: #ff6b5a;
+
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-lg: 14px;
+
+      --dur-fast: 140ms;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f6f5fc;
+      --bg-alt: #eceaf8;
+      --surface: #ffffff;
+      --surface-elevated: #ffffff;
+      --ink: #1b1640;
+      --ink-strong: #0e0a26;
+      --muted: #524d73;
+      --muted-soft: #756f99;
+      --line: rgba(91, 75, 255, 0.14);
+      --line-strong: rgba(91, 75, 255, 0.34);
+
+      --indigo: #5b4bff;
+      --indigo-deep: #3d2fd6;
+      --indigo-dim: rgba(91, 75, 255, 0.09);
+      --coral: #d94130;
+      --coral-dim: rgba(229, 77, 60, 0.1);
+      --emerald: #059669;
+      --emerald-dim: rgba(5, 150, 105, 0.1);
+      --amber: #b45309;
+      --amber-dim: rgba(217, 119, 6, 0.1);
+
+      --code-bg: #120e2e;
+      --code-ink: #ecebff;
+      --code-muted: #8a83bc;
+      --nav-bg: rgba(246, 245, 252, 0.9);
+
+      --lg-a: #5b4bff;
+      --lg-b: #8f84ff;
+      --lg-c: #3d2fd6;
+      --lg-d: #ff6b5a;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.66;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+    a { color: var(--indigo); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--font-mono); }
+    button { font-family: inherit; cursor: pointer; }
+
+    .skip-link {
+      position: absolute; left: -9999px; top: 8px; z-index: 100;
+      padding: 8px 14px; background: var(--indigo-deep); color: #fff;
+      border-radius: var(--r-sm); font-size: 13px; font-weight: 600;
+    }
+    .skip-link:focus { left: 16px; }
+
+    /* Top Nav */
+    .nav-bar {
+      position: sticky; top: 0; z-index: 60;
+      background: var(--nav-bg);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      max-width: 1280px; margin: 0 auto; padding: 0 24px;
+      height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-weight: 800; font-size: 19px; letter-spacing: -0.04em; color: var(--ink-strong);
+      text-decoration: none !important;
+    }
+    .brand .dot-ad { color: var(--indigo); }
+    .brand .doc-pill {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      padding: 3px 8px; border-radius: 4px;
+      background: var(--indigo-dim); color: var(--indigo); border: 1px solid var(--line);
+      margin-left: 4px;
+    }
+    .brand svg { width: 28px; height: 28px; display: block; }
+    .nav-links {
+      display: flex; align-items: center; gap: 20px; font-size: 13.5px; font-weight: 500;
+    }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover { color: var(--ink-strong); }
+    .nav-actions { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 8px 13px; border-radius: var(--r-sm);
+      font-size: 13px; font-weight: 600;
+      border: 1px solid var(--line-strong);
+      background: var(--surface); color: var(--ink-strong);
+      text-decoration: none !important;
+      transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease;
+    }
+    .btn:hover { border-color: var(--indigo); }
+    .btn-primary { background: var(--indigo-deep); color: #fff; border-color: transparent; }
+    .btn-primary:hover { background: var(--indigo); }
+    .icon-btn {
+      width: 36px; height: 36px; border-radius: var(--r-sm);
+      border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .icon-btn:hover { border-color: var(--line-strong); color: var(--ink-strong); }
+    .toc-toggle { display: none; }
+
+    /* Manual Shell */
+    .shell {
+      max-width: 1280px; margin: 0 auto; padding: 28px 24px 80px;
+      display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 40px; align-items: start;
+    }
+
+    /* Sidebar TOC */
+    .sidebar {
+      position: sticky; top: 84px;
+      max-height: calc(100vh - 104px); overflow-y: auto;
+      padding: 16px; border-radius: var(--r-lg);
+      background: var(--surface); border: 1px solid var(--line);
+    }
+    .search-box { position: relative; margin-bottom: 14px; }
+    .search-box input {
+      width: 100%; padding: 9px 12px 9px 32px;
+      border-radius: var(--r-sm); border: 1px solid var(--line);
+      background: var(--bg-alt); color: var(--ink-strong);
+      font-family: var(--font-sans); font-size: 13px; outline: none;
+    }
+    .search-box input:focus { border-color: var(--indigo); }
+    .search-box svg {
+      position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+      color: var(--muted-soft); pointer-events: none;
+    }
+    .search-meta {
+      font-family: var(--font-mono); font-size: 11px; color: var(--muted-soft);
+      margin: -6px 0 10px 2px; min-height: 16px;
+    }
+    .toc-title {
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-soft);
+      margin-bottom: 8px; padding-left: 8px;
+    }
+    .toc-list { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+    .toc-list a {
+      display: flex; align-items: baseline; gap: 8px;
+      padding: 7px 9px; border-radius: var(--r-sm);
+      font-size: 13px; font-weight: 500; color: var(--muted);
+      text-decoration: none;
+      transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+    }
+    .toc-list a .num {
+      font-family: var(--font-mono); font-size: 11px; color: var(--muted-soft); flex: none; width: 20px;
+    }
+    .toc-list a:hover { background: var(--indigo-dim); color: var(--ink-strong); }
+    .toc-list a.active {
+      background: var(--indigo-dim); color: var(--ink-strong); font-weight: 600;
+    }
+    .toc-list a.active .num { color: var(--indigo); }
+    .toc-list li.hidden { display: none; }
+
+    /* Main Content */
+    .content { max-width: 860px; min-width: 0; }
+    .doc-hero {
+      padding-bottom: 28px; margin-bottom: 36px; border-bottom: 1px solid var(--line);
+    }
+    .doc-kicker {
+      font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase; color: var(--indigo);
+      margin-bottom: 10px;
+    }
+    .doc-hero h1 {
+      font-size: clamp(28px, 4vw, 38px); font-weight: 800; line-height: 1.15;
+      letter-spacing: -0.035em; color: var(--ink-strong); margin-bottom: 12px;
+    }
+    .doc-hero p { font-size: 15.5px; color: var(--muted); max-width: 720px; }
+    .meta-strip {
+      margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px;
+    }
+    .meta-chip {
+      font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+      padding: 4px 10px; border-radius: 4px;
+      background: var(--surface); border: 1px solid var(--line); color: var(--muted);
+    }
+    .meta-chip strong { color: var(--ink-strong); }
+
+    /* Chapters */
+    section.chapter {
+      padding: 32px 0; border-bottom: 1px solid var(--line);
+    }
+    section.chapter:last-of-type { border-bottom: none; }
+    section.chapter.filtered-out { display: none; }
+    .ch-num {
+      font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase; color: var(--indigo);
+      margin-bottom: 6px;
+    }
+    .chapter h2 {
+      font-size: 24px; font-weight: 800; letter-spacing: -0.025em;
+      color: var(--ink-strong); margin-bottom: 14px; line-height: 1.22;
+    }
+    .chapter h3 {
+      font-size: 16.5px; font-weight: 700; color: var(--ink-strong);
+      margin: 24px 0 10px; letter-spacing: -0.015em;
+    }
+    .chapter p { margin-bottom: 13px; font-size: 14.8px; color: var(--ink); }
+    .chapter ul, .chapter ol {
+      margin: 0 0 16px 20px; font-size: 14.5px; color: var(--ink);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .chapter li strong { color: var(--ink-strong); }
+    p code, li code, td code {
+      font-size: 0.87em; padding: 1px 6px; border-radius: 4px;
+      background: var(--indigo-dim); color: var(--indigo);
+      border: 1px solid var(--line);
+    }
+
+    /* Callouts */
+    .callout {
+      margin: 18px 0; padding: 14px 16px; border-radius: var(--r-md);
+      border: 1px solid var(--line); background: var(--surface);
+      font-size: 13.8px;
+    }
+    .callout-title {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;
+    }
+    .callout.info { border-left: 3px solid var(--indigo); }
+    .callout.info .callout-title { color: var(--indigo); }
+    .callout.good { border-left: 3px solid var(--emerald); background: var(--emerald-dim); }
+    .callout.good .callout-title { color: var(--emerald); }
+    .callout.warn { border-left: 3px solid var(--amber); background: var(--amber-dim); }
+    .callout.warn .callout-title { color: var(--amber); }
+    .callout.danger { border-left: 3px solid var(--coral); background: var(--coral-dim); }
+    .callout.danger .callout-title { color: var(--coral); }
+    .callout p:last-child { margin-bottom: 0; }
+
+    /* Tables */
+    .table-wrap {
+      margin: 16px 0 20px; overflow-x: auto;
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.4px; min-width: 540px; }
+    th, td {
+      padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    th {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+      background: var(--bg-alt);
+    }
+    td:first-child { font-weight: 600; color: var(--ink-strong); }
+
+    /* Code blocks + Copy */
+    .code-wrap {
+      margin: 14px 0 18px; border-radius: var(--r-md); overflow: hidden;
+      background: var(--code-bg); border: 1px solid var(--line-strong);
+    }
+    .code-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; border-bottom: 1px solid rgba(143, 132, 255, 0.16);
+      font-family: var(--font-mono); font-size: 11.5px; color: var(--code-muted);
+    }
+    .copy-btn {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 4px;
+      border: 1px solid rgba(143, 132, 255, 0.3);
+      background: rgba(255, 255, 255, 0.04); color: #c4bdff;
+    }
+    .copy-btn.copied { border-color: #34d399; color: #34d399; }
+    .code-wrap pre {
+      padding: 14px 16px; overflow-x: auto; font-size: 12.6px;
+      line-height: 1.7; color: var(--code-ink);
+    }
+
+    /* OS Tabs inside code blocks */
+    .os-tabs { display: inline-flex; gap: 4px; }
+    .os-tab {
+      font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+      padding: 4px 10px; border-radius: 4px; border: 1px solid transparent;
+      background: transparent; color: #a9a3d6;
+    }
+    .os-tab.active { background: var(--indigo-deep); color: #ffffff; }
+    .os-pane { display: none; }
+    .os-pane.active { display: block; }
+
+    /* Footer */
+    .manual-foot {
+      margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 14px; font-size: 13px; color: var(--muted);
+    }
+    .manual-foot .links { display: flex; flex-wrap: wrap; gap: 16px; }
+
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; gap: 20px; }
+      .toc-toggle { display: inline-flex; }
+      .sidebar {
+        position: static; max-height: none; display: none;
+      }
+      .sidebar.open { display: block; }
+      .nav-links { display: none; }
+    }
+
+    @media print {
+      :root, [data-theme="dark"], [data-theme="light"] {
+        --bg: #ffffff; --bg-alt: #f5f5f8; --surface: #ffffff;
+        --ink: #111111; --ink-strong: #000000; --muted: #444444; --muted-soft: #666666;
+        --line: #dddddd; --line-strong: #bbbbbb;
+        --indigo: #2c2099; --indigo-dim: #f1f0fb;
+        --code-bg: #f6f6f9; --code-ink: #111111; --code-muted: #555555;
+      }
+      .nav-bar, .sidebar, .copy-btn, .os-tabs { display: none !important; }
+      .os-pane { display: block !important; }
+      .shell { display: block; padding: 0; max-width: 100%; }
+      .content { max-width: 100%; }
+      .code-wrap, .table-wrap, .callout { break-inside: avoid; }
+      a { color: #111111; text-decoration: underline; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#manual-content">Skip to manual content</a>
+
+  <header class="nav-bar">
+    <div class="nav-inner">
+      <a href="/" class="brand" aria-label="WAF.ad home">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="var(--lg-a)" d="M4 12 14.5 40h5L24 27l4.5 13h5L44 12h-8.5l-5 15L24 12l-6.5 15-5-15z"/>
+          <path fill="var(--lg-b)" d="M24 12 17.5 27 19.5 40 24 27z"/>
+          <path fill="var(--lg-c)" d="M24 12l6.5 15-2 13L24 27z"/>
+          <path fill="var(--lg-d)" d="M35.5 12 44 12 38 28z"/>
+        </svg>
+        <span>WAF<span class="dot-ad">.ad</span></span>
+        <span class="doc-pill">Manual</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Manual links">
+        <a href="/">Home</a>
+        <a href="/#capabilities">Capabilities</a>
+        <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
+        <a href="https://github.com/alvarofraguas/waf.ad/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="btn toc-toggle" id="tocToggle" type="button" aria-expanded="false" aria-controls="manualSidebar">Chapters</button>
+        <button class="btn" id="printBtn" type="button" title="Print or save as PDF">Print / PDF</button>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">
+          <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" id="manualSidebar" aria-label="Manual navigation">
+      <div class="search-box">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="manualSearch" type="search" placeholder="Filter chapters &amp; keywords..." aria-label="Filter manual chapters" />
+      </div>
+      <div class="search-meta" id="searchMeta">12 chapters</div>
+      <div class="toc-title">Table of Contents</div>
+      <ul class="toc-list" id="tocList">
+        <li><a href="#ch-1"><span class="num">01</span>Architecture &amp; Privileges</a></li>
+        <li><a href="#ch-2"><span class="num">02</span>Install &amp; Attachment</a></li>
+        <li><a href="#ch-3"><span class="num">03</span>Load Balancers &amp; CDNs</a></li>
+        <li><a href="#ch-4"><span class="num">04</span>Packs, Keys &amp; Co-Signing</a></li>
+        <li><a href="#ch-5"><span class="num">05</span>Detection &amp; Rules</a></li>
+        <li><a href="#ch-6"><span class="num">06</span>TLS, Post-Quantum &amp; FIPS</a></li>
+        <li><a href="#ch-7"><span class="num">07</span>Banking &amp; PCI DSS v4.0.1</a></li>
+        <li><a href="#ch-8"><span class="num">08</span>Containment &amp; Cases</a></li>
+        <li><a href="#ch-9"><span class="num">09</span>Posture, Patching &amp; Fixes</a></li>
+        <li><a href="#ch-10"><span class="num">10</span>SIEM &amp; Fleet Watcher</a></li>
+        <li><a href="#ch-11"><span class="num">11</span>Telemetry &amp; Privacy</a></li>
+        <li><a href="#ch-12"><span class="num">12</span>Limits, Tuning &amp; Day-2 Ops</a></li>
+      </ul>
+    </aside>
+
+    <main class="content" id="manual-content">
+      <header class="doc-hero">
+        <div class="doc-kicker">WAF.ad Operator Reference · v1.0 Public Beta</div>
+        <h1>WAF.ad Operator Manual</h1>
+        <p>Complete, end-to-end operational guide for installing, configuring, hardening, and running WAF.ad on Linux and Windows Server. Every command, threshold, file path, and control below matches the shipped Go 1.26 binaries and <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>.</p>
+        <div class="meta-strip">
+          <span class="meta-chip"><strong>Toolchain:</strong> Go 1.26.12</span>
+          <span class="meta-chip"><strong>Core pack:</strong> 1,331 signed patterns · 16 families</span>
+          <span class="meta-chip"><strong>Platforms:</strong> Debian 12 · Ubuntu 22/24 · RHEL 9 · Windows Server 2019–2025</span>
+          <span class="meta-chip"><strong>Updated:</strong> 2026-12-19</span>
+        </div>
+      </header>
+
+      <!-- CHAPTER 01 -->
+      <section class="chapter" id="ch-1">
+        <div class="ch-num">Chapter 01</div>
+        <h2>Architecture &amp; Privilege Separation</h2>
+        <p>WAF.ad protects internet-facing web servers without a cloud proxy, without web-server modules, and without exposing any new public administration port. It deploys three privilege-separated Go binaries on the host (<code>wea-frontdoor</code>, <code>wea-agent</code>, <code>wea-attach</code>) and keeps all policy-signing keys offline on the operator workstation (<code>packsign</code>, <code>packsnap</code>).</p>
+
+        <div class="code-wrap">
+          <div class="code-head"><span>Process &amp; Trust Topology</span><button class="copy-btn" type="button">Copy</button></div>
+<pre>Internet Client ──(public port)──▶ wea-frontdoor (unprivileged, single HTTP/1.1 &amp; H2 parser)
+                                        │                              │
+                                   (loopback)                (shared-memory ring + hit queue)
+                                        ▼                              ▼
+                               Your Web Server              wea-agent run (root / LocalSystem)
+                               (nginx/Apache/IIS/...)       NO HTTP · NO TOKENS · NO OUTBOUND NET
+                                                                       │
+                                                            (restricted local socket / named pipe)
+                                                                       ▼
+                                                            wea-agent notify (unprivileged, sole egress)
+                                                              ├── HTTPS ──▶ api.telegram.org (getUpdates)
+                                                              ├── HTTPS ──▶ ollama.com (optional, zero tools)
+                                                              ├── HTTPS ──▶ public advisories (Debian/USN/KEV/NVD/MSRC)
+                                                              ├── HTTPS ──▶ in.waf.ad (sealed telemetry &amp; rule updates)
+                                                              └── mTLS  ──▶ wea-watch (optional fleet watcher)
+
+Operator Workstation ──(offline ed25519 pack via wea-agent addpack)──▶ wea-agent run</pre>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Process</th><th>OS Account</th><th>Permitted</th><th>Strictly Denied</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>wea-frontdoor</code></td>
+                <td>Linux: <code>wea-frontdoor</code><br>Windows: <code>NT SERVICE\wea-frontdoor-PORT</code></td>
+                <td>Receives untrusted HTTP/1.1 &amp; HTTP/2, enforces signed pack, reads site TLS key (Windows CNG in-place), writes fixed-size ring &amp; hit queue records.</td>
+                <td>Cannot read <code>notify.env</code>, cannot connect to agent socket/pipe, never runs host actions or waits on the agent.</td>
+              </tr>
+              <tr>
+                <td><code>wea-agent run</code></td>
+                <td>Linux: <code>root</code><br>Windows: <code>LocalSystem</code></td>
+                <td>Reads shared-memory ring, <code>auditd</code>/Sysmon, and 6 local DB audit logs; executes reversible containment, posture fixes, and simulated package updates via argument arrays (never a shell).</td>
+                <td>Never parses HTTP; holds zero Telegram tokens, Ollama keys, or pack signing keys; makes zero outbound internet calls.</td>
+              </tr>
+              <tr>
+                <td><code>wea-agent notify</code></td>
+                <td>Linux: <code>wea-notify</code><br>Windows: <code>NT SERVICE\wea-notify</code></td>
+                <td>Sole outbound internet process: Telegram long-poll, optional Ollama summaries/drafts, advisory fetches, sealed telemetry, optional <code>wea-watch</code> mTLS heartbeats.</td>
+                <td>Cannot touch front-door state, cannot forge hit records, cannot run host commands. Typed chat text is ignored.</td>
+              </tr>
+              <tr>
+                <td><code>wea-attach</code></td>
+                <td>Linux: <code>root</code> (<code>wea-attach.service</code>)<br>Windows: service supervisor</td>
+                <td>Applies/removes transparent attachment (<code>nftables</code> or IIS/HTTP.sys/listen-line) and probes frontdoor health once per second.</td>
+                <td>Never parses HTTP or modifies policy packs.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Root-Pinned File Operations &amp; State Integrity</h3>
+        <ul>
+          <li><strong><code>sitefs</code> protection:</strong> All agent reads, quarantines, restores, and edits inside a web root open paths through a pinned directory handle that refuses to escape the site root, never follows symlinks, and opens non-blocking (FIFO-safe).</li>
+          <li><strong>Resilient state files:</strong> State files (<code>cases.json</code>, <code>host.json</code>, <code>outbox.json</code>, <code>run.json</code>, <code>frontdoor-state.json</code>) ignore unknown fields for clean rollback compatibility. Corrupt state is moved aside (<code>.corrupt-&lt;UTC&gt;</code>) and opens a <code>needs_help</code> case rather than blocking startup. <code>pack.state</code> (holding the signing keyring) is the one strict exception: a corrupt keyring halts the agent so a retired key can never return.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 02 -->
+      <section class="chapter" id="ch-2">
+        <div class="ch-num">Chapter 02</div>
+        <h2>Installation &amp; Transparent Attachment</h2>
+        <p>WAF.ad ships native packages (<code>.deb</code>, <code>.rpm</code>, and Authenticode-signed <code>.msi</code>). Installing a package places binaries and service units on disk without touching running web servers until you run the guided setup wizard.</p>
+
+        <h3>Support Matrix</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Platform</th><th>Tested Versions</th><th>Attachment Mechanism</th><th>Web Server Edits</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Linux (amd64 / arm64)</td>
+                <td>Debian 12, Ubuntu 22.04 / 24.04 LTS, RHEL / AlmaLinux / Rocky 9</td>
+                <td><code>nftables</code> TPROXY redirect on public port (IPv4 + IPv6); real client IP preserved on loopback</td>
+                <td>Zero web-server config edits</td>
+              </tr>
+              <tr>
+                <td>Windows Server (amd64)</td>
+                <td>Windows Server 2019, 2022, 2025 (build 17763+, English UI for HTTPS <code>netsh</code>)</td>
+                <td>IIS/HTTP.sys site + SSL cert binding move to loopback (keys stay in Windows CNG); or recorded single <code>listen-line:&lt;port&gt;</code> edit for Apache/nginx/Tomcat</td>
+                <td>Byte-identical restore on detach/uninstall</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Preflight, Install &amp; Guided Setup</h3>
+        <div class="code-wrap" data-os-group>
+          <div class="code-head">
+            <div class="os-tabs" role="tablist">
+              <button class="os-tab active" type="button" data-os="linux-deb">Debian / Ubuntu</button>
+              <button class="os-tab" type="button" data-os="linux-rpm">RHEL / Alma / Rocky 9</button>
+              <button class="os-tab" type="button" data-os="windows">Windows Server</button>
+            </div>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+<pre class="os-pane active" data-os="linux-deb"># 1. Install the native .deb (leaves running web servers untouched)
+sudo dpkg -i web-edge-agent_&lt;version&gt;_amd64.deb
+
+# 2. Optional: check host prerequisites without changing anything
+sudo bash /usr/share/web-edge-agent/preflight.sh --map 80:8080,443:8443
+sudo wea-setup --detect-only --json
+
+# 3. Run guided setup (release verification is enabled by default)
+sudo wea-setup --manifest SHA256SUMS --release-pub release.pub
+
+# Upgrade or cleanly uninstall later:
+sudo wea-setup --upgrade --manifest SHA256SUMS --release-pub release.pub
+sudo wea-setup --uninstall</pre>
+<pre class="os-pane" data-os="linux-rpm"># 1. Install the native .rpm (leaves running web servers untouched)
+sudo dnf install ./web-edge-agent-*.rpm
+
+# 2. Inspect host without making changes
+sudo bash /usr/share/web-edge-agent/preflight.sh --map 80:8080,443:8443
+sudo wea-setup --detect-only --json
+
+# 3. Run guided setup with release verification
+sudo wea-setup --manifest SHA256SUMS --release-pub release.pub
+
+# Upgrade or cleanly uninstall later:
+sudo wea-setup --upgrade --manifest SHA256SUMS --release-pub release.pub
+sudo wea-setup --uninstall</pre>
+<pre class="os-pane" data-os="windows"># 1. Install the Authenticode-signed MSI silently (elevated PowerShell)
+msiexec /i web-edge-agent-&lt;version&gt;-x64.msi /qn
+
+# 2. Inspect IIS / non-IIS listeners and TLS thumbprints (read-only)
+&amp; "C:\Program Files\wea\package\setup.ps1" -DetectOnly
+
+# 3. Run guided setup with release verification
+&amp; "C:\Program Files\wea\package\setup.ps1" -Manifest .\SHA256SUMS -ReleasePub .\release.pub
+
+# Upgrade or cleanly uninstall later:
+&amp; "C:\Program Files\wea\package\setup.ps1" -Upgrade -Manifest .\SHA256SUMS -ReleasePub .\release.pub
+&amp; "C:\Program Files\wea\package\setup.ps1" -Uninstall</pre>
+        </div>
+
+        <h3>Fail-Closed Boot Guard vs Fail-Open Bypass</h3>
+        <ul>
+          <li><strong>Fail-closed (default when <code>hold_service</code> is armed):</strong> On Linux, <code>install.sh</code> installs <code>/etc/wea-frontdoor/boot-guard.nft</code> (<code>wea-attach-guard.service</code>, loaded before <code>network-pre.target</code>) and orders <code>wea-attach.service</code> before site units so the public port is never exposed unfiltered during boot or attach failure. <code>attach attach</code> swaps the guard out atomically in the same <code>nft</code> transaction that loads the TPROXY table.</li>
+          <li><strong>Fail-open (default otherwise):</strong> If <code>wea-frontdoor</code> misses 3 consecutive 1-second health probes (Linux Unix socket <code>/run/wea-frontdoor/INSTANCE/health.sock</code>; Windows <code>127.0.0.1:PORT</code>), <code>wea-attach</code> removes the redirect / restores bindings while keeping a kernel per-source connection rate limit active, marks the host <code>bypassed</code>, and opens a <code>needs_help</code> case. Once the front door stays healthy for the bypass window (5s), <code>wea-attach</code> re-attaches automatically with exponential backoff (up to 10 min).</li>
+          <li><strong>Non-IIS Windows config edits:</strong> If you intentionally modify an attached Apache/nginx/Tomcat config file on Windows, run <code>wea-attach.exe rerecord-other</code> afterward to update the recorded SHA-256 without detaching or restarting.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 03 -->
+      <section class="chapter" id="ch-3">
+        <div class="ch-num">Chapter 03</div>
+        <h2>Load Balancers, CDNs &amp; Client IP Attribution</h2>
+        <p>By default, <code>wea-frontdoor</code> treats the TCP peer as the client address and ignores all forwarding headers. Behind a load balancer or CDN, list only the proxy's source CIDRs in the signed pack's <code>trusted_hops</code> field.</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Edge / Proxy</th><th>Pack <code>trusted_hops</code></th><th>Frontdoor Flags &amp; Thresholds</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>AWS ALB / Azure App GW / GCP LB</td>
+                <td>Balancer subnet CIDRs</td>
+                <td><code>hop-idle-seconds: 120</code> (default; set above balancer idle timeout). Add <code>-h2c</code> for plaintext HTTP/2 target groups.</td>
+                <td>Reads rightmost non-hop IP from <code>X-Forwarded-For</code>; passes hop's <code>X-Forwarded-Proto</code> &amp; <code>X-Forwarded-Port</code> when forwarding headers.</td>
+              </tr>
+              <tr>
+                <td>AWS NLB (Client IP preservation ON)</td>
+                <td>Do <strong>not</strong> list NLB</td>
+                <td>No <code>-proxy-protocol</code> flag needed.</td>
+                <td>Connections arrive directly with the visitor's real source IP.</td>
+              </tr>
+              <tr>
+                <td>AWS NLB (Proxy Protocol v2) / HAProxy TCP</td>
+                <td>Balancer subnet CIDRs</td>
+                <td>Start <code>wea-frontdoor</code> with <code>-proxy-protocol</code> (supports v1 &amp; v2, 10s read timeout).</td>
+                <td>Every connection must start with a PROXY header from a trusted hop; direct connections without a header are closed immediately.</td>
+              </tr>
+              <tr>
+                <td>Cloudflare</td>
+                <td>Cloudflare published IPv4 &amp; IPv6 CIDRs</td>
+                <td>Default <code>hop-idle-seconds: 120</code> works cleanly.</td>
+                <td>Reads <code>X-Forwarded-For</code> (not <code>CF-Connecting-IP</code>). Restrict host firewall to Cloudflare IPs or enable Authenticated Origin Pulls.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout warn">
+          <div class="callout-title">Security Boundary</div>
+          <p>Never include an address range that untrusted visitors can originate from inside <code>trusted_hops</code>. Behind a trusted hop, <code>block_ip</code> answers 403 and closes the shared stream rather than dropping the balancer's IP at the firewall, and automated rule probation relies on real client IPs.</p>
+        </div>
+      </section>
+
+      <!-- CHAPTER 04 -->
+      <section class="chapter" id="ch-4">
+        <div class="ch-num">Chapter 04</div>
+        <h2>Offline Policy Packs, Signing Keys &amp; Dual-Control Co-Signing</h2>
+        <p>WAF.ad has no web administration UI. Every rule, threshold, allowlist, path mark, unit map, and posture policy lives in a two-part offline-signed pack verified before parsing.</p>
+        <ul>
+          <li><strong>Rule part (<code>packs/rules/core.json</code>):</strong> Patterns, permission profiles, and vulnerability snapshots.</li>
+          <li><strong>Site part (<code>site.json</code>):</strong> Host-specific arming, thresholds, allowlists, <code>trusted_hops</code>, <code>trusted_networks</code>, <code>path_marks</code>, <code>unit_map</code>, and published deploy hashes.</li>
+        </ul>
+
+        <h3>Key Generation, Signing &amp; Dual-Control Co-Signing</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>Operator Workstation (packsign)</span><button class="copy-btn" type="button">Copy</button></div>
+<pre># 1. Generate a passphrase-encrypted ed25519 signing key (PBKDF2-SHA256 + AES-256-GCM)
+packsign keygen -key operator-a.key -pub operator-a.pub
+
+# 2. Sign a host pack (increment -sequence on every release; packsign runs pack.Validate first)
+packsign sign \
+  -key operator-a.key \
+  -rule packs/rules/core.json \
+  -site site-web01.json \
+  -host web-01 \
+  -sequence 1 \
+  -expires 2027-06-30 \
+  -out web-01.pack
+
+# 3. Optional dual-control M-of-N co-signing (e.g. 2-of-3 banking change control)
+packsign cosign -key operator-b.key -in web-01.pack -out web-01-cosigned.pack -threshold 2
+
+# 4. Deliver to host and load (agent verifies signature, sequence floor &amp; frontdoor compatibility)
+sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
+        </div>
+
+        <h3>Sequence Floor &amp; Key Rotation</h3>
+        <ul>
+          <li><strong>Anti-downgrade floor:</strong> Each front door writes <code>pack-in-force.json</code> (sequence + SHA-256) and <code>pack.prev</code>. Replaying an older sequence number is refused; an expired pack keeps enforcing while opening a <code>needs_help</code> case.</li>
+          <li><strong>Key rotation:</strong> Generate <code>new.key</code>/<code>new.pub</code>, add <code>new.pub</code> to front doors and reload (<code>SIGHUP</code> / <code>sc control ... paramchange</code>), ship a higher-sequence pack signed by <code>new.key</code>, tap <strong>Accept signing key</strong> in Telegram, then tap <strong>Retire signing key</strong> on the old key and remove the old <code>.pub</code> file.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 05 -->
+      <section class="chapter" id="ch-5">
+        <div class="ch-num">Chapter 05</div>
+        <h2>Detection Engine, Normalization &amp; Rule Management</h2>
+        <p><code>wea-frontdoor</code> is a single-parser HTTP/1.1 &amp; HTTP/2 reverse proxy. It never forwards client bytes directly—it writes a clean HTTP/1.1 request to loopback with one computed framing header, eliminating request-smuggling parser differentials.</p>
+
+        <h3>Normalization Pipeline (Matched on Copy; Forwarded Request Untouched)</h3>
+        <ol>
+          <li><strong>Framing &amp; protocol rejects (never observed):</strong> Rejects oversized bodies, dual <code>Content-Length</code>, <code>Content-Length</code> + <code>Transfer-Encoding</code>, non-<code>chunked</code> transfer encodings, unknown <code>Host</code>, and decoded CR/LF in path, query, or header values.</li>
+          <li><strong>Multi-layer decoding:</strong> Double percent-decoding, form/multipart/JSON field extraction, pack-named base64 field decoding, and quoted cookie backslash unescaping.</li>
+          <li><strong>Folding:</strong> Decodes illegal 2-, 3-, and 4-byte <strong>overlong UTF-8</strong> encodings of ASCII bytes (<code>&lt; 0x80</code>) everywhere; unfolds printable-ASCII <strong>hex (<code>\xHH</code>) and octal (<code>\ooo</code>)</strong> escapes in query and body values; lower-cases ASCII; collapses whitespace and short inline comments (<code>/*...*/</code>, keeping MySQL <code>/*!</code>); collapses <code>//</code> and <code>/./</code>; drops Windows <code>^</code>.</li>
+          <li><strong>Specialized views:</strong> Matches raw + comment-stripped + comment-kept folded copies, plus a shell quote/backslash-stripped view for <code>cmdi</code> and an HTML parser start-tag markup view for <code>xss</code> / tag rules.</li>
+        </ol>
+
+        <h3>1,331 Signed Patterns + 10 Structural Shape Rules</h3>
+        <p><code>packs/rules/core.json</code> ships <strong>1,331 signed patterns</strong> across 16 families (<code>cmdi</code> 348, <code>traversal</code> 302, <code>sqli</code> 121, <code>ssti</code> 115, <code>xss</code> 69, <code>deser</code> 55, <code>secretfile</code> 53, <code>webshell</code> 50, <code>nosql</code> 42, <code>ssrf</code> 38, <code>rfi</code> 37, <code>xxe</code> 32, <code>scanner</code> 23, <code>ldap</code> 20, <code>xpath</code> 20, <code>ssi</code> 6), plus 10 pattern-free structural rules: <code>request.path-dots</code>, <code>request.path-cookieless</code>, <code>request.path-separator</code>, <code>request.path-long</code>, <code>request.path-quote</code>, <code>request.field-name</code>, <code>traversal.short-name</code>, <code>traversal.rooted-file</code>, <code>xxe.external-entity</code>, <code>cmdi.address-chain</code>, <code>ssrf.local-host</code>, <code>traversal.unc-local</code>, <code>xss.active-markup</code>, and <code>sqli.quote-operator</code>.</p>
+
+        <h3>Observe Mode &amp; Signed Rule Updates</h3>
+        <ul>
+          <li><strong>7-day observe mode:</strong> New sites and new pack patterns observe for 7 days by default before refusing (framing rejects and caps always enforce).</li>
+          <li><strong>Release-key updates (<code>core.rules</code>):</strong> Fetched daily from <code>https://in.waf.ad/v1/rules</code> (fallback: GitHub repo) and verified against pinned <code>rules.pub</code>. Patterns only—never actions or thresholds. Air-gapped load: <code>wea-agent rules -dir /var/lib/wea-agent core.rules</code>.</li>
+          <li><strong>Automated updates (<code>auto.rules</code>):</strong> Verified against optional <code>rules-auto.pub</code>, capped at +50 patterns/UTC day, prefix <code>auto.</code>, minimum 8 folded bytes. Every automated pattern starts in local observe probation (24h after correlated hits, 7d if silent; automatically held 7 days if it matches 3 ordinary sources, 3 shared-source hits, or &gt;5% of traffic). Disable all updates with <code>wea-agent settings -dir /var/lib/wea-agent rule-updates 0</code>, or disable automated rules only by deleting <code>rules-auto.pub</code> and running <code>wea-agent integrity -dir /var/lib/wea-agent -config /etc/wea-agent/agent.json -accept -only key:rules-auto.pub</code>.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 06 -->
+      <section class="chapter" id="ch-6">
+        <div class="ch-num">Chapter 06</div>
+        <h2>Cryptography, TLS Hardening &amp; Post-Quantum Readiness</h2>
+        <p>WAF.ad is compiled with pinned <strong>Go 1.26.12</strong> and depends exclusively on Go's standard cryptographic library. Below is the exact cryptographic inventory—no overclaiming.</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Surface</th><th>Algorithm / Mechanism</th><th>Post-Quantum Status</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>HTTPS Edge TLS 1.3 Key Exchange</td>
+                <td>Go 1.26 enables <code>X25519MLKEM768</code> hybrid key exchange by default for TLS 1.3 clients.</td>
+                <td><strong>Hybrid PQ ready</strong> (protecting against harvest-now-decrypt-later). Enforce 100% TLS 1.3 via <code>tls-min: 13</code>.</td>
+              </tr>
+              <tr>
+                <td>Sealed Telemetry (<code>telemetry/seal</code>)</td>
+                <td>HPKE <code>ML-KEM-768 + X25519</code> + <code>HKDF-SHA256</code> + <code>AES-256-GCM</code>, padded to 3 fixed sizes.</td>
+                <td><strong>Hybrid PQ ready</strong> on every message.</td>
+              </tr>
+              <tr>
+                <td>Pack &amp; Release Signatures</td>
+                <td><code>ed25519</code> (key files encrypted with PBKDF2-SHA256 + AES-256-GCM).</td>
+                <td>Classical (authentication; not vulnerable to passive harvest-now-decrypt-later).</td>
+              </tr>
+              <tr>
+                <td>Site X.509 Certificates</td>
+                <td>Uses the web server's existing certificate &amp; key (RSA / ECDSA; Windows CNG in-place).</td>
+                <td>Follows your CA / X.509 ecosystem.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Signed-Pack TLS Enforcement (<code>tls-min</code>) &amp; Response Hardening</h3>
+        <ul>
+          <li><strong>Default (<code>tls-min</code> unset / 0):</strong> Rejects below TLS 1.2 (unless <code>tls.old</code> is explicitly armed <code>alert_only</code>).</li>
+          <li><strong><code>tls-min: 12</code>:</strong> Enforces TLS 1.2+ with <strong>AEAD + PFS cipher suites only</strong> (<code>ECDHE</code> + <code>AES-GCM</code> / <code>ChaCha20-Poly1305</code>; disables all CBC suites).</li>
+          <li><strong><code>tls-min: 13</code>:</strong> Enforces <strong>TLS 1.3 only</strong> on every handshake, eliminating TLS 1.2 downgrade paths and guaranteeing hybrid <code>X25519MLKEM768</code> negotiation with modern browsers/clients.</li>
+          <li><strong>Edge response headers (armed in pack):</strong> <code>hsts</code>, <code>frame-deny</code>, <code>nosniff</code>, <code>cors-strip</code>, <code>banner-prod</code>, <code>error-generic</code> (replaces IIS/ASP.NET local detailed error pages), <code>csp</code>, and <code>csp-strict</code> (with <code>csp-script-hashes</code> / <code>csp-style-hashes</code>).</li>
+        </ul>
+
+        <h3>Pure-Go FIPS 140-3 Static Builds</h3>
+        <p>Regulated environments requiring Go's validated pure-Go FIPS 140-3 cryptographic module can build static release binaries with <code>WEA_FIPS=1</code>:</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>FIPS 140-3 Release Build</span><button class="copy-btn" type="button">Copy</button></div>
+<pre>WEA_FIPS=1 ./scripts/release.sh v1.0.0-beta.11
+# Compiles with GOFIPS140=v1.0.0 and DefaultGODEBUG=fips140=on (CGO_ENABLED=0)</pre>
+        </div>
+      </section>
+
+      <!-- CHAPTER 07 -->
+      <section class="chapter" id="ch-7">
+        <div class="ch-num">Chapter 07</div>
+        <h2>Banking &amp; PCI DSS v4.0.1 Controls</h2>
+        <p>WAF.ad exposes dedicated signed-pack controls for payment-card environments (CDE) and online banking hosts without requiring external plugins or agents.</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>PCI DSS v4.0.1 Req</th><th>WAF.ad Control</th><th>Pack / Host Setting</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Req 3.3.1 / 3.4 (PAN Data Minimization)</td>
+                <td>Built-in Luhn PAN scrubbing (<code>redactCards</code>) plus optional zero-payload ring mode that stores zero query/body bytes in shared memory.</td>
+                <td><code>thresholds["ring-payload"] = 0</code></td>
+              </tr>
+              <tr>
+                <td>Req 4.2.1 (Strong Cryptography)</td>
+                <td>Strict TLS 1.2 AEAD+PFS only, or TLS 1.3 only (with Go 1.26 hybrid PQ <code>X25519MLKEM768</code>), plus optional pure-Go FIPS 140-3 binaries.</td>
+                <td><code>thresholds["tls-min"] = 12</code> or <code>13</code>; build with <code>WEA_FIPS=1</code></td>
+              </tr>
+              <tr>
+                <td>Req 6.4.2 (Automated Web App Protection)</td>
+                <td>Single-parser inline reverse proxy with 1,331 signed patterns, structural checks, and fail-closed boot guard.</td>
+                <td>Arm <code>reject</code> + <code>hold_service</code> (enables fail-closed boot guard)</td>
+              </tr>
+              <tr>
+                <td>Req 6.4.3 &amp; 11.6.1 (Payment-Page Script &amp; Header Integrity)</td>
+                <td>Streaming <code>&lt;script&gt;</code> scanner (external <code>src</code>+<code>integrity</code>, inline <code>sha256-&lt;base64&gt;</code>) and security-header digest (<code>CSP</code>, <code>HSTS</code>, <code>X-Frame-Options</code>, <code>X-Content-Type-Options</code>) on <code>payment</code>-marked routes. Emits <code>response.payment-tamper</code> on baseline drift or unlisted scripts.</td>
+                <td><code>path_marks["payment"]</code> + optional <code>allowlists["payment-script-hashes"]</code> + arm <code>response.payment-tamper</code></td>
+              </tr>
+              <tr>
+                <td>Req 7 / 8 / Change Control</td>
+                <td>Offline dual-control M-of-N pack co-signing, pinned host settings, no web admin UI, allowlisted Telegram approvals.</td>
+                <td><code>pack_signatures: 2</code> in <code>agent.json</code>; <code>thresholds["host-settings"] = 0</code></td>
+              </tr>
+              <tr>
+                <td>Req 10 (Audit Logging)</td>
+                <td>Immutable ECS JSONL event files (<code>wafad.hit</code>, <code>wafad.case</code>, optional <code>wafad.request</code>) shipped via your SIEM forwarder; zero query/body/cookie leakage.</td>
+                <td><code>thresholds["event-log"] = 1</code></td>
+              </tr>
+              <tr>
+                <td>Strict Fail-Closed Containment</td>
+                <td>Skip surgical path-hold and stop the compromised web unit immediately on high-confidence shell compromise.</td>
+                <td><code>thresholds["page-hold"] = 0</code> (default <code>1</code> uses surgical path-hold)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Reference Banking / PCI DSS v4.0.1 <code>site.json</code> Excerpt</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>site-banking.json (sign with packsign + cosign)</span><button class="copy-btn" type="button">Copy</button></div>
+<pre>{
+  "thresholds": {
+    "tls-min": 13,
+    "ring-payload": 0,
+    "page-hold": 0,
+    "host-settings": 0,
+    "telemetry": 0,
+    "rule-updates": 0,
+    "event-log": 1,
+    "event-log-megabytes": 128
+  },
+  "path_marks": {
+    "payment": ["/checkout", "/payments/confirm"],
+    "login": ["/auth/login"]
+  },
+  "allowlists": {
+    "payment-script-hashes": [
+      "https://js.payments.example/v3/checkout.js#sha384-...",
+      "sha256-AbCdEf0123456789..."
+    ]
+  },
+  "arming": {
+    "response.payment-tamper": "alert_only",
+    "hsts": "apply",
+    "frame-deny": "apply",
+    "nosniff": "apply",
+    "csp-strict": "apply",
+    "error-generic": "apply",
+    "banner-prod": "apply"
+  }
+}</pre>
+        </div>
+
+        <div class="callout info">
+          <div class="callout-title">Note on PCI DSS Scope</div>
+          <p>WAF.ad enforces the technical web-edge, transport, payment-page tamper detection, containment, and ECS audit controls listed above. Organizational controls (QSA attestation, key-ceremony procedures, quarterly ASV scans, network segmentation) remain the operator's responsibility.</p>
+        </div>
+      </section>
+
+      <!-- CHAPTER 08 -->
+      <section class="chapter" id="ch-8">
+        <div class="ch-num">Chapter 08</div>
+        <h2>Correlation, Containment &amp; Case Lifecycle</h2>
+        <p>Even if an attacker bypasses every HTTP rule, <code>wea-agent</code> correlates the 10-second front-door request ring with OS telemetry (<code>auditd</code> on Linux, Sysmon on Windows) and 6 local read-only database audit readers (PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, SQLite, Oracle).</p>
+
+        <h3>Case States</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>State</th><th>Meaning</th><th>Operator Action</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>watching</code></td><td>Single weak signal waiting for a second signal inside the attribution window.</td><td>None (auto-closes if no second signal arrives).</td></tr>
+              <tr><td><code>open</code></td><td>Alert raised (e.g., <code>alert_only</code> or off-baseline shell); nothing changed on host.</td><td>Investigate and tap <strong>Acknowledge</strong> in Telegram.</td></tr>
+              <tr><td><code>containing</code></td><td>Containment action in flight.</td><td>Transitions automatically to <code>contained</code>, <code>held</code>, or <code>needs_help</code>.</td></tr>
+              <tr><td><code>contained</code></td><td>Action succeeded (<code>reject</code>, <code>block_ip</code>, <code>quarantine</code>, <code>kill_child</code>).</td><td>Timed actions expire automatically; tap <strong>Acknowledge</strong> or run printed Undo.</td></tr>
+              <tr><td><code>held</code></td><td>Surgical <code>deny-path</code> active or web unit stopped (<code>hold_service</code>).</td><td>Fix root cause and tap <strong>Release</strong> (or restart unit locally if Telegram is unreachable).</td></tr>
+              <tr><td><code>needs_help</code></td><td>Feed missing, attachment/integrity drift, new signing key, command error, or <code>version.attacked-cve</code>.</td><td>Resolve root condition (clears automatically when agent observes recovery) or tap button.</td></tr>
+              <tr><td><code>patching</code></td><td>Simulated security update or host restart waiting for approval / window.</td><td>Tap <strong>Approve install</strong> / <strong>Restart host</strong> (or runs automatically in auto mode).</td></tr>
+              <tr><td><code>resolved</code></td><td>Completed or acknowledged; retained for 7 days then pruned from case book.</td><td>None.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Surgical Path-Hold vs Full Service Hold</h3>
+        <ul>
+          <li><strong>Default (<code>page-hold: 1</code>):</strong> On a shell spawned by a web unit, <code>wea-agent</code> first isolates the suspected entry-point page(s) via <code>deny-path</code> (up to 8 paths) using recent <code>cmdi</code> hits or, if none exist, by correlating the tail of the site's front-door request ring within <code>[at-10s, at+1s]</code> (skipping already-rejected requests and static assets). The rest of the site keeps serving. If another shell spawns &gt;5s later, the unit stops.</li>
+          <li><strong>Strict banking mode (<code>page-hold: 0</code>):</strong> Skips surgical path-hold and stops the compromised unit immediately.</li>
+          <li><strong>Legitimate command allowlisting:</strong> For pages that legitimately execute a fixed command, declare exact command shapes in the signed pack under <code>shells:&lt;unit&gt;</code> (e.g. <code>dash -c ping -c 1 {value}</code>). Any extra flag, redirect, or chained command fails to match and triggers containment.</li>
+          <li><strong>Emergency local release (if Telegram is offline):</strong> Run <code>systemctl start &lt;unit&gt;</code> (Linux), <code>Start-WebAppPool &lt;pool&gt;</code> (IIS), or <code>sc.exe start &lt;service&gt;</code> (Windows). The agent detects the running unit across two checks (&ge;10s apart) and resolves the hold with release reason <code>host</code>.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 09 -->
+      <section class="chapter" id="ch-9">
+        <div class="ch-num">Chapter 09</div>
+        <h2>Posture Scanning, Simulated Patching &amp; Guardrailed Code Fixes</h2>
+
+        <h3>Read-Only Posture Scan &amp; Reversible Plans</h3>
+        <p>The agent scans each site tree and web-server config through root-pinned <code>sitefs</code> handles across 10 finding kinds: servable secret files (<code>.env</code>, <code>web.config</code>, <code>.git</code>), private-key material under web roots, Linux TLS private keys readable by the web worker account (<code>posture.tls_key_readable_by_web_account</code>), world-writable paths, debug flags, directory listings, server banners, expired/mismatched certificates, missing exec feeds, and new persistence items (cron, systemd units, authorized keys, scheduled tasks, IIS modules). Every applied fix records prior state for one-tap Undo.</p>
+
+        <h3>Simulated Security Updates &amp; <code>packsnap</code></h3>
+        <ul>
+          <li><strong>Native package managers &amp; Windows Update:</strong> Every 6 hours, <code>wea-agent</code> queries <code>apt</code>, <code>dnf</code>, or Windows Update (<code>Microsoft.Update.Session</code>) for pending security updates. The notifier cross-checks CVE IDs against Debian DSA/DLA, Ubuntu USN, MSRC monthly CVRF documents, and the CISA KEV catalog, plus NIST NVD CPEs for attack classes actively refused on this host (<code>version.attacked-cve</code>).</li>
+          <li><strong>Simulation before install:</strong> Every Linux install runs a dry-run simulation first and aborts into <code>needs_help</code> if any unlisted package would be removed or changed. Post-install, affected services restart (never <code>ssh</code>, <code>wea-*</code>, or network/login units), site health probes run, and any failed probe rolls back to the recorded versions automatically.</li>
+          <li><strong>Host restart policy:</strong> Set <code>reboot-preapproved: 1</code> (in pack, via <code>wea-agent settings</code>, or Telegram button) to allow unattended reboots inside <code>reboot-window-start-hour</code> / <code>reboot-window-hours</code> (or immediately for exploited CVEs), capped at 1 reboot per 20 hours.</li>
+          <li><strong>Workstation snapshots:</strong> Generate signed version snapshots offline with <code>packsnap</code> / <code>packsnap windows</code> from <code>wea-agent inventory</code>.</li>
+        </ul>
+
+        <h3>Optional Guardrailed One-File Code Fixes</h3>
+        <p>Disabled completely when no <code>OLLAMA_API_KEY</code> is configured. When enabled, only the unprivileged <code>wea-notify</code> process calls Ollama—never <code>wea-frontdoor</code> or root <code>wea-agent</code>—and Ollama has <strong>zero tools</strong>.</p>
+        <ul>
+          <li>Triggered only for a closed set of fixable rule families (<code>sqli</code>, <code>xss</code>, <code>traversal</code>, <code>rfi</code>, <code>cmdi</code>, <code>ssti</code>, and <code>debug-off</code>) on a baseline-verified file where the agent statically confirms weak code exists.</li>
+          <li>Secrets (keys, passwords, tokens, connection strings) are masked locally before the single file is sent and restored locally on return.</li>
+          <li>The root agent rejects any diff touching third-party folders (<code>vendor</code>, <code>node_modules</code>, <code>site-packages</code>), authentication/session/crypto lines, exceeding <code>codefix-max-lines</code> (default 40), hitting the per-language static deny-list, failing native syntax checks, or failing to reduce weak-code count.</li>
+          <li>Applied as the file's original owner (never root), probed before and after, watched through a 10-minute rollback window (3 consecutive probe failures restore the byte-identical original), and always accompanied by a Telegram <strong>Undo</strong> button.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 10 -->
+      <section class="chapter" id="ch-10">
+        <div class="ch-num">Chapter 10</div>
+        <h2>SIEM Event Files &amp; Fleet Watcher (<code>wea-watch</code>)</h2>
+        <p>WAF.ad writes Elastic Common Schema (ECS) JSONL files locally and opens zero connections to your SIEM. Enable via the signed pack: <code>event-log: 1</code> (hits + cases; recommended for production) or <code>event-log: 2</code> (adds every answered request), with rotation size <code>event-log-megabytes</code> (default 64 MiB, 3 rotated backups kept).</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Writer</th><th>Linux Path</th><th>Windows Path</th><th>Datasets</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Front door (per port)</td>
+                <td><code>/var/lib/wea-frontdoor/PORT/events.jsonl</code></td>
+                <td><code>%ProgramData%\wea\state\PORT\events.jsonl</code></td>
+                <td><code>wafad.hit</code>, <code>wafad.request</code> (level 2)</td>
+              </tr>
+              <tr>
+                <td>Agent</td>
+                <td><code>/var/lib/wea-agent/events.jsonl</code></td>
+                <td><code>%ProgramData%\wea-agent\events.jsonl</code></td>
+                <td><code>wafad.case</code>, <code>wafad.miss</code> (when telemetry &ge; 1)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="code-wrap">
+          <div class="code-head"><span>Filebeat Filestream Input (see docs/siem.md for Splunk, Wazuh, rsyslog &amp; Kibana)</span><button class="copy-btn" type="button">Copy</button></div>
+<pre>filebeat.inputs:
+  - type: filestream
+    id: wafad
+    paths:
+      - /var/lib/wea-frontdoor/*/events.jsonl
+      - /var/lib/wea-agent/events.jsonl
+    parsers:
+      - ndjson:
+          target: ""
+          add_error_key: true
+          expand_keys: true
+          overwrite_keys: true</pre>
+        </div>
+
+        <p>Import the ready-made 10-chart dashboard from <code>docs/siem-kibana-dashboard.ndjson</code> into Kibana 8.9+ / 9. No line ever contains request headers, cookies, query strings, or request/response bodies.</p>
+
+        <h3>Fleet Watcher (<code>wea-watch</code>)</h3>
+        <p>Run standalone <code>wea-watch</code> on a management server to monitor fleet liveness. Each host's <code>wea-notify</code> sends a 1-minute outbound mTLS heartbeat reporting version, binary hash, pack sequence, exec-feed/DB-audit health, bypass state, open case counts, integrity state, and Telegram bot health (<code>token_rejected</code> / <code>chat_refused</code>). Client certificates renew automatically 30 days before their 365-day expiry via <code>POST /v1/renew</code>; 3 missed heartbeats trigger a <code>silent</code> alert via the watcher's own Telegram bot.</p>
+      </section>
+
+      <!-- CHAPTER 11 -->
+      <section class="chapter" id="ch-11">
+        <div class="ch-num">Chapter 11</div>
+        <h2>Telemetry, Privacy Controls &amp; Verification</h2>
+        <p>To improve the published detection rules against real evasions without ever collecting visitor data, hosts default to <code>telemetry: 2</code> and open an informational case (<code>host.telemetry-on</code>) at least 24 hours before the first transmission.</p>
+        <ul>
+          <li><strong>What is sent at level 2:</strong> Reduced syntax shapes (punctuation + fixed published keyword list in <code>SPEC.md</code> §6.11; all other words become <code>W</code>, digits become <code>9</code>), coarse daily rule hit/wrong ranges (<code>0</code>, <code>1-9</code>, <code>10-99</code>, <code>100+</code>), and a 5-field daily usage record (OS, version, rules update seq, web server kind, install-age bucket—no host ID).</li>
+          <li><strong>What is never read:</strong> Credential paths (<code>login</code>, <code>payment</code>, <code>second_step</code>, <code>password_reset</code>, <code>account_creation</code>), secret-named fields at any JSON depth, <code>Authorization</code>/<code>Set-Cookie</code>/secret headers, session &amp; secret cookies, uploaded files, and streamed/compressed bodies.</li>
+          <li><strong>Post-quantum sealing:</strong> Sealed in 3 fixed padded sizes using <code>ML-KEM-768 + X25519 + AES-256-GCM</code> to pinned <code>telemetry.pub</code> and sent unauthenticated by <code>wea-notify</code>.</li>
+          <li><strong>Audit the code yourself:</strong> Inspect the standalone standard-library Go packages <code>telemetry/shape</code>, <code>telemetry/batch</code>, and <code>telemetry/seal</code>.</li>
+        </ul>
+
+        <div class="code-wrap">
+          <div class="code-head"><span>Telemetry &amp; Miss Inspection Commands</span><button class="copy-btn" type="button">Copy</button></div>
+<pre># Inspect local shapes and rule performance ranges
+sudo wea-agent misses -dir /var/lib/wea-agent
+
+# Mark a false-positive refusal for review
+sudo wea-agent report -dir /var/lib/wea-agent -wrong &lt;case-id&gt;
+
+# Keep shapes locally only (level 1) or disable completely &amp; purge local telemetry files (level 0)
+sudo wea-agent settings -dir /var/lib/wea-agent telemetry 1
+sudo wea-agent settings -dir /var/lib/wea-agent telemetry 0</pre>
+        </div>
+      </section>
+
+      <!-- CHAPTER 12 -->
+      <section class="chapter" id="ch-12">
+        <div class="ch-num">Chapter 12</div>
+        <h2>Resource Limits, Performance Tuning &amp; Day-2 Operations</h2>
+        <p>Every binary is built stripped (<code>-s -w</code>), statically linked, and bounded by both Go soft heap limits (<code>GOMEMLIMIT</code>) and OS resource ceilings (Linux systemd cgroups with swap disabled; Windows Job Objects across <code>wea-frontdoor</code>, <code>wea-agent</code>, and <code>wea-notify</code>).</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Service / Setting</th><th>Default Cap / Value</th><th>Enforcement</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>wea-frontdoor</code></td><td>512 MiB RAM, 50% CPU (pooled H1/H2 I/O buffers)</td><td><code>GOMEMLIMIT</code> + systemd <code>MemoryMax</code>/<code>CPUQuota</code> (exposure 1.7 OK) / Windows Job Object</td></tr>
+              <tr><td><code>wea-agent</code></td><td>256 MiB RAM, 25% CPU</td><td><code>GOMEMLIMIT</code> + systemd cgroups / Windows Job Object</td></tr>
+              <tr><td><code>wea-notify</code></td><td>128 MiB RAM, 25% CPU</td><td><code>GOMEMLIMIT</code> + systemd cgroups / Windows Job Object</td></tr>
+              <tr><td><code>wea-attach</code> (Linux)</td><td>128 MiB RAM, 25% CPU (drift check every 30s)</td><td>systemd cgroups (exposure 1.9 OK)</td></tr>
+              <tr><td><code>wea-watch</code></td><td>100 MiB soft heap cap</td><td>In-process <code>debug.SetMemoryLimit(100 MiB)</code></td></tr>
+              <tr><td>Body hold / rolling window</td><td>1 MiB per request, 64 MiB total; 4 KiB rolling window</td><td>Bodies over hold limit stream without refusing traffic</td></tr>
+              <tr><td>Connection &amp; rate caps</td><td>100 conns/src, 4096 total conns, 1000 req/10s &amp; 20000 req/600s per src, 100 H2 streams</td><td>Configurable per site in signed pack; trusted networks/hops exempt</td></tr>
+              <tr><td>Case book &amp; retention</td><td>8,192 hit cases + 2,048 OS/host cases; 7-day retention</td><td>Counter-only updates batched &le;1 write / 30s</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Day-2 Operator CLI Cheat Sheet</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>Common Host Commands (Linux paths shown; Windows uses C:\ProgramData\wea-agent)</span><button class="copy-btn" type="button">Copy</button></div>
+<pre># Overall health, pack sequence, rules probation counts, and open cases
+sudo wea-agent status -dir /var/lib/wea-agent
+
+# View or change host settings (security-updates, reboot-preapproved, cve-lookup, rule-updates, telemetry)
+sudo wea-agent settings -dir /var/lib/wea-agent
+sudo wea-agent settings -dir /var/lib/wea-agent security-updates 2
+
+# Check release &amp; automated rule updates in force
+sudo wea-agent rules -dir /var/lib/wea-agent
+
+# Accept intentional host binary/key changes or new persistence items
+sudo wea-agent integrity -dir /var/lib/wea-agent -config /etc/wea-agent/agent.json -accept
+sudo wea-agent baseline -dir /var/lib/wea-agent -config /etc/wea-agent/agent.json -accept
+
+# Roll back an agent upgrade cleanly
+sudo wea-agent upgrade -dir /var/lib/wea-agent -rollback
+
+# Inspect frontdoor &amp; supervisor logs on Linux
+journalctl -u 'wea-frontdoor@*' -n 50 --no-pager
+journalctl -u wea-attach.service -o cat -n 50 --no-pager</pre>
+        </div>
+
+        <h3>Quick Troubleshooting</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Symptom / Case</th><th>Likely Cause</th><th>Resolution</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>pack.front-door-copy</code></td><td>Frontdoor rejected new pack or isn't running</td><td>Check <code>journalctl -u 'wea-frontdoor@*'</code>; ensure frontdoor binary version matches pack schema.</td></tr>
+              <tr><td><code>bypassed_until_operator</code></td><td>Frontdoor crashed twice inside bypass window</td><td>Fix underlying cause (OOM, missing TLS key), restart <code>wea-frontdoor@PORT</code>, then restart <code>wea-attach.service</code> or tap Return.</td></tr>
+              <tr><td><code>fail closed: wea_attach_guard</code></td><td><code>attach attach</code> failed on fail-closed host</td><td>Inspect <code>journalctl -u wea-attach.service</code>; verify <code>nftables</code> &amp; <code>/etc/protocols</code>. Emergency open: <code>nft delete table inet wea_attach_guard</code>.</td></tr>
+              <tr><td><code>chat_refused</code> / <code>token_rejected</code></td><td>Telegram bot token revoked or chat blocked</td><td>Update <code>WEA_TELEGRAM_BOT_TOKEN</code> in <code>notify.env</code> and restart <code>wea-notify</code>.</td></tr>
+              <tr><td>Windows HTTPS attach fails</td><td>Non-English Windows UI language for <code>netsh</code></td><td>Install/activate English language pack for system account or terminate TLS at an upstream balancer.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="manual-foot">
+        <div>© 2026 WAF.ad · Autonomous Web-Edge Defense · GNU AGPLv3 + Commercial</div>
+        <div class="links">
+          <a href="/">Home</a>
+          <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
+          <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/runbook.md" target="_blank" rel="noopener">Runbook</a>
+          <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/siem.md" target="_blank" rel="noopener">SIEM Guide</a>
+          <a href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('themeToggle');
+      const themeIcon = document.getElementById('themeIcon');
+
+      function applyTheme(next) {
+        root.setAttribute('data-theme', next);
+        const isLight = next === 'light';
+        themeIcon.innerHTML = isLight
+          ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+          : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
+      }
+      try {
+        const saved = localStorage.getItem('wafad-theme');
+        if (saved === 'light' || saved === 'dark') applyTheme(saved);
+      } catch (_) {}
+      themeBtn.addEventListener('click', () => {
+        const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        applyTheme(next);
+        try { localStorage.setItem('wafad-theme', next); } catch (_) {}
+      });
+
+      document.getElementById('printBtn').addEventListener('click', () => window.print());
+
+      const sidebar = document.getElementById('manualSidebar');
+      const tocToggle = document.getElementById('tocToggle');
+      tocToggle.addEventListener('click', () => {
+        const open = sidebar.classList.toggle('open');
+        tocToggle.setAttribute('aria-expanded', String(open));
+      });
+      sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => {
+        sidebar.classList.remove('open');
+        tocToggle.setAttribute('aria-expanded', 'false');
+      }));
+
+      /* OS tabs inside code blocks */
+      document.querySelectorAll('[data-os-group]').forEach(wrap => {
+        const tabs = wrap.querySelectorAll('.os-tab');
+        const panes = wrap.querySelectorAll('.os-pane');
+        tabs.forEach(tab => {
+          tab.addEventListener('click', () => {
+            const os = tab.dataset.os;
+            tabs.forEach(t => t.classList.toggle('active', t === tab));
+            panes.forEach(p => p.classList.toggle('active', p.dataset.os === os));
+          });
+        });
+      });
+
+      /* Copy buttons */
+      document.querySelectorAll('.code-wrap .copy-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const wrap = btn.closest('.code-wrap');
+          const pre = wrap.querySelector('pre.active') || wrap.querySelector('pre');
+          if (!pre) return;
+          try {
+            await navigator.clipboard.writeText(pre.textContent);
+            btn.textContent = 'Copied';
+            btn.classList.add('copied');
+            setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+          } catch (_) {}
+        });
+      });
+
+      /* Instant chapter search/filter */
+      const searchInput = document.getElementById('manualSearch');
+      const searchMeta = document.getElementById('searchMeta');
+      const chapters = Array.from(document.querySelectorAll('section.chapter'));
+      const tocItems = Array.from(document.querySelectorAll('#tocList li'));
+      searchInput.addEventListener('input', () => {
+        const q = searchInput.value.trim().toLowerCase();
+        let shown = 0;
+        chapters.forEach((sec, idx) => {
+          const match = !q || sec.textContent.toLowerCase().includes(q);
+          sec.classList.toggle('filtered-out', !match);
+          if (tocItems[idx]) tocItems[idx].classList.toggle('hidden', !match);
+          if (match) shown++;
+        });
+        searchMeta.textContent = q ? `${shown} of ${chapters.length} chapters match` : `${chapters.length} chapters`;
+      });
+
+      /* Scroll spy */
+      const tocLinks = Array.from(document.querySelectorAll('#tocList a'));
+      if ('IntersectionObserver' in window) {
+        const obs = new IntersectionObserver(entries => {
+          entries.forEach(e => {
+            if (!e.isIntersecting) return;
+            const id = '#' + e.target.id;
+            tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+          });
+        }, { rootMargin: '-84px 0px -70% 0px', threshold: 0 });
+        chapters.forEach(c => obs.observe(c));
+      }
+    })();
+  </script>
+</body>
+</html>

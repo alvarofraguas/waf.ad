@@ -78,7 +78,7 @@
         "description": "Pare-feu applicatif web (WAF) autonome natif sur l'hôte avec confinement, analyse de posture et correctifs pour serveurs web Linux et Windows. Sans proxy cloud, sans module de serveur web, packs de politiques signés hors ligne en ed25519 et restauration en un geste sur Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
-        "softwareVersion": "1.0.0-beta.10",
+        "softwareVersion": "1.0.0-beta.11",
         "softwareRequirements": "Debian 12, Ubuntu 22.04/24.04 LTS, RHEL/AlmaLinux/Rocky 9, or Windows Server 2019/2022/2025",
         "programmingLanguage": "Go",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -101,7 +101,9 @@
           "Mises à jour de sécurité simulées depuis le gestionnaire de paquets de l'hôte et Windows Update (apt, dnf, winget, .msu signés) avec retour arrière, et redémarrage uniquement sur autorisation",
           "Analyse de posture en lecture seule sur 10 types de constats avec correctifs réversibles et opérations de fichiers ancrées à la racine du site",
           "Brouillons optionnels de correctif de code sur un seul fichier avec Ollama sous garde-fous stricts, listes de refus statiques, vérification syntaxique native, rejeu bénin et retour arrière sur 10 minutes",
-          "Approbations par boutons Telegram sur liste autorisée (Mode 0 Approbation / Mode 1 Auto avec retour arrière) et superviseur indépendant fail-closed ou fail-open"
+          "Approbations par boutons Telegram sur liste autorisée (Mode 0 Approbation / Mode 1 Auto avec retour arrière) et superviseur indépendant fail-closed ou fail-open",
+          "Échange de clés hybride post-quantique TLS 1.3 (X25519MLKEM768) et télémétrie scellée ML-KEM-768 + X25519, avec application de tls-min par pack signé (TLS 1.2 AEAD+PFS ou TLS 1.3 uniquement) et compilations FIPS 140-3 en pur Go optionnelles (WEA_FIPS=1)",
+          "Contrôles PCI DSS v4.0.1 et hôtes réglementés : masquage intégré des PAN par algorithme de Luhn, mode anneau sans charge utile (ring-payload: 0), détection en flux de l'altération des scripts et en-têtes de sécurité sur les pages de paiement (response.payment-tamper), et blocage chirurgical de chemin corrélé à l'anneau (page-hold) ou arrêt strict fail-closed"
         ]
       }
     ]
@@ -345,9 +347,9 @@
     }
     .nav-links .menu-panel a::after { display: none; }
     .nav-links .menu-panel .only-mobile { display: none; }
-    .menu-panel a[aria-current="page"] { background: var(--indigo-soft); color: var(--ink-strong); }
+    .menu-panel a[aria-current="page"] { background: var(--indigo-dim); color: var(--ink-strong); }
     .menu-panel .code {
-      font-family: var(--mono);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
@@ -360,7 +362,7 @@
       border-radius: var(--r-sm);
       background: var(--surface);
       border: 1px solid var(--line);
-      font-family: var(--mono);
+      font-family: var(--font-mono);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
@@ -369,7 +371,7 @@
     @media (hover: hover) and (pointer: fine) {
       .nav-menu > summary:hover { color: var(--ink-strong); }
       .lang-switch > summary:hover { border-color: var(--line-strong); color: var(--ink-strong); }
-      .menu-panel a:hover { background: var(--indigo-soft); color: var(--ink-strong); }
+      .menu-panel a:hover { background: var(--indigo-dim); color: var(--ink-strong); }
     }
 
     /* Buttons (Emil Kowalski press feedback + taste-skill step) */
@@ -934,6 +936,9 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 16px;
     }
+    .cap-grid.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
     .cap-card {
       background: var(--surface);
       border: 1px solid var(--line);
@@ -1363,14 +1368,14 @@
       .nav-links .menu-panel .menu-langs a {
         flex: 1;
         justify-content: center;
-        font-family: var(--mono);
+        font-family: var(--font-mono);
         font-size: 12px;
         letter-spacing: 0.04em;
       }
       .hero { min-height: auto; padding: 32px 0 44px; }
       .stage-3d-wrap { height: 210px; }
       .facts-row { grid-template-columns: 1fr; gap: 10px; }
-      .cap-grid, .form-row { grid-template-columns: 1fr; }
+      .cap-grid, .cap-grid.cols-2, .form-row { grid-template-columns: 1fr; }
       .fam-grid { grid-template-columns: 1fr; }
       .feed-row { grid-template-columns: 60px minmax(0, 1fr); row-gap: 3px; }
       .feed-rule { grid-column: 2; }
@@ -1409,6 +1414,7 @@
             <a href="#model">Modèle IA</a>
             <a href="#siem">SIEM</a>
             <a href="#scope">Périmètre</a>
+            <a class="only-mobile" href="/manual/">Manuel</a>
             <a class="only-mobile" href="#compare">Comparer</a>
             <a class="only-mobile" href="#quickstart">Installer</a>
             <a class="only-mobile" href="#licensing">Licences</a>
@@ -1421,6 +1427,7 @@
             </div>
           </div>
         </details>
+        <a href="/manual/">Manuel</a>
         <a href="#compare">Comparer</a>
         <a href="#licensing">Licences</a>
       </nav>
@@ -1468,12 +1475,12 @@
           </div>
           <div class="facts-row">
             <div>
-              <div class="fact-num">16<span> familles</span></div>
-              <div class="fact-lbl">de règles d'attaque signées dans <code>core.json</code></div>
+              <div class="fact-num">1331<span> règles</span></div>
+              <div class="fact-lbl">motifs signés répartis en 16 familles dans <code>core.json</code></div>
             </div>
             <div>
               <div class="fact-num">1<span> dép. ext.</span></div>
-              <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code></div>
+              <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
               <div class="fact-num">0<span> cloud</span></div>
@@ -1666,7 +1673,7 @@
       <div class="wrap">
         <div class="sec-head">
           <div class="sec-kicker">Disponible dès aujourd'hui</div>
-          <h2>Six couches de défense déterministes sur un même hôte.</h2>
+          <h2>Neuf couches de défense déterministes sur un même hôte.</h2>
           <p class="sec-desc">Chaque comportement ci-dessous est implémenté, testé sur des jeux d'essai hors ligne et piloté uniquement par des packs signés vérifiés.</p>
         </div>
 
@@ -1674,7 +1681,7 @@
           <article class="cap-card">
             <span class="cap-num">01 / PROXY EN BORDURE</span>
             <h3>Réécriture HTTP/1.1 &amp; H2 à parseur unique</h3>
-            <p>Rejette le cadrage ambigu, les hôtes incohérents et les CR/LF décodés ; analyse les copies brutes et normalisées face au pack de règles signé et contrôles structurels de chemin ; durcit les réponses par règles signées.</p>
+            <p>Rejette le cadrage ambigu, les hôtes incohérents et les CR/LF décodés ; normalise le double encodage pourcentage, l'UTF-8 surlong et les séquences d'échappement hexadécimales/octales en requête et corps avant d'analyser les copies brutes et repliées face aux règles signées et aux contrôles structurels.</p>
             <div class="cap-tags">
               <span class="tag-mono">csp-strict</span>
               <span class="tag-mono">error-generic</span>
@@ -1683,9 +1690,9 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">02 / TÉLÉMÉTRIE</span>
+            <span class="cap-num">02 / CORRÉLATION</span>
             <h3>Corrélation HTTP vers OS sur 10 s</h3>
-            <p>Corrèle les enregistrements de requêtes en mémoire partagée de <code>frontdoor</code> avec <code>auditd</code> en lecture seule, Sysmon et 6 lecteurs locaux d'audit BDD (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle).</p>
+            <p>Corrèle les enregistrements de requêtes en mémoire partagée de <code>frontdoor</code> avec <code>auditd</code> en lecture seule, Sysmon et 6 lecteurs locaux d'audit BDD (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle), avec prise en charge du blocage chirurgical par chemin corrélé à l'anneau ou de l'arrêt strict de service.</p>
             <div class="cap-tags">
               <span class="tag-mono">block_ip</span>
               <span class="tag-mono">quarantine</span>
@@ -1733,6 +1740,39 @@
               <span class="tag-mono">boot-guard.nft</span>
               <span class="tag-mono">Windows CNG</span>
               <span class="tag-mono">IPv4 + IPv6</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">07 / CRYPTOGRAPHIE POST-QUANTIQUE</span>
+            <h3>Échange hybride PQ &amp; FIPS 140-3</h3>
+            <p>Go 1.26 active par défaut TLS 1.3 hybride post-quantique (<code>X25519MLKEM768</code>) ; <code>tls-min: 13</code> dans le pack signé impose TLS 1.3 à chaque négociation (ou <code>12</code> pour TLS 1.2 AEAD+PFS uniquement). La télémétrie est scellée avec <code>ML-KEM-768 + X25519</code>, et <code>WEA_FIPS=1</code> produit des binaires statiques FIPS 140-3 en pur Go.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">X25519MLKEM768</span>
+              <span class="tag-mono">tls-min: 12 / 13</span>
+              <span class="tag-mono">GOFIPS140</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">08 / ENVIRONNEMENTS RÉGLEMENTÉS &amp; PCI DSS v4.0.1</span>
+            <h3>Intégrité de paiement &amp; CDE sans charge utile</h3>
+            <p>Masquage intégré des PAN par algorithme de Luhn et <code>ring-payload: 0</code> pour ne conserver en mémoire aucun octet de chaîne de requête ou de corps. Sur les routes marquées <code>payment</code>, l'inventaire en flux des balises <code>&lt;script&gt;</code> et les empreintes d'en-têtes de sécurité détectent toute altération (exigences 6.4.3 &amp; 11.6.1), et <code>page-hold: 0</code> impose l'arrêt fail-closed du service.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">ring-payload: 0</span>
+              <span class="tag-mono">payment-tamper</span>
+              <span class="tag-mono">page-hold: 0</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">09 / EMPREINTE BORNÉE</span>
+            <h3>Binaires statiques allégés &amp; plafonds stricts</h3>
+            <p>Binaires Go 1.26 allégés (<code>-s -w</code>) avec tampons HTTP/1.1 &amp; H2 mutualisés, limites souples de tas (<code>GOMEMLIMIT</code>), cgroups systemd sous Linux (<code>MemoryMax</code>, <code>CPUQuota</code>) et Windows Job Objects sur <code>frontdoor</code>, <code>agent</code> et <code>notify</code>.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">GOMEMLIMIT</span>
+              <span class="tag-mono">cgroups / Job Objects</span>
+              <span class="tag-mono">E/S mutualisées</span>
             </div>
           </article>
         </div>
@@ -1825,20 +1865,11 @@
           </article>
 
           <article class="cap-card">
-            <span class="cap-num">06 / S&#39;IL EST ÉTEINT OU EN PANNE</span>
-            <h3>La protection ne change pas</h3>
-            <p>Sans clé, le modèle est éteint. La détection, le blocage et les alertes fonctionnent de la même façon, et un modèle de texte fixe remplace la note. Une réponse qui échoue au filtre est écartée de la même manière.</p>
+            <span class="cap-num">06 / OPTIONNEL &amp; VOTRE POINT D&#39;ACCÈS</span>
+            <h3>Éteint sans clé ; HTTPS vers votre point d&#39;accès</h3>
+            <p>Sans clé, le modèle est éteint : la détection, le blocage et les alertes fonctionnent à l&#39;identique avec un texte fixe. Une fois activé, les appels partent en HTTPS vers le point d&#39;accès d&#39;Ollama avec votre propre clé dans le fichier d&#39;environnement du notificateur, en ne transmettant que le nom de l&#39;hôte, l&#39;adresse source du cas et des champs typés.</p>
             <div class="cap-tags">
               <span class="tag-mono">optionnel</span>
-              <span class="tag-mono">texte fixe</span>
-            </div>
-          </article>
-
-          <article class="cap-card">
-            <span class="cap-num">07 / OÙ VONT LES DONNÉES</span>
-            <h3>Au point d&#39;accès que vous configurez</h3>
-            <p>Par défaut, c&#39;est le service cloud d&#39;Ollama avec votre propre clé, conservée dans le fichier d&#39;environnement du notificateur. L&#39;appel contient le nom de l&#39;hôte et l&#39;adresse source du cas, et rien d&#39;autre sur vos visiteurs.</p>
-            <div class="cap-tags">
               <span class="tag-mono">votre clé</span>
               <span class="tag-mono">HTTPS uniquement</span>
             </div>
@@ -1856,7 +1887,7 @@
           <p class="sec-desc">WAF.ad peut écrire ses événements dans des fichiers sur l&#39;hôte. Le collecteur de logs que vous utilisez déjà les envoie vers Elastic, Splunk, Wazuh ou un serveur syslog. WAF.ad n&#39;ouvre aucune connexion lui-même.</p>
         </div>
 
-        <div class="cap-grid">
+        <div class="cap-grid cols-2">
           <article class="cap-card">
             <span class="cap-num">01 / CE QUI EST ÉCRIT</span>
             <h3>Les cas, les correspondances et, si vous le voulez, toutes les requêtes</h3>
@@ -2006,6 +2037,27 @@
                 <td>Console fournisseur</td>
                 <td>Généralement une console éditeur</td>
               </tr>
+              <tr>
+                <td>TLS post-quantique &amp; compilations FIPS 140-3</td>
+                <td class="col-waf">TLS 1.3 <code>X25519MLKEM768</code>, <code>tls-min: 12/13</code> &amp; <code>WEA_FIPS=1</code></td>
+                <td>Dépend du serveur web / OpenSSL</td>
+                <td>Bordure fournisseur uniquement</td>
+                <td>Non applicable</td>
+              </tr>
+              <tr>
+                <td>Contrôles paiement &amp; CDE PCI DSS v4.0.1</td>
+                <td class="col-waf">Masquage PAN Luhn, <code>ring-payload: 0</code> &amp; <code>payment-tamper</code></td>
+                <td>Règles personnalisées uniquement</td>
+                <td>Option payante / balise JS</td>
+                <td>Non applicable</td>
+              </tr>
+              <tr>
+                <td>Plafonds de ressources &amp; empreinte sur l'hôte</td>
+                <td class="col-waf"><code>GOMEMLIMIT</code> + cgroups Linux / Windows Job Objects</td>
+                <td>Partage la mémoire du serveur web</td>
+                <td>Hors hôte</td>
+                <td>Agent hôte (variable)</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -2055,7 +2107,7 @@
               <div class="qs-num">3</div>
               <div>
                 <h4>Démarrage ordonné avec contrôle d'état</h4>
-                <p>S'attache de façon transparente, vérifie la santé HTTP/HTTPS locale et l'auto-intégrité des binaires, puis démarre <code>wea-notify</code> uniquement une fois chaque contrôle réussi.</p>
+                <p>S'attache de façon transparente, vérifie la santé HTTP/HTTPS locale et l'auto-intégrité des binaires, puis démarre <code>wea-notify</code> uniquement une fois chaque contrôle réussi. Consultez le <a href="/manual/" style="color:var(--indigo);text-decoration:underline">Manuel opérateur</a> complet pour la signature des packs, le durcissement PCI DSS v4.0.1, le transfert SIEM et l'exploitation de flotte.</p>
               </div>
             </div>
           </div>
@@ -2244,6 +2296,7 @@
         <div class="foot-copy">© 2026 WAF.ad · Défense autonome en bordure web · GNU AGPLv3 + Commercial</div>
       </div>
       <div class="foot-links">
+        <a href="/manual/">Manuel opérateur</a>
         <a href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
         <a href="https://github.com/alvarofraguas/waf.ad/blob/main/deploy/README.md" target="_blank" rel="noopener">Guide de déploiement</a>
