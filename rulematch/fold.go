@@ -33,9 +33,10 @@ func foldSpace(c byte) bool {
 // pattern has to be found in it as anywhere else. Up to the first "/*" the
 // two foldings of a stream are the same bytes.
 type folder struct {
-	space bool // the last byte written was the space of a collapsed run
-	slash bool // the last byte written was a "/"
-	keep  bool // comments are kept
+	space    bool // the last byte written was the space of a collapsed run
+	slash    bool // the last byte written was a "/"
+	keep     bool // comments are kept
+	unescape bool // decode printable-ASCII \xHH and \ooo string escapes (query/body)
 }
 
 // commentOpen is what the two foldings differ on.
@@ -45,7 +46,7 @@ var commentOpen = []byte("/*")
 // illegal 2/3/4-byte encodings of 0x00..0x7F) or printable-ASCII string escape
 // (\x20..\x7E, \040..\176) starting at src[0]. needMore is true when final is
 // false and src holds an incomplete prefix that could still complete a sequence.
-func decodeFoldedEscape(src []byte, final bool) (b byte, step int, needMore bool) {
+func decodeFoldedEscape(src []byte, unescape, final bool) (b byte, step int, needMore bool) {
 	c := src[0]
 	switch c {
 	case 0xC0, 0xC1:
@@ -85,6 +86,9 @@ func decodeFoldedEscape(src []byte, final bool) (b byte, step int, needMore bool
 			}
 		}
 	case '\\':
+		if !unescape {
+			return 0, 0, false
+		}
 		if len(src) < 2 {
 			return 0, 0, !final
 		}
@@ -139,8 +143,8 @@ func (f *folder) fold(dst, src []byte, final bool) ([]byte, int) {
 	for i < len(src) {
 		c := src[i]
 		step := 1
-		if c == '\\' || c == 0xC0 || c == 0xC1 || c == 0xE0 || c == 0xF0 {
-			b, n, more := decodeFoldedEscape(src[i:], final)
+		if (f.unescape && c == '\\') || c == 0xC0 || c == 0xC1 || c == 0xE0 || c == 0xF0 {
+			b, n, more := decodeFoldedEscape(src[i:], f.unescape, final)
 			if more {
 				return dst, i
 			}
@@ -247,9 +251,23 @@ func FoldBytes(dst, src []byte) []byte {
 	return dst
 }
 
+// FoldStringBytes folds a query or body value, also decoding printable-ASCII
+// backslash octal (\040..\176) and hex (\x20..\x7E) string escapes.
+func FoldStringBytes(dst, src []byte) []byte {
+	f := folder{unescape: true}
+	dst, _ = f.fold(dst, src, true)
+	return dst
+}
+
 // FoldKept folds a complete value with its comments kept.
 func FoldKept(dst, src []byte) []byte {
 	f := folder{keep: true}
+	dst, _ = f.fold(dst, src, true)
+	return dst
+}
+
+func foldKeptString(dst, src []byte) []byte {
+	f := folder{keep: true, unescape: true}
 	dst, _ = f.fold(dst, src, true)
 	return dst
 }

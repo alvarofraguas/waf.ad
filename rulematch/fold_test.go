@@ -75,6 +75,12 @@ func TestFoldBytes(t *testing.T) {
 		{"overlong utf8 3-byte ascii", "\xe0\x81\xa7et", "get"},
 		{"overlong utf8 4-byte ascii", "\xf0\x80\x81\xa7et", "get"},
 		{"valid utf8 preserved", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"},
+	} {
+		if got := string(FoldBytes(nil, []byte(c.in))); got != c.want {
+			t.Errorf("%s: fold(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+	for _, c := range []struct{ name, in, want string }{
 		{"octal escape printable ascii", "__glo\\142als__", "__globals__"},
 		{"octal escape uppercase folded", "__\\107LOBALS__", "__globals__"},
 		{"octal escape non-printable kept", "a\\000b\\177c", "a\\000b\\177c"},
@@ -83,8 +89,8 @@ func TestFoldBytes(t *testing.T) {
 		{"hex escape non-printable kept", "a\\x00b\\x1fc\\x7fd", "a\\x00b\\x1fc\\x7fd"},
 		{"windows path not an escape", `C:\Users\admin\file.txt`, `c:\users\admin\file.txt`},
 	} {
-		if got := string(FoldBytes(nil, []byte(c.in))); got != c.want {
-			t.Errorf("%s: fold(%q) = %q, want %q", c.name, c.in, got, c.want)
+		if got := string(FoldStringBytes(nil, []byte(c.in))); got != c.want {
+			t.Errorf("%s: FoldStringBytes(%q) = %q, want %q", c.name, c.in, got, c.want)
 		}
 	}
 }
