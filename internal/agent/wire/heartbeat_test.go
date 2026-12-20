@@ -160,3 +160,34 @@ func FuzzDecodeReport(f *testing.F) {
 		}
 	})
 }
+
+func TestReportSourceSignals(t *testing.T) {
+	h := wiretest.Heartbeat(host)
+	body, err := wire.EncodeReport(wire.Report{
+		Heartbeat: &h,
+		Sources: []wire.SourceSignal{
+			{IP: "203.0.113.9", Rule: "sqli.union", Hits: 5},
+			{IP: "2001:db8::1", Rule: "exec.shell", Hits: 1, Severe: true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := wire.DecodeReport(body)
+	if err != nil || len(r.Sources) != 2 || !r.Sources[1].Severe {
+		t.Fatalf("round trip: %+v err=%v", r, err)
+	}
+
+	for name, sigs := range map[string][]wire.SourceSignal{
+		"bad ip":     {{IP: "not-an-ip", Rule: "sqli.union", Hits: 1}},
+		"mapped v6":  {{IP: "::ffff:203.0.113.9", Rule: "sqli.union", Hits: 1}},
+		"zoned v6":   {{IP: "fe80::1%eth0", Rule: "sqli.union", Hits: 1}},
+		"zero hits":  {{IP: "203.0.113.9", Rule: "sqli.union", Hits: 0}},
+		"empty rule": {{IP: "203.0.113.9", Rule: "", Hits: 1}},
+		"duplicate":  {{IP: "203.0.113.9", Rule: "a", Hits: 1}, {IP: "203.0.113.9", Rule: "b", Hits: 2}},
+	} {
+		if _, err := wire.EncodeReport(wire.Report{Sources: sigs}); !errors.Is(err, wire.ErrDropped) {
+			t.Errorf("%s: got %v, want ErrDropped", name, err)
+		}
+	}
+}

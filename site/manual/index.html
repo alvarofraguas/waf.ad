@@ -3,12 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WAF.ad Operator Manual — Installation, Signed Packs, PCI DSS v4.0.1 &amp; Operations</title>
-  <meta name="description" content="Complete operator manual for WAF.ad: architecture, Linux and Windows installation, load balancers, offline ed25519 packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, telemetry, and day-2 operations." />
+  <title>WAF.ad Operator Manual — Installation, Signed Packs, PCI DSS v4.0.1, Firewalls &amp; Operations</title>
+  <meta name="description" content="Complete operator manual for WAF.ad: architecture, Linux and Windows installation, load balancers, offline ed25519 packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, multi-firewall perimeter integration (FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point), telemetry, and day-2 operations." />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/manual/" />
-  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-light-48x48.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" media="(prefers-color-scheme: dark)" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
 
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://waf.ad/manual/" />
@@ -31,10 +38,10 @@
         "@type": "TechArticle",
         "@id": "https://waf.ad/manual/#article",
         "headline": "WAF.ad Operator Manual",
-        "description": "Complete operational documentation for WAF.ad covering architecture, installation, load balancers, offline signed packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, telemetry, and tuning.",
+        "description": "Complete operational documentation for WAF.ad covering architecture, installation, load balancers, offline signed packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, perimeter firewall integration (FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point), telemetry, and tuning.",
         "url": "https://waf.ad/manual/",
         "inLanguage": "en",
-        "dateModified": "2026-12-19",
+        "dateModified": "2026-12-20",
         "publisher": {
           "@type": "Organization",
           "name": "WAF.ad",
@@ -455,7 +462,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input id="manualSearch" type="search" placeholder="Filter chapters &amp; keywords..." aria-label="Filter manual chapters" />
       </div>
-      <div class="search-meta" id="searchMeta">12 chapters</div>
+      <div class="search-meta" id="searchMeta">13 chapters</div>
       <div class="toc-title">Table of Contents</div>
       <ul class="toc-list" id="tocList">
         <li><a href="#ch-1"><span class="num">01</span>Architecture &amp; Privileges</a></li>
@@ -468,8 +475,9 @@
         <li><a href="#ch-8"><span class="num">08</span>Containment &amp; Cases</a></li>
         <li><a href="#ch-9"><span class="num">09</span>Posture, Patching &amp; Fixes</a></li>
         <li><a href="#ch-10"><span class="num">10</span>SIEM &amp; Fleet Watcher</a></li>
-        <li><a href="#ch-11"><span class="num">11</span>Telemetry &amp; Privacy</a></li>
-        <li><a href="#ch-12"><span class="num">12</span>Limits, Tuning &amp; Day-2 Ops</a></li>
+        <li><a href="#ch-11"><span class="num">11</span>Perimeter Firewalls</a></li>
+        <li><a href="#ch-12"><span class="num">12</span>Telemetry &amp; Privacy</a></li>
+        <li><a href="#ch-13"><span class="num">13</span>Limits, Tuning &amp; Day-2 Ops</a></li>
       </ul>
     </aside>
 
@@ -482,7 +490,7 @@
           <span class="meta-chip"><strong>Toolchain:</strong> Go 1.26.12</span>
           <span class="meta-chip"><strong>Core pack:</strong> 1,351 signed patterns · 16 families</span>
           <span class="meta-chip"><strong>Platforms:</strong> Debian 12 · Ubuntu 22/24 · RHEL 9 · Windows Server 2019–2025</span>
-          <span class="meta-chip"><strong>Updated:</strong> 2026-12-19</span>
+          <span class="meta-chip"><strong>Updated:</strong> 2026-12-20</span>
         </div>
       </header>
 
@@ -1005,12 +1013,121 @@ sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
         <p>Import the ready-made 10-chart dashboard from <code>docs/siem-kibana-dashboard.ndjson</code> into Kibana 8.9+ / 9. No line ever contains request headers, cookies, query strings, or request/response bodies.</p>
 
         <h3>Fleet Watcher (<code>wea-watch</code>)</h3>
-        <p>Run standalone <code>wea-watch</code> on a management server to monitor fleet liveness. Each host's <code>wea-notify</code> sends a 1-minute outbound mTLS heartbeat reporting version, binary hash, pack sequence, exec-feed/DB-audit health, bypass state, open case counts, integrity state, and Telegram bot health (<code>token_rejected</code> / <code>chat_refused</code>). Client certificates renew automatically 30 days before their 365-day expiry via <code>POST /v1/renew</code>; 3 missed heartbeats trigger a <code>silent</code> alert via the watcher's own Telegram bot.</p>
+        <p>Run standalone <code>wea-watch</code> on a management server to monitor fleet liveness. Each host's <code>wea-notify</code> sends a 1-minute outbound mTLS heartbeat reporting version, binary hash, pack sequence, exec-feed/DB-audit health, bypass state, open case counts, integrity state, and Telegram bot health (<code>token_rejected</code> / <code>chat_refused</code>). Client certificates renew automatically 30 days before their 365-day expiry via <code>POST /v1/renew</code>; 3 missed heartbeats trigger a <code>silent</code> alert via the watcher's own Telegram bot. Pass <code>-event-log</code> to write fleet condition (<code>wafad.watch</code>) and perimeter ban (<code>wafad.ban</code>) ECS lines to <code>/var/lib/wea-watch/events.jsonl</code> while host logs continue shipping directly from each web server to your SIEM.</p>
       </section>
 
       <!-- CHAPTER 11 -->
       <section class="chapter" id="ch-11">
         <div class="ch-num">Chapter 11</div>
+        <h2>Perimeter Firewall Integration (<code>wea-watch</code>)</h2>
+        <p>When your web servers are enrolled with <code>wea-watch</code>, confirmed attacker IPs can be automatically pushed or fed to your perimeter firewalls so repeat attackers are dropped at line rate before reaching your web tier. <code>wea-frontdoor</code> and root <code>wea-agent</code> remain network-isolated; unprivileged <code>wea-notify</code> forwards only compact <code>(ip, rule, hits, severe)</code> signals over the existing mTLS check-in channel (never headers, paths, or observe-only hits).</p>
+
+        <h3>Built-in Self-DoS Guardrails</h3>
+        <ul>
+          <li><strong>Fleet threshold + instant containment ban:</strong> Non-severe rejected hits promote after <code>threshold</code> hits (default <code>5</code>) within <code>window</code> (default <code>15m</code>) across the fleet. Severe containment events (<code>block_ip</code>, <code>quarantine</code>, <code>kill_child</code>, <code>hold_service</code>) wake an immediate out-of-band report and ban on 1 hit.</li>
+          <li><strong>Automatic TTL expiry &amp; firewall-sized capacity cap:</strong> Bans expire after <code>ttl</code> (default <code>1h</code>). Set <code>max_bans</code> in <code>firewall.json</code> or <code>WEA_WATCH_MAX_BANS</code> from <code>1</code> to <code>500,000</code> (default <code>4,096</code> for small routers; e.g. <code>50,000–150,000</code> for enterprise FortiGate/Palo Alto/x86 OPNsense). Mixed fleets can also append <code>?limit=N</code> to any feed URL so branch routers pull only the top <code>N</code> highest-priority bans.</li>
+          <li><strong>Protected ranges &amp; allowlist:</strong> Loopback, link-local, multicast, unspecified, and RFC1918/CGNAT/ULA private ranges are refused by default (<code>allow_private: false</code>), plus operator <code>allowlist</code> CIDRs for office, CDN, and load-balancer IPs.</li>
+        </ul>
+
+        <h3>Supported Firewall Brands</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Firewall / Platform</th><th>Native Pull Feed (Zero Plugins)</th><th>Real-Time Push Driver</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>FortiGate (FortiOS)</strong></td><td>External Threat Feed (IP Address)</td><td>FortiOS REST Monitor API (<code>banned/add_users</code> + <code>expiry</code>)</td></tr>
+              <tr><td><strong>Palo Alto (PAN-OS)</strong></td><td>External Dynamic List (EDL)</td><td>Signed <code>webhook</code> / Panorama automation</td></tr>
+              <tr><td><strong>OPNsense</strong></td><td><code>URL Table (IPs)</code> alias</td><td><code>alias_util</code> REST API (live <code>pf</code> table add/delete)</td></tr>
+              <tr><td><strong>pfSense (CE &amp; Plus)</strong></td><td><code>URL Table (IPs)</code> alias or <code>pfBlockerNG</code></td><td>Signed <code>webhook</code></td></tr>
+              <tr><td><strong>MikroTik (RouterOS v7)</strong></td><td>Scheduled <code>/tool fetch</code> &rarr; <code>address-list</code></td><td>RouterOS v7 REST API (IPv4 &amp; IPv6 + native <code>timeout</code>)</td></tr>
+              <tr><td><strong>Cisco Firepower (FTD/FMC)</strong></td><td>Security Intelligence Network Feed</td><td>Signed <code>webhook</code></td></tr>
+              <tr><td><strong>Sophos Firewall (SFOS)</strong></td><td>Third-Party Threat Feed</td><td>Signed <code>webhook</code></td></tr>
+              <tr><td><strong>Check Point</strong></td><td>External IoC Feed (<code>ioc_feeds</code>)</td><td>Signed <code>webhook</code></td></tr>
+              <tr><td><strong>Cloudflare / AWS WAF / <code>nftables</code> / SOAR</strong></td><td><code>/v1/feed/ips.txt</code> or <code>/v1/feed/bans.json</code></td><td>HMAC-SHA256 Signed JSON Webhook (<code>X-WAFAD-Signature-256</code>)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Configure <code>wea-watch</code></h3>
+        <p>For pull feeds only, export <code>WEA_WATCH_FEED_TOKEN</code> (works with every brand above with zero config file). Use <code>-feed-listen</code> if an appliance requires TLS 1.2 or a separate management interface. For allowlists and real-time REST push, pass <code>-firewall /etc/wea-watch/firewall.json</code> (keep credentials in environment variables via <code>*_env</code> keys):</p>
+
+        <div class="code-wrap">
+          <div class="code-head"><span>/etc/wea-watch/firewall.json &amp; Service Command</span><button class="copy-btn" type="button">Copy</button></div>
+<pre>{
+  "threshold": 5, "window": "15m", "ttl": "1h", "max_bans": 4096,
+  "allowlist": ["198.51.100.10", "203.0.113.0/28"],
+  "feed_user": "wafad", "feed_token_env": "WEA_WATCH_FEED_TOKEN",
+  "targets": [
+    {"name": "hq-fg",  "kind": "fortigate", "url": "https://10.0.0.1", "vdom": "root", "token_env": "FG_TOKEN", "ca_file": "/etc/wea-watch/fg-ca.crt"},
+    {"name": "dmz-opn","kind": "opnsense",  "url": "https://10.0.0.2", "alias": "wafad_blocked", "api_key_env": "OPN_KEY", "api_secret_env": "OPN_SECRET"},
+    {"name": "edge-mt","kind": "mikrotik",  "url": "https://10.0.0.3", "list": "wafad_blocked", "username": "wafad-api", "password_env": "MT_PASS"},
+    {"name": "hook",   "kind": "webhook",   "url": "https://hooks.internal/wafad", "token_env": "WH_TOKEN", "hmac_secret_env": "WH_HMAC"}
+  ]
+}
+
+# Run watcher with TLS 1.2+ feed listener, firewall push, and ECS event log:
+wea-watch serve -dir /var/lib/wea-watch -listen 10.0.0.6:8444 \
+  -feed-listen 10.0.0.6:8445 -firewall /etc/wea-watch/firewall.json -event-log
+
+# Operator CLI: inspect, manually ban, or unban
+wea-watch bans  -dir /var/lib/wea-watch
+wea-watch ban   -dir /var/lib/wea-watch -ip 203.0.113.9 -ttl 2h -firewall /etc/wea-watch/firewall.json
+wea-watch unban -dir /var/lib/wea-watch -ip 203.0.113.9 -firewall /etc/wea-watch/firewall.json</pre>
+        </div>
+
+        <p>Authenticated pull endpoints (HTTP Basic Auth or <code>Authorization: Bearer</code>, strong <code>ETag</code> + <code>304 Not Modified</code>): <code>/v1/feed/ips.txt</code> (IPv4+IPv6), <code>/v1/feed/ipv4.txt</code>, <code>/v1/feed/ipv6.txt</code>, and <code>/v1/feed/bans.json</code>.</p>
+
+        <h3>Brand-by-Brand Setup</h3>
+        <div class="callout">
+          <strong>Full copy-paste commands:</strong> Every brand's complete UI + CLI setup (including FortiOS CLI, MikroTik RouterOS script, Check Point <code>ioc_feeds</code>, and Python HMAC verification) is also maintained in <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/firewalls.md" target="_blank" rel="noopener">docs/firewalls.md</a>.
+        </div>
+
+        <h4>1. FortiGate (FortiOS)</h4>
+        <ul>
+          <li><strong>Pull (External Threat Feed):</strong> Import <code>ca.crt</code> under <em>System &rarr; Certificates &rarr; Remote CA</em>. Create <em>Security Fabric &rarr; External Connectors &rarr; Threat Feeds &rarr; IP Address</em> pointing to <code>https://&lt;watch&gt;:8445/v1/feed/ips.txt</code> with HTTP Basic Auth (<code>wafad</code> / token) and 1–5 min refresh. Use it as Source in a top WAN <code>DENY</code> Firewall Policy.</li>
+          <li><strong>Push (REST Quarantine):</strong> Create a REST API Admin restricted to the <code>wea-watch</code> IP with Monitor/Quarantine permission and configure <code>"kind": "fortigate"</code>. <code>wea-watch</code> calls <code>/api/v2/monitor/user/banned/add_users</code> (with <code>expiry</code>) and <code>clear_users</code>.</li>
+        </ul>
+
+        <h4>2. Palo Alto Networks (PAN-OS)</h4>
+        <ul>
+          <li>Import <code>ca.crt</code> as Trusted Root CA and bind a Certificate Profile. Add <em>Objects &rarr; External Dynamic Lists</em> (Type: <code>IP List</code>, Source: <code>https://&lt;watch&gt;:8445/v1/feed/ips.txt</code>, Basic Auth, 5-minute check). Place it as Source in a top Untrust &rarr; DMZ <code>Drop</code> Security Policy and Commit.</li>
+        </ul>
+
+        <h4>3. OPNsense</h4>
+        <ul>
+          <li><strong>Push (<code>alias_util</code> live <code>pf</code> table):</strong> Create an <code>External (advanced)</code> alias named <code>wafad_blocked</code>, add a top Floating/WAN Quick <code>Block</code> rule with Source <code>wafad_blocked</code>, create an API key/secret with <code>Firewall: Alias: Edit</code>, and add <code>"kind": "opnsense"</code> in <code>firewall.json</code>.</li>
+          <li><strong>Pull (URL Table):</strong> Alternatively create a <code>URL Table (IPs)</code> alias pointing to <code>https://wafad:&lt;token&gt;@&lt;watch&gt;:8445/v1/feed/ips.txt</code>.</li>
+        </ul>
+
+        <h4>4. pfSense (CE &amp; Plus)</h4>
+        <ul>
+          <li><strong>Zero-plugin Pull:</strong> Import <code>ca.crt</code> in <em>System &rarr; Certificates &rarr; Authorities</em>, create a <code>URL Table (IPs)</code> alias pointing to <code>https://wafad:&lt;token&gt;@&lt;watch&gt;:8445/v1/feed/ips.txt</code>, and reference it in a top WAN <code>Block</code> rule. For sub-hour refreshes (15–60 min), point <strong>pfBlockerNG</strong> IPv4/IPv6 feeds at <code>/v1/feed/ipv4.txt</code> and <code>/v1/feed/ipv6.txt</code>.</li>
+        </ul>
+
+        <h4>5. MikroTik (RouterOS v7)</h4>
+        <ul>
+          <li>Add <code>raw</code> prerouting drop rules (<code>/ip firewall raw add chain=prerouting src-address-list=wafad_blocked action=drop</code> and the matching <code>/ipv6 firewall raw</code> rule) to drop attackers before conntrack.</li>
+          <li><strong>Push (REST API):</strong> Enable <code>www-ssl</code> restricted to the watcher IP, create a <code>read,write,rest-api</code> user, and add <code>"kind": "mikrotik"</code>. RouterOS enforces native dynamic <code>timeout</code> expiry automatically.</li>
+          <li><strong>Pull:</strong> Alternatively schedule a 2-minute <code>/tool fetch</code> script pulling <code>/v1/feed/ipv4.txt</code> into <code>wafad_blocked</code>.</li>
+        </ul>
+
+        <h4>6. Cisco Firepower (FTD / FMC), Sophos (SFOS) &amp; Check Point</h4>
+        <ul>
+          <li><strong>Cisco FMC:</strong> <em>Objects &rarr; Security Intelligence &rarr; Network Lists and Feeds &rarr; Feed</em> pointing to <code>/v1/feed/ips.txt</code> (5 min refresh), attached to your Access Control Policy's Security Intelligence Block List.</li>
+          <li><strong>Sophos Firewall (SFOS v21+):</strong> <em>Active threat response &rarr; Third-party threat feeds</em> (Type: <code>IP address</code>, Basic Auth, Action: <code>Log and drop</code>) pointing to <code>/v1/feed/ips.txt</code>.</li>
+          <li><strong>Check Point:</strong> Add via SmartConsole or <code>ioc_feeds add --transport https --resource https://&lt;watch&gt;:8445/v1/feed/ips.txt --username wafad --password &lt;token&gt; --format "Flat:1" --feed_action Prevent</code>.</li>
+        </ul>
+
+        <h4>7. Cloudflare, AWS WAF, Linux <code>nftables</code> &amp; SOAR (Signed Webhook)</h4>
+        <ul>
+          <li>Configure <code>"kind": "webhook"</code> with <code>hmac_secret_env</code>. Every <code>ban</code>, <code>unban</code>, and <code>expire</code> event posts JSON signed with <code>X-WAFAD-Signature-256: sha256=&lt;hmac-sha256&gt;</code> over the raw body so your receiver verifies authenticity before updating cloud IP lists or local <code>nftables</code> sets.</li>
+        </ul>
+      </section>
+
+      <!-- CHAPTER 12 -->
+      <section class="chapter" id="ch-12">
+        <div class="ch-num">Chapter 12</div>
         <h2>Telemetry, Privacy Controls &amp; Verification</h2>
         <p>To improve the published detection rules against real evasions without ever collecting visitor data, hosts default to <code>telemetry: 2</code> and open an informational case (<code>host.telemetry-on</code>) at least 24 hours before the first transmission.</p>
         <ul>
@@ -1034,9 +1151,9 @@ sudo wea-agent settings -dir /var/lib/wea-agent telemetry 0</pre>
         </div>
       </section>
 
-      <!-- CHAPTER 12 -->
-      <section class="chapter" id="ch-12">
-        <div class="ch-num">Chapter 12</div>
+      <!-- CHAPTER 13 -->
+      <section class="chapter" id="ch-13">
+        <div class="ch-num">Chapter 13</div>
         <h2>Resource Limits, Performance Tuning &amp; Day-2 Operations</h2>
         <p>Every binary is built stripped (<code>-s -w</code>), statically linked, and bounded by both Go soft heap limits (<code>GOMEMLIMIT</code>) and OS resource ceilings (Linux systemd cgroups with swap disabled; Windows Job Objects across <code>wea-frontdoor</code>, <code>wea-agent</code>, and <code>wea-notify</code>).</p>
 
@@ -1107,6 +1224,7 @@ journalctl -u wea-attach.service -o cat -n 50 --no-pager</pre>
           <a href="https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md" target="_blank" rel="noopener">SPEC.md</a>
           <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/runbook.md" target="_blank" rel="noopener">Runbook</a>
           <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/siem.md" target="_blank" rel="noopener">SIEM Guide</a>
+          <a href="https://github.com/alvarofraguas/waf.ad/blob/main/docs/firewalls.md" target="_blank" rel="noopener">Firewalls Guide</a>
           <a href="https://github.com/alvarofraguas/waf.ad" target="_blank" rel="noopener">GitHub</a>
         </div>
       </footer>

@@ -27,6 +27,7 @@ import (
 
 	"web-edge-agent/internal/agent/wire"
 	"web-edge-agent/internal/center"
+	"web-edge-agent/internal/eventlog"
 )
 
 const (
@@ -181,6 +182,18 @@ type Watcher struct {
 	Store *center.Store
 	// Alert sends alerts. Nil: alerts are logged and nothing is sent.
 	Alert Alerter
+	// Bans aggregates attacker IP signals into perimeter firewall bans.
+	// Nil disables ban aggregation.
+	Bans *BanStore
+	// Firewalls pushes ban/unban changes to configured perimeter firewalls.
+	// Nil disables active push (pull feeds still work when FeedToken is set).
+	Firewalls *FirewallDispatcher
+	// Events writes ECS JSONL fleet and firewall events. Nil disables file logging.
+	Events *eventlog.Log
+	// FeedUser and FeedToken authenticate GET /v1/feed/* on the watcher HTTPS
+	// listener. Empty FeedToken disables the feed endpoints (404).
+	FeedUser  string
+	FeedToken string
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 	Log io.Writer
@@ -231,6 +244,51 @@ func Open(dir string, store *center.Store, now time.Time) (*Watcher, error) {
 		}
 	}
 	return w, nil
+}
+
+// EnableEventLog opens <dir>/events.jsonl for fleet condition and perimeter
+// firewall ban ECS JSONL logging.
+func (w *Watcher) EnableEventLog() {
+	if w.Events == nil {
+		w.Events = eventlog.Open(filepath.Join(w.dir, EventLogFile))
+	}
+}
+
+// EnableFirewalls attaches the fleet ban store, authenticated pull-feed
+// credentials, and optional real-time firewall push dispatcher to w.
+func (w *Watcher) EnableFirewalls(cfg *FirewallConfig, now time.Time) error {
+	if cfg == nil {
+		return nil
+	}
+	policy, err := cfg.Policy()
+	if err != nil {
+		return err
+	}
+	bans, err := OpenBanStore(w.dir, policy, now)
+	if err != nil {
+		return err
+	}
+	disp, err := NewFirewallDispatcher(cfg.Targets, w.logf, func(ch BanChange, target, kind string, perr error) {
+		emitFirewallPush(w.Events, w.now(), ch, target, kind, perr)
+	}, w.now)
+	if err != nil {
+		return err
+	}
+	w.Bans = bans
+	w.Firewalls = disp
+	w.FeedUser = cfg.FeedUser
+	w.FeedToken = cfg.FeedToken
+	return nil
+}
+
+// Close flushes pending firewall pushes and buffered ECS event log lines.
+func (w *Watcher) Close() {
+	if w.Firewalls != nil {
+		w.Firewalls.Close()
+	}
+	if w.Events != nil {
+		w.Events.Close()
+	}
 }
 
 func readRoster(dir string) (rosterDoc, error) {
@@ -310,6 +368,16 @@ func (w *Watcher) Report(host string, r wire.Report, now time.Time) error {
 		e.Silent, e.SilentSince = false, time.Time{}
 	}
 	w.mu.Unlock()
+	if w.Bans != nil && len(r.Sources) > 0 {
+		changes, err := w.Bans.Record(host, r.Sources, now)
+		if err != nil {
+			w.logf("ban store save: %v", err)
+		}
+		for _, ch := range changes {
+			emitBanChange(w.Events, now, ch)
+			w.Firewalls.Enqueue(ch)
+		}
+	}
 	if wake {
 		// A change the chat should hear about now, not at the next tick.
 		select {
@@ -431,6 +499,18 @@ func (w *Watcher) Sweep(ctx context.Context) error {
 			e.setTold(a.cond, a.on)
 		}
 		w.mu.Unlock()
+		emitWatchCondition(w.Events, now, a.host, a.cond, a.on)
+	}
+
+	if w.Bans != nil {
+		expired, err := w.Bans.Expire(now)
+		if err != nil {
+			w.logf("ban expiry save: %v", err)
+		}
+		for _, ch := range expired {
+			emitBanChange(w.Events, now, ch)
+			w.Firewalls.Enqueue(ch)
+		}
 	}
 
 	w.mu.Lock()
@@ -522,10 +602,11 @@ func (w *Watcher) Run(ctx context.Context, every time.Duration) {
 
 // Handler returns the watcher's HTTPS interface: enrollment and the check-in
 // endpoint of internal/center, with a report as the check-in body. The reply
-// to a report is a status code and no body.
+// to a report is a status code and no body. When FeedToken is set, the
+// authenticated perimeter firewall feeds (/v1/feed/*) are also served.
 func (w *Watcher) Handler(ca *center.CA) http.Handler {
 	api := &center.Server{Store: w.Store, CA: ca, Now: w.Now}
-	return api.CheckInHandler(func(rw http.ResponseWriter, r *http.Request, host string) {
+	checkIn := api.CheckInHandler(func(rw http.ResponseWriter, r *http.Request, host string) {
 		body, err := io.ReadAll(http.MaxBytesReader(rw, r.Body, wire.MaxReport))
 		if err != nil {
 			rw.WriteHeader(http.StatusRequestEntityTooLarge)
@@ -548,6 +629,17 @@ func (w *Watcher) Handler(ca *center.CA) http.Handler {
 		default:
 			rw.WriteHeader(http.StatusNoContent)
 		}
+	})
+	if w.FeedToken == "" {
+		return checkIn
+	}
+	feed := w.FeedHandler(w.FeedUser, w.FeedToken)
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/feed/") {
+			feed.ServeHTTP(rw, r)
+			return
+		}
+		checkIn.ServeHTTP(rw, r)
 	})
 }
 

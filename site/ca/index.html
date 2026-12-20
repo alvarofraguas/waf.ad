@@ -14,7 +14,14 @@
   <link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
   <link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
   <link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
-  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-light-48x48.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" media="(prefers-color-scheme: dark)" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://waf.ad/ca/" />
@@ -49,7 +56,9 @@
         "url": "https://waf.ad/",
         "logo": {
           "@type": "ImageObject",
-          "url": "https://waf.ad/favicon.svg"
+          "url": "https://waf.ad/favicon-192x192.png",
+          "width": 192,
+          "height": 192
         },
         "sameAs": [
           "https://github.com/alvarofraguas/waf.ad"
@@ -103,7 +112,8 @@
           "Esborranys opcionals de correcció de codi d'un sol fitxer amb Ollama sota baranes estrictes, llistes de denegació estàtiques, comprovació nativa de sintaxi, reproducció benigna i reversió de 10 minuts",
           "Aprovacions amb botons de Telegram en llista permesa (Mode 0 Aprovació / Mode 1 Automàtic amb reversió) i supervisor independent fail-closed o fail-open",
           "Intercanvi de claus híbrid postquàntic TLS 1.3 (X25519MLKEM768) i telemetria segellada amb ML-KEM-768 + X25519, amb aplicació per paquet signat de tls-min (12 per a TLS 1.2 AEAD+PFS o 13 només TLS 1.3) i compilacions opcionals FIPS 140-3 en Go pur (WEA_FIPS=1)",
-          "Controls per a PCI DSS v4.0.1 i servidors regulats: censura integrada de PAN amb Luhn, mode d'anell sense càrrega útil (ring-payload: 0), detecció en flux d'alteracions de scripts i capçaleres de seguretat a les pàgines de pagament (response.payment-tamper), i aturada estricta fail-closed o retenció quirúrgica de ruta (page-hold) correlacionada amb l'anell"
+          "Controls per a PCI DSS v4.0.1 i servidors regulats: censura integrada de PAN amb Luhn, mode d'anell sense càrrega útil (ring-payload: 0), detecció en flux d'alteracions de scripts i capçaleres de seguretat a les pàgines de pagament (response.payment-tamper), i aturada estricta fail-closed o retenció quirúrgica de ruta (page-hold) correlacionada amb l'anell",
+          "Bloqueig perimetral multitaiafoc mitjançant wea-watch: fonts HTTPS autenticades (/v1/feed/ips.txt) per a FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco Firepower, Sophos i Check Point, més enviament REST en segons (FortiGate, OPNsense, MikroTik) i webhooks signats HMAC-SHA256"
         ]
       },
       {
@@ -133,6 +143,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "Sí en intercanvi de claus i confidencialitat de telemetria: Go 1.26 activa per defecte TLS 1.3 híbrid postquàntic (X25519MLKEM768), exigible a cada connexió amb tls-min: 13, i la telemetria es segella amb HPKE ML-KEM-768 + X25519 + AES-256-GCM. Les signatures de paquets són ed25519 i els certificats del lloc segueixen la teva CA X.509."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Amb quins tallafocs perimetrals s'integra WAF.ad?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Mitjançant wea-watch, WAF.ad agrega les IP atacants confirmades de tota la flota i serveix fonts HTTPS autenticades (/v1/feed/ips.txt, ipv4.txt, ipv6.txt) consumides nativament sense connectors per FortiGate, Palo Alto (EDL), OPNsense, pfSense (URL Table i pfBlockerNG), MikroTik RouterOS v7, Cisco Firepower (FTD/FMC), Sophos i Check Point. Per a bloqueig immediat, inclou controladors REST integrats per a FortiGate, OPNsense, MikroTik i webhooks signats HMAC-SHA256 per a Cloudflare, AWS WAF, nftables i SOAR."
             }
           },
           {
@@ -1969,6 +1987,66 @@
             </div>
           </article>
         </div>
+
+        <div class="rules-block" id="firewalls">
+          <div class="sec-head">
+            <div class="sec-kicker">Tallafocs perimetrals · wea-watch</div>
+            <h3>Descarta atacants reincidents al teu tallafoc — a totes les marques principals.</h3>
+            <p class="sec-desc">Quan els servidors estan inscrits a <code>wea-watch</code>, les IP atacants confirmades s'agreguen per mTLS i se sincronitzen amb els teus tallafocs perimetrals via fonts HTTPS natives o enviament REST en segons, mentre els registres SIEM complets surten directament de cada servidor.</p>
+          </div>
+
+          <div class="cap-grid cols-2">
+            <article class="cap-card">
+              <span class="cap-num">01 / COM FUNCIONA</span>
+              <h3>Zero connexions sortints des dels binaris web</h3>
+              <p><code>wea-frontdoor</code> i l'agent arrel <code>wea-agent</code> continuen completament aïllats. El notificador sense privilegis <code>wea-notify</code> reenvia només senyals compactes <code>(ip, rule, hits, severe)</code> pel seu enllaç mTLS existent; les regles en observació no es bloquegen mai.</p>
+              <div class="cap-tags">
+                <span class="tag-mono">wea-watch</span>
+                <span class="tag-mono">mTLS</span>
+                <span class="tag-mono">sense plugins al tallafoc</span>
+              </div>
+            </article>
+
+            <article class="cap-card">
+              <span class="cap-num">02 / FONTS PULL UNIVERSALS</span>
+              <h3>Fonts IP HTTPS natives per a 8 plataformes</h3>
+              <p>Endpoints autenticats <code>/v1/feed/ips.txt</code>, <code>ipv4.txt</code>, <code>ipv6.txt</code> i <code>bans.json</code> (Basic Auth o Bearer, <code>ETag</code>/<code>304</code>, listener TLS 1.2+ opcional) integrats nativament amb <strong>FortiGate, Palo Alto (EDL), OPNsense, pfSense, MikroTik, Cisco Firepower, Sophos i Check Point</strong>.</p>
+              <div class="cap-tags">
+                <span class="tag-mono">FortiGate</span>
+                <span class="tag-mono">Palo Alto</span>
+                <span class="tag-mono">OPNsense</span>
+                <span class="tag-mono">pfSense</span>
+                <span class="tag-mono">MikroTik</span>
+                <span class="tag-mono">Cisco FTD</span>
+                <span class="tag-mono">Sophos</span>
+                <span class="tag-mono">Check Point</span>
+              </div>
+            </article>
+
+            <article class="cap-card">
+              <span class="cap-num">03 / ENVIAMENT EN SEGONS</span>
+              <h3>Controladors REST integrats i webhooks signats</h3>
+              <p>Els incidents de contenció activen un enviament immediat per API REST nativa cap a <strong>FortiGate</strong> (quarantena), <strong>OPNsense</strong> (taula <code>pf</code> en viu) i <strong>MikroTik RouterOS v7</strong> (<code>address-list</code> + TTL), més <strong>webhooks HMAC-SHA256</strong> per a Cloudflare, AWS WAF, <code>nftables</code> i SOAR.</p>
+              <div class="cap-tags">
+                <span class="tag-mono">FortiOS REST</span>
+                <span class="tag-mono">OPNsense API</span>
+                <span class="tag-mono">RouterOS v7</span>
+                <span class="tag-mono">HMAC Webhook</span>
+              </div>
+            </article>
+
+            <article class="cap-card">
+              <span class="cap-num">04 / BARANES I AUDITORIA</span>
+              <h3>Protecció anti-auto-DoS i registre SIEM</h3>
+              <p>Llindar de flota (5 en 15m per defecte, o 1 en contenció), caducitat automàtica d'1h, límit <code>max_bans</code> ajustable al tallafoc (4.096 per defecte, fins a 500.000 + <code>?limit=N</code> per font), protecció obligatòria RFC1918/loopback més <code>allowlist</code> d'operador i registre ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Llegir els manuals d'integració per marca &rarr;</a></p>
+              <div class="cap-tags">
+                <span class="tag-mono">allowlist</span>
+                <span class="tag-mono">caducitat TTL</span>
+                <span class="tag-mono">wafad.ban</span>
+              </div>
+            </article>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1992,7 +2070,7 @@
               <li><strong>Política signada fora de línia:</strong> tots els patrons, llindars, nivells de postura i instantànies de pegats se signen fora de línia amb <code>packsign</code> i es verifiquen abans d'analitzar-los.</li>
               <li><strong>Accions reversibles al servidor:</strong> la quarantena, les correccions de permisos, les regles perimetrals, les actualitzacions de paquets i les correccions de codi enregistren l'estat anterior per desfer-les en un toc i fer reversió supervisada.</li>
               <li><strong>Finestra d'observació per defecte:</strong> els llocs nous i les regles afegides recentment comencen en mode d'observació durant 7 dies abans de bloquejar (els rebutjos d'emmarcat i els límits de connexions sempre s'apliquen).</li>
-              <li><strong>Supervisió opcional de flota:</strong> el servei independent <code>wea-watch</code> rep batecs mTLS d'1/min i alerta mitjançant el seu propi bot de Telegram si un servidor deixa de respondre.</li>
+              <li><strong>Vigilant de flota i sincronització de tallafocs perimetrals:</strong> el servei independent <code>wea-watch</code> rep batecs mTLS d'1/min, alerta si un servidor calla i envia les IP atacants confirmades a FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point i webhooks signats.</li>
             </ul>
           </div>
 
