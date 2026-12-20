@@ -103,6 +103,10 @@ const (
 	// EnvEnvFile is the path to the notifier's env file. After enrollment
 	// the token line is cleared so the spent token does not persist on disk.
 	EnvEnvFile = "WEA_NOTIFY_ENV_FILE"
+	// EnvRulesToken is the optional subscriber bearer token for real-time
+	// Pro rules updates from https://in.waf.ad/v1/pro/rules. Empty uses the
+	// public Community rules channel.
+	EnvRulesToken = "WEA_RULES_TOKEN"
 )
 
 // telegramAPI is the only Telegram address the notifier calls.
@@ -176,6 +180,9 @@ type Config struct {
 	// EnvFile is the path to the notifier's env file. After enrollment
 	// the token line is cleared so the spent token does not persist.
 	EnvFile string
+	// RulesToken is the optional subscriber bearer token for real-time Pro
+	// rules updates from https://in.waf.ad/v1/pro/rules.
+	RulesToken string
 }
 
 // FromEnv reads the configuration from the environment. A token without a
@@ -203,6 +210,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	c.WatchCA = strings.TrimSpace(getenv(EnvWatchCA))
 	c.WatchToken = strings.TrimSpace(getenv(EnvWatchToken))
 	c.EnvFile = strings.TrimSpace(getenv(EnvEnvFile))
+	c.RulesToken = strings.TrimSpace(getenv(EnvRulesToken))
 	if c.WatchURL != "" {
 		if _, err := watchBase(c.WatchURL); err != nil {
 			return Config{}, err
