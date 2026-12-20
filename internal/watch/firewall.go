@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ const (
 	// EnvFeedUser sets the optional HTTP Basic Auth username for the pull
 	// feed. Defaults to "wafad".
 	EnvFeedUser = "WEA_WATCH_FEED_USER"
+	// EnvMaxBans optionally overrides max_bans when not set in firewall.json,
+	// so pull-feed-only deployments can size the ban table to their firewall.
+	EnvMaxBans = "WEA_WATCH_MAX_BANS"
 
 	firewallTimeout = 10 * time.Second
 	pushQueueSize   = 256
@@ -145,6 +149,15 @@ func (c *FirewallConfig) Resolve(getenv func(string) string) error {
 			c.FeedToken = strings.TrimSpace(getenv(EnvFeedToken))
 		}
 	}
+	if c.MaxBans == 0 {
+		if raw := strings.TrimSpace(getenv(EnvMaxBans)); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n <= 0 || n > MaxAllowedBans {
+				return fmt.Errorf("firewall config: %s must be between 1 and %d", EnvMaxBans, MaxAllowedBans)
+			}
+			c.MaxBans = n
+		}
+	}
 	if _, err := c.Policy(); err != nil {
 		return err
 	}
@@ -169,6 +182,9 @@ func (c *FirewallConfig) Resolve(getenv func(string) string) error {
 
 // Policy converts the config's policy fields into a validated BanPolicy.
 func (c *FirewallConfig) Policy() (BanPolicy, error) {
+	if c.MaxBans < 0 || c.MaxBans > MaxAllowedBans {
+		return BanPolicy{}, fmt.Errorf("firewall config: max_bans must be between 1 and %d", MaxAllowedBans)
+	}
 	p := BanPolicy{
 		Threshold:    c.Threshold,
 		MaxBans:      c.MaxBans,

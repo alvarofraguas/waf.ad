@@ -11,7 +11,7 @@ WAF.ad protects your web servers at Layer 7 (`wea-frontdoor`) and inside the ope
    * **Immediate containment ban:** Any `severe` containment signal (`block_ip`, `quarantine`, `kill_child`, `hold_service`) promotes immediately on 1 hit.
    * **Automatic TTL expiry:** Active bans expire automatically after `ttl` (default: `1h`) and are refreshed only if the attacker keeps hitting your servers.
    * **Mandatory safety floor + operator allowlist:** Loopback (`127.0.0.0/8`, `::1`), link-local, multicast, unspecified, and private RFC1918/CGNAT/ULA ranges are refused by default (`allow_private: false`), plus any office/CDN/load-balancer CIDRs in `allowlist`.
-   * **Hard capacity cap:** `max_bans` (default: `4096`) prevents distributed botnets from exhausting firewall TCAM or memory (earliest-expiring non-manual entries are evicted first).
+   * **Configurable capacity cap (`max_bans`):** Defaults to `4096` to protect small routers and embedded appliances, and is configurable from `1` up to `500,000` in `firewall.json` (`max_bans`) or via `WEA_WATCH_MAX_BANS` to match your firewall's memory/TCAM size. Mixed fleets can also pass `?limit=N` on any feed URL (e.g. `/v1/feed/ipv4.txt?limit=2000`) so smaller branch routers pull only the `N` highest-priority (manual, containment, and newest) bans while headquarters firewalls pull the full table.
 4. **Two delivery modes — use either or both:**
    * **Universal authenticated pull feeds (zero firewall plugins):** `GET /v1/feed/ips.txt`, `/v1/feed/ipv4.txt`, `/v1/feed/ipv6.txt`, and `/v1/feed/bans.json` with HTTP Basic Auth or `Authorization: Bearer <token>` and `ETag` / `304 Not Modified`.
    * **Real-time REST push (sub-second bans):** Built-in pure-Go push drivers for **FortiGate**, **OPNsense**, **MikroTik RouterOS v7**, and **HMAC-SHA256 signed Webhooks** (Cloudflare, AWS WAF, Palo Alto Panorama, Linux `nftables`, SOAR).
@@ -44,12 +44,21 @@ No JSON file is needed if you only want the authenticated HTTPS pull feeds. Set 
 ```bash
 export WEA_WATCH_FEED_TOKEN="$(openssl rand -hex 24)"
 export WEA_WATCH_FEED_USER="wafad"   # optional, default is "wafad"
+export WEA_WATCH_MAX_BANS="10000"    # optional, default 4096 (1..500000)
 
 wea-watch serve \
   -dir /var/lib/wea-watch \
   -listen 10.0.0.6:8444 \
   -event-log
 ```
+
+### Sizing `max_bans` to your firewall
+
+| Firewall class | Suggested `max_bans` (or `?limit=N`) | Notes |
+| :--- | :--- | :--- |
+| Small embedded router (e.g. MikroTik hEX / RB4011) | `1,000` – `4,096` | Protects router RAM; use `/v1/feed/ipv4.txt?limit=2000` if sharing a larger watcher. |
+| Mid-range appliance / VM (FortiGate 60F–100F, OPNsense, pfSense, MikroTik CCR) | `4,096` – `50,000` | Well within `pf` table and FortiOS External Threat Feed capacities. |
+| Enterprise NGFW (FortiGate 200F+, Palo Alto PA-3400+, x86 OPNsense/pfSense) | `50,000` – `150,000` | Check your model's EDL / Threat Feed ceiling; raise `GOMEMLIMIT` on `wea-watch` above `100MiB` for `>100,000` entries. |
 
 > **TLS note for older firewalls:** The main `-listen` port enforces TLS 1.3 with optional client certificates (`VerifyClientCertIfGiven`). If an enterprise firewall appliance only supports TLS 1.2 for External Threat Feeds / EDLs, or sits on a separate management VLAN, pass `-feed-listen 10.0.0.6:8445` to expose `/v1/feed/*` on a dedicated TLS 1.2+ HTTPS listener using the watcher's server certificate.
 

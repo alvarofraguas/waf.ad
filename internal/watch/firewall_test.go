@@ -407,3 +407,67 @@ func TestParseAllowlistRejectsInvalid(t *testing.T) {
 		t.Fatal("expected error on invalid allowlist entry")
 	}
 }
+
+func TestMaxBansEnvAndFeedLimit(t *testing.T) {
+	cfg := &watch.FirewallConfig{}
+	if err := cfg.Resolve(func(k string) string {
+		if k == watch.EnvMaxBans {
+			return "50000"
+		}
+		if k == watch.EnvFeedToken {
+			return "tok"
+		}
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pol, err := cfg.Policy()
+	if err != nil || pol.MaxBans != 50000 {
+		t.Fatalf("policy=%+v err=%v", pol, err)
+	}
+
+	// Out-of-bounds max_bans is rejected.
+	bad := &watch.FirewallConfig{MaxBans: watch.MaxAllowedBans + 1}
+	if _, err := bad.Policy(); err == nil {
+		t.Fatal("expected error on oversized max_bans")
+	}
+
+	// ?limit=1 returns the highest-priority (severe/manual/newest) entry.
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	store, err := center.OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := watch.Open(dir, store, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Now = func() time.Time { return now }
+	if err := w.EnableFirewalls(&watch.FirewallConfig{Threshold: 1, FeedToken: "tok"}, now); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	w.Bans.Record("web-01", []wire.SourceSignal{
+		{IP: "203.0.113.1", Rule: "sqli", Hits: 1, Severe: false},
+		{IP: "203.0.113.2", Rule: "exec.shell", Hits: 1, Severe: true},
+	}, now)
+
+	h := w.FeedHandler("wafad", "tok")
+	req := httptest.NewRequest(http.MethodGet, "/v1/feed/ips.txt?limit=1", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "203.0.113.2\n" {
+		t.Fatalf("limit=1 status=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	badReq := httptest.NewRequest(http.MethodGet, "/v1/feed/ips.txt?limit=0", nil)
+	badReq.Header.Set("Authorization", "Bearer tok")
+	badRec := httptest.NewRecorder()
+	h.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("limit=0 status=%d want 400", badRec.Code)
+	}
+}

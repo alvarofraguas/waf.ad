@@ -1025,7 +1025,7 @@ sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
         <h3>Built-in Self-DoS Guardrails</h3>
         <ul>
           <li><strong>Fleet threshold + instant containment ban:</strong> Non-severe rejected hits promote after <code>threshold</code> hits (default <code>5</code>) within <code>window</code> (default <code>15m</code>) across the fleet. Severe containment events (<code>block_ip</code>, <code>quarantine</code>, <code>kill_child</code>, <code>hold_service</code>) wake an immediate out-of-band report and ban on 1 hit.</li>
-          <li><strong>Automatic TTL expiry &amp; capacity cap:</strong> Bans expire after <code>ttl</code> (default <code>1h</code>) and are bounded by <code>max_bans</code> (default <code>4096</code>) so a botnet cannot exhaust firewall memory or TCAM.</li>
+          <li><strong>Automatic TTL expiry &amp; firewall-sized capacity cap:</strong> Bans expire after <code>ttl</code> (default <code>1h</code>). Set <code>max_bans</code> in <code>firewall.json</code> or <code>WEA_WATCH_MAX_BANS</code> from <code>1</code> to <code>500,000</code> (default <code>4,096</code> for small routers; e.g. <code>50,000–150,000</code> for enterprise FortiGate/Palo Alto/x86 OPNsense). Mixed fleets can also append <code>?limit=N</code> to any feed URL so branch routers pull only the top <code>N</code> highest-priority bans.</li>
           <li><strong>Protected ranges &amp; allowlist:</strong> Loopback, link-local, multicast, unspecified, and RFC1918/CGNAT/ULA private ranges are refused by default (<code>allow_private: false</code>), plus operator <code>allowlist</code> CIDRs for office, CDN, and load-balancer IPs.</li>
         </ul>
 

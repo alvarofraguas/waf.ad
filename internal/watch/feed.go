@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -77,12 +79,53 @@ func checkFeedAuth(r *http.Request, wantUser, wantToken string) bool {
 	return false
 }
 
+func parseFeedLimit(r *http.Request) (int, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get("limit"))
+	if raw == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 || n > MaxAllowedBans {
+		return 0, false
+	}
+	return n, true
+}
+
+// applyFeedLimit trims bans to at most limit entries, keeping the highest-
+// priority entries first (manual and severe bans, then newest LastSeen), and
+// re-sorts deterministically by IP for stable ETags.
+func applyFeedLimit(bans []BanEntry, limit int) []BanEntry {
+	if limit <= 0 || len(bans) <= limit {
+		return bans
+	}
+	sort.Slice(bans, func(i, j int) bool {
+		if bans[i].Manual != bans[j].Manual {
+			return bans[i].Manual
+		}
+		if bans[i].Severe != bans[j].Severe {
+			return bans[i].Severe
+		}
+		if !bans[i].LastSeen.Equal(bans[j].LastSeen) {
+			return bans[i].LastSeen.After(bans[j].LastSeen)
+		}
+		return bans[i].IP < bans[j].IP
+	})
+	bans = bans[:limit]
+	sort.Slice(bans, func(i, j int) bool { return bans[i].IP < bans[j].IP })
+	return bans
+}
+
 func (w *Watcher) serveIPFeed(rw http.ResponseWriter, r *http.Request, family int) {
+	limit, ok := parseFeedLimit(r)
+	if !ok {
+		http.Error(rw, "invalid limit", http.StatusBadRequest)
+		return
+	}
 	var bans []BanEntry
 	if w.Bans != nil {
 		bans = w.Bans.Active(w.now())
 	}
-	var sb strings.Builder
+	filtered := bans[:0:0]
 	for _, b := range bans {
 		if family != 0 {
 			addr, err := netip.ParseAddr(b.IP)
@@ -96,6 +139,11 @@ func (w *Watcher) serveIPFeed(rw http.ResponseWriter, r *http.Request, family in
 				continue
 			}
 		}
+		filtered = append(filtered, b)
+	}
+	filtered = applyFeedLimit(filtered, limit)
+	var sb strings.Builder
+	for _, b := range filtered {
 		sb.WriteString(b.IP)
 		sb.WriteByte('\n')
 	}
@@ -115,11 +163,17 @@ func (w *Watcher) serveIPFeed(rw http.ResponseWriter, r *http.Request, family in
 }
 
 func (w *Watcher) serveBansJSON(rw http.ResponseWriter, r *http.Request) {
+	limit, ok := parseFeedLimit(r)
+	if !ok {
+		http.Error(rw, "invalid limit", http.StatusBadRequest)
+		return
+	}
 	now := w.now().UTC()
 	var bans []BanEntry
 	if w.Bans != nil {
 		bans = w.Bans.Active(now)
 	}
+	bans = applyFeedLimit(bans, limit)
 	if bans == nil {
 		bans = []BanEntry{}
 	}

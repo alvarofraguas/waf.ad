@@ -25,11 +25,13 @@ const (
 	DefaultWindow = 15 * time.Minute
 	// DefaultBanTTL is how long an active perimeter ban lasts before expiry.
 	DefaultBanTTL = time.Hour
-	// DefaultMaxBans caps active bans so no botnet flood can exhaust firewall
-	// memory or TCAM.
+	// DefaultMaxBans caps active bans so small firewalls are protected by
+	// default; operators can raise or lower max_bans based on firewall capacity.
 	DefaultMaxBans = 4096
-	// maxCandidates caps unpromoted candidate IPs tracked in memory.
-	maxCandidates = 16384
+	// MaxAllowedBans is a sanity ceiling on max_bans to bound watcher memory.
+	MaxAllowedBans = 500000
+	// defaultMaxCandidates caps unpromoted candidate IPs tracked in memory.
+	defaultMaxCandidates = 16384
 	// maxBanHosts caps host names listed per ban entry.
 	maxBanHosts = 32
 )
@@ -260,6 +262,17 @@ func (s *BanStore) isProtected(addr netip.Addr) bool {
 	return false
 }
 
+func (s *BanStore) maxCandidates() int {
+	limit := s.policy.MaxBans * 2
+	if limit < defaultMaxCandidates {
+		limit = defaultMaxCandidates
+	}
+	if limit > MaxAllowedBans {
+		limit = MaxAllowedBans
+	}
+	return limit
+}
+
 // Record ingests attacker source signals reported by one enrolled host and
 // returns any newly activated bans (or renewed bans that need a TTL refresh)
 // plus any evicted bans when MaxBans is reached.
@@ -302,11 +315,12 @@ func (s *BanStore) Record(host string, signals []wire.SourceSignal, now time.Tim
 
 		// Accumulate candidate observation inside Window.
 		c := s.candidates[ip]
+		candCap := s.maxCandidates()
 		if c == nil || now.Sub(c.lastSeen) > s.policy.Window {
-			if c == nil && len(s.candidates) >= maxCandidates {
+			if c == nil && len(s.candidates) >= candCap {
 				s.pruneCandidatesLocked(now)
 			}
-			if len(s.candidates) < maxCandidates || c != nil {
+			if len(s.candidates) < candCap || c != nil {
 				c = &candidate{ip: ip, rule: sig.Rule, firstSeen: now}
 				s.candidates[ip] = c
 			} else if !sig.Severe {
