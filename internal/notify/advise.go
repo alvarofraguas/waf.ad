@@ -83,9 +83,11 @@ type advice struct {
 	// rulesOwn and rules are where the published rules update is read:
 	// the project's own name first, then the repository (rules.go).
 	rulesOwn, rules string
-	// rulesAuto is where the published automated rules update is read:
-	// the repository, and no other address.
+	// rulesAuto is where the published automated rules update is read.
 	rulesAuto string
+	// rulesPro and rulesProAuto are the optional real-time Pro subscriber
+	// rules endpoints used when WEA_RULES_TOKEN is set.
+	rulesPro, rulesProAuto string
 	// telemetry is where a sealed telemetry message is posted
 	// (telemetry.go).
 	telemetry string
@@ -103,7 +105,7 @@ type advice struct {
 }
 
 func newAdvice() advice {
-	return advice{kev: kevAddress, dsa: dsaAddress, dla: dlaAddress, ubuntu: ubuntuAddress, rulesOwn: rulesOwnAddress, rules: rulesAddress, rulesAuto: rulesAutoAddress, telemetry: telemetryAddress, notices: map[string]keptFixes{}}
+	return advice{kev: kevAddress, dsa: dsaAddress, dla: dlaAddress, ubuntu: ubuntuAddress, rulesOwn: rulesOwnAddress, rules: rulesAddress, rulesAuto: rulesAutoAddress, rulesPro: rulesProAddress, rulesProAuto: rulesProAutoAddress, telemetry: telemetryAddress, notices: map[string]keptFixes{}}
 }
 
 func fresh(at, now time.Time) bool {
@@ -113,6 +115,10 @@ func fresh(at, now time.Time) bool {
 // fetch downloads one address over HTTPS and returns at most max bytes; a
 // longer body is an error, not a cut one.
 func (n *Notifier) fetch(ctx context.Context, address string, max int64, limit time.Duration) ([]byte, error) {
+	return n.fetchWithAuth(ctx, address, "", max, limit)
+}
+
+func (n *Notifier) fetchWithAuth(ctx context.Context, address, bearer string, max int64, limit time.Duration) ([]byte, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return nil, errNotHTTPS
@@ -124,6 +130,9 @@ func (n *Notifier) fetch(ctx context.Context, address string, max int64, limit t
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json, text/plain")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
 	resp, err := n.http.Do(req)
 	if err != nil {
 		return nil, err

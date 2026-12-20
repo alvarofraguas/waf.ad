@@ -1240,7 +1240,7 @@
     /* Licensing + Contact */
     .editions {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       gap: 20px;
       margin-bottom: 48px;
     }
@@ -1527,7 +1527,7 @@
             Protegeix servidors Linux i Windows sense cap proxy al núvol. WAF.ad atura atacs web, aïlla compromisos, actualitza paquets vulnerables i aplica correccions de codi amb verificació de sintaxi — amb reversió en un toc a Telegram.
           </p>
           <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="#quickstart">Instal·la WAF.ad</a>
+            <a class="btn btn-primary btn-lg" href="#quickstart">Desplega en 3 minuts</a>
             <a class="btn btn-secondary btn-lg" href="#architecture">Com funciona</a>
           </div>
           <div class="facts-row">
@@ -1613,6 +1613,57 @@
         </div>
       </div>
     </div>
+
+    <!-- Simple 3-Step Deployment Strip -->
+    <section id="simple-deploy" class="band alt">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Senzill per disseny</div>
+          <h2>Protegit en 3 minuts — sense editar el servidor web.</h2>
+          <p class="sec-desc">Comença en un servidor en minuts amb un sol instal·lador natiu. Afegeix enviament SIEM, controls PCI DSS o bloqueig multitaiafoc només quan ho necessitis.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">PAS 01 · DESCÀRREGA</span>
+            <h3>Un sol paquet natiu del SO</h3>
+            <p>Instal·la el paquet signat <code>.deb</code>, <code>.rpm</code> o Windows <code>.msi</code>. Sense mòduls al servidor web, sense proxy al núvol, sense canvis de DNS i sense treure les claus TLS.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">.deb / .rpm</span>
+              <span class="tag-mono">Windows .msi</span>
+              <span class="tag-mono">sense canvis DNS</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">PAS 02 · UNA ORDRE</span>
+            <h3>Executa <code>wea-setup</code> — s'acobla sol</h3>
+            <p>Descobreix Nginx, Apache, Caddy, Tomcat o IIS automàticament, verifica la salut local abans de redirigir el trànsit i arrenca en <strong>mode observació 7 dies</strong> per no trencar producció.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">sudo wea-setup</span>
+              <span class="tag-mono">observació 7d</span>
+              <span class="tag-mono">desacoblament en 1 ordre</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">PAS 03 · ESCALA QUAN VULGUIS</span>
+            <h3>Afegeix Telegram, SIEM i Tallafocs opcionalment</h3>
+            <p>Aprova correccions amb un toc a Telegram, activa logs SIEM ECS amb un sol paràmetre o inscriu servidors a <code>wea-watch</code> per bloquejar a FortiGate, Palo Alto, OPNsense, pfSense i MikroTik.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">Dia 1: 1 servidor</span>
+              <span class="tag-mono">PCI i SIEM</span>
+              <span class="tag-mono">8 marques tallafoc</span>
+            </div>
+          </article>
+        </div>
+
+        <div style="margin-top:22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+          <a class="btn btn-primary" href="#quickstart">Ordres d'instal·lació copiar i enganxar &rarr;</a>
+          <a class="btn btn-secondary" href="/manual/">Llegir el Manual d'Operador</a>
+        </div>
+      </div>
+    </section>
 
     <!-- Interactive Architecture & Trust Boundary -->
     <section id="architecture" class="band">
@@ -2245,12 +2296,12 @@
           <div class="edition">
             <div>
               <span class="ed-tag">GNU AGPLv3 · Gratuït</span>
-              <h3>Codi obert (Beta pública)</h3>
-              <p class="ed-sub">WAF complet al servidor, motor de contenció, escàner de postura i eines de pegats per a servidors web exposats a Internet.</p>
+              <h3>Community</h3>
+              <p class="ed-sub">WAF complet al servidor, motor de contenció, escàner de postura, logs SIEM i sincronització de tallafocs — gratuït i auditable.</p>
               <ul class="ed-list">
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Frontdoor transparent per a Linux i Windows Server + paquet de regles signat integrat</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Correlació de telemetria del SO, escàner de postura i actualitzacions simulades de paquets</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Controls per botons a Telegram, resums/diffs opcionals amb Ollama i Fleet Watcher</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Frontdoor transparent per a Linux i Windows Server + paquet de regles signat integrat (1.351 patrons)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Inclou regles Pro en temps real durant la beta</strong> (sense token); després de la beta, les noves regles passen a Community al cap de 30 dies</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Correlació de SO, postura, pegats simulats, botons Telegram i sincronització <code>wea-watch</code></li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Compilacions reproduïbles, SBOM CycloneDX 1.5 i versions Windows signades amb Authenticode</li>
               </ul>
             </div>
@@ -2259,16 +2310,32 @@
 
           <div class="edition commercial">
             <div>
-              <span class="ed-tag">Llicència comercial</span>
-              <h3>WAF.ad Comercial</h3>
-              <p class="ed-sub">Per a organitzacions que distribueixen o integren WAF.ad sense les obligacions copyleft de l'AGPLv3.</p>
+              <span class="ed-tag">Inclòs gratis en beta · 6–12 mesos</span>
+              <h3>Pro Rules (Temps real)</h3>
+              <p class="ed-sub">Protecció immediata contra zero-days i nous bypasses de WAF — <strong>servit pel canal normal durant la beta</strong> (sense necessitat de token).</p>
               <ul class="ed-list">
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Llicència comercial sense clàusules copyleft AGPLv3 (OEM, MSSP o integració propietària)</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Suport directe del mantenidor, sota acord</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Paquets de detecció a mida per a les teves aplicacions, sota acord</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Actualitzacions en temps real incloses per defecte</strong> durant els primers 6–12 mesos en beta (zero configuració)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Suport integrat de <code>WEA_RULES_TOKEN</code> (<code>/v1/pro/rules</code>) preparat per post-beta amb retorn automàtic a Community</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Mateixa verificació <code>ed25519</code> fora de línia + plantilles de paquets verticals (PCI DSS / Banca, CMS, APIs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>La subscripció de pagament només s'introduirà després de la beta si el volum ho justifica</li>
               </ul>
             </div>
-            <a class="btn btn-primary btn-lg" href="#contact">Consulta sobre llicències</a>
+            <a class="btn btn-primary btn-lg" href="#quickstart">Comença gratis — sense token</a>
+          </div>
+
+          <div class="edition">
+            <div>
+              <span class="ed-tag">Sense AGPLv3 · Enterprise / MSSP</span>
+              <h3>Enterprise i Comercial</h3>
+              <p class="ed-sub">Per a organitzacions regulades, banca, OEM i MSSP que necessiten llicència comercial i suport dedicat.</p>
+              <ul class="ed-list">
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Llicència comercial sense clàusules copyleft AGPLv3 (OEM, MSSP o integració propietària)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Inclou <strong>Pro Rules en temps real</strong> per a tota la flota + binaris signats <strong>FIPS 140-3</strong> (<code>WEA_FIPS=1</code>)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Paquets de detecció a mida, co-signatura M-de-N i integració assistida de tallafocs</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>SLA directe del mantenidor i suport documental de compliment, sota acord</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary btn-lg" href="#contact">Consultar Enterprise</a>
           </div>
         </div>
 
@@ -2303,7 +2370,8 @@
             <div class="field">
               <label for="cTopic">Assumpte</label>
               <select id="cTopic" name="topic">
-                <option value="Commercial Licence (Non-AGPLv3)">Llicència comercial (sense AGPLv3 / OEM / MSSP)</option>
+                <option value="Pro Rules Subscription (Real-time Rules)">Subscripció Pro Rules (regles 0-day i bypass en temps real)</option>
+                <option value="Commercial Licence (Non-AGPLv3)">Llicència Enterprise / comercial (sense AGPLv3 / OEM / MSSP)</option>
                 <option value="Support (by arrangement)">Suport (sota acord)</option>
                 <option value="Custom Detection Packs">Paquets de detecció a mida (sota acord)</option>
                 <option value="General Inquiry">Consulta general</option>

@@ -324,3 +324,82 @@ func TestNoRedirectIsFollowedWithAClientThatWould(t *testing.T) {
 		t.Fatal("the client that was given was changed")
 	}
 }
+
+func TestProRulesChannelAndFallback(t *testing.T) {
+	const proTok = "pro-subscriber-secret-42"
+	proBody := []byte(`{"format":"wea-rules/1","body":"cHJv","sig":"cHJv"}`)
+	proAutoBody := []byte(`{"format":"wea-rules-auto/1","body":"cHJvLWF1dG8=","sig":"cHJv"}`)
+	commBody := []byte(`{"format":"wea-rules/1","body":"Y29tbQ==","sig":"Y29tbQ=="}`)
+
+	var communityGotAuth bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/pro/rules":
+			if r.Header.Get("Authorization") != "Bearer "+proTok {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Write(proBody)
+		case "/v1/pro/rules-auto":
+			if r.Header.Get("Authorization") != "Bearer "+proTok {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Write(proAutoBody)
+		case "/v1/rules":
+			if r.Header.Get("Authorization") != "" {
+				communityGotAuth = true
+			}
+			w.Write(commBody)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	var log bytes.Buffer
+	n, err := New(Config{HTTP: srv.Client(), Log: &log, Now: func() time.Time { return t0 }, RulesToken: proTok})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.advice.rulesPro = srv.URL + "/v1/pro/rules"
+	n.advice.rulesProAuto = srv.URL + "/v1/pro/rules-auto"
+	n.advice.rulesOwn = srv.URL + "/v1/rules"
+	n.advice.rules = srv.URL + "/missing"
+
+	// Valid Pro token reads Pro rules and Pro auto rules.
+	line := n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 1, Have: 1})
+	m, err := wire.DecodeFromNotifier(bytes.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := m.(wire.RulesGot).Bytes(); err != nil || !bytes.Equal(data, proBody) {
+		t.Fatalf("pro rules=%q err=%v", data, err)
+	}
+	line = n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 2, Have: 1, Auto: true})
+	m, err = wire.DecodeFromNotifier(bytes.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := m.(wire.RulesGot).Bytes(); err != nil || !bytes.Equal(data, proAutoBody) {
+		t.Fatalf("pro auto=%q err=%v", data, err)
+	}
+
+	// Expired/wrong Pro token falls back cleanly to Community WITHOUT sending
+	// Authorization, and never logs the token secret.
+	n.cfg.RulesToken = "expired-token-secret"
+	line = n.rulesGot(context.Background(), wire.RulesGet{Type: wire.TypeRulesGet, V: wire.Version, ID: 3, Have: 1})
+	m, err = wire.DecodeFromNotifier(bytes.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := m.(wire.RulesGot).Bytes(); err != nil || !bytes.Equal(data, commBody) {
+		t.Fatalf("fallback=%q err=%v", data, err)
+	}
+	if communityGotAuth {
+		t.Fatal("bearer token leaked to Community fallback endpoint")
+	}
+	if strings.Contains(log.String(), "expired-token-secret") || strings.Contains(log.String(), proTok) {
+		t.Fatalf("token leaked into log:\n%s", log.String())
+	}
+}

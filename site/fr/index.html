@@ -1240,7 +1240,7 @@
     /* Licensing + Contact */
     .editions {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       gap: 20px;
       margin-bottom: 48px;
     }
@@ -1527,7 +1527,7 @@
             Protégez vos serveurs Linux et Windows sans aucun proxy cloud. WAF.ad bloque les attaques web, isole les compromissions, corrige les paquets vulnérables et applique des correctifs de code vérifiés syntaxiquement — avec annulation en un clic sur Telegram.
           </p>
           <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="#quickstart">Installer WAF.ad</a>
+            <a class="btn btn-primary btn-lg" href="#quickstart">Déployer en 3 minutes</a>
             <a class="btn btn-secondary btn-lg" href="#architecture">Comment ça marche</a>
           </div>
           <div class="facts-row">
@@ -1613,6 +1613,57 @@
         </div>
       </div>
     </div>
+
+    <!-- Simple 3-Step Deployment Strip -->
+    <section id="simple-deploy" class="band alt">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-kicker">Simple par conception</div>
+          <h2>Protégé en 3 minutes — sans modifier votre serveur web.</h2>
+          <p class="sec-desc">Démarrez sur un serveur en quelques minutes avec un seul installateur natif. Ajoutez le SIEM, les contrôles PCI DSS ou le blocage multi-pare-feu uniquement quand vous en avez besoin.</p>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-card">
+            <span class="cap-num">ÉTAPE 01 · TÉLÉCHARGER</span>
+            <h3>Un seul paquet natif OS</h3>
+            <p>Installez le paquet signé <code>.deb</code>, <code>.rpm</code> ou Windows <code>.msi</code>. Aucun module serveur web, aucun proxy cloud, aucun changement DNS et vos clés TLS restent sur l'hôte.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">.deb / .rpm</span>
+              <span class="tag-mono">Windows .msi</span>
+              <span class="tag-mono">zéro changement DNS</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">ÉTAPE 02 · UNE COMMANDE</span>
+            <h3>Lancez <code>wea-setup</code> — rattachement automatique</h3>
+            <p>Découvre Nginx, Apache, Caddy, Tomcat ou IIS automatiquement, vérifie la santé locale avant de rediriger le trafic et démarre en <strong>mode observation 7 jours</strong> sans risque pour la production.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">sudo wea-setup</span>
+              <span class="tag-mono">observation 7j</span>
+              <span class="tag-mono">détachement en 1 cmd</span>
+            </div>
+          </article>
+
+          <article class="cap-card">
+            <span class="cap-num">ÉTAPE 03 · ÉVOLUEZ À VOTRE RYTHME</span>
+            <h3>Ajoutez Telegram, SIEM et Pare-feu à la carte</h3>
+            <p>Validez les correctifs d'un clic sur Telegram, activez les journaux ECS SIEM en un réglage ou inscrivez vos hôtes sur <code>wea-watch</code> pour bloquer sur FortiGate, Palo Alto, OPNsense, pfSense et MikroTik.</p>
+            <div class="cap-tags">
+              <span class="tag-mono">Jour 1 : 1 hôte</span>
+              <span class="tag-mono">PCI et SIEM</span>
+              <span class="tag-mono">8 marques pare-feu</span>
+            </div>
+          </article>
+        </div>
+
+        <div style="margin-top:22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+          <a class="btn btn-primary" href="#quickstart">Commandes copier-coller &rarr;</a>
+          <a class="btn btn-secondary" href="/manual/">Lire le Manuel Opérateur</a>
+        </div>
+      </div>
+    </section>
 
     <!-- Interactive Architecture & Trust Boundary -->
     <section id="architecture" class="band">
@@ -2245,12 +2296,12 @@
           <div class="edition">
             <div>
               <span class="ed-tag">GNU AGPLv3 · Gratuit</span>
-              <h3>Open Source (Bêta publique)</h3>
-              <p class="ed-sub">WAF hôte complet, moteur de confinement, scanner de posture et outils de correctifs pour serveurs web exposés sur Internet.</p>
+              <h3>Community</h3>
+              <p class="ed-sub">WAF hôte complet, moteur de confinement, scanner de posture, journaux SIEM et synchronisation pare-feu — gratuit et auditable.</p>
               <ul class="ed-list">
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Frontdoor transparent Linux et Windows Server + pack de règles signé intégré</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Corrélation télémétrique OS, scanner de posture et mises à jour simulées de paquets</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Contrôles par boutons Telegram, résumés/diffs Ollama optionnels et Fleet Watcher</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Frontdoor transparent Linux et Windows Server + pack de règles signé intégré (1 351 motifs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Inclut les règles Pro temps réel pendant la bêta</strong> (sans jeton) ; après la bêta, les nouvelles règles rejoignent Community après 30 jours</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Corrélation OS, posture, correctifs simulés, boutons Telegram et synchronisation <code>wea-watch</code></li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Compilations reproductibles, CycloneDX 1.5 SBOM et paquets Windows signés Authenticode</li>
               </ul>
             </div>
@@ -2259,16 +2310,32 @@
 
           <div class="edition commercial">
             <div>
-              <span class="ed-tag">Licence commerciale</span>
-              <h3>WAF.ad Commercial</h3>
-              <p class="ed-sub">Pour les organisations qui distribuent ou intègrent WAF.ad sans les obligations copyleft de l'AGPLv3.</p>
+              <span class="ed-tag">Inclus gratuit en bêta · 6–12 mois</span>
+              <h3>Pro Rules (Temps réel)</h3>
+              <p class="ed-sub">Protection immédiate contre les zero-days et nouveaux contournements WAF — <strong>servi sur le flux normal pendant la bêta</strong> (aucun jeton requis).</p>
               <ul class="ed-list">
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Licence commerciale sans clauses copyleft AGPLv3 (OEM, MSSP ou intégration propriétaire)</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Support direct du mainteneur, sur mesure</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Packs de détection personnalisés adaptés à vos applications, sur mesure</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Mises à jour temps réel incluses par défaut</strong> durant les 6 à 12 premiers mois de bêta (zéro configuration)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Support intégré <code>WEA_RULES_TOKEN</code> (<code>/v1/pro/rules</code>) prêt pour l'après-bêta avec repli automatique vers Community</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Même vérification hors ligne <code>ed25519</code> + modèles de packs sectoriels (PCI DSS / Banque, CMS, APIs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Un abonnement payant ne sera introduit qu'après la bêta si le volume le justifie</li>
               </ul>
             </div>
-            <a class="btn btn-primary btn-lg" href="#contact">Demander une licence</a>
+            <a class="btn btn-primary btn-lg" href="#quickstart">Démarrer gratuit — sans jeton</a>
+          </div>
+
+          <div class="edition">
+            <div>
+              <span class="ed-tag">Hors AGPLv3 · Enterprise / MSSP</span>
+              <h3>Enterprise et Commercial</h3>
+              <p class="ed-sub">Pour les organisations réglementées, banques, OEM et MSSP exigeant une licence commerciale et un support dédié.</p>
+              <ul class="ed-list">
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Licence commerciale sans clauses copyleft AGPLv3 (OEM, MSSP ou intégration propriétaire)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Inclut <strong>Pro Rules temps réel</strong> sur toute la flotte + binaires signés <strong>FIPS 140-3</strong> (<code>WEA_FIPS=1</code>)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Packs sur mesure, cosignature M-sur-N et accompagnement pare-feu périmétriques</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>SLA direct du mainteneur et documentation conformité, sur mesure</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary btn-lg" href="#contact">Contacter Enterprise</a>
           </div>
         </div>
 
@@ -2303,7 +2370,8 @@
             <div class="field">
               <label for="cTopic">Objet</label>
               <select id="cTopic" name="topic">
-                <option value="Commercial Licence (Non-AGPLv3)">Licence commerciale (hors AGPLv3 / OEM / MSSP)</option>
+                <option value="Pro Rules Subscription (Real-time Rules)">Abonnement Pro Rules (règles 0-day et bypass en temps réel)</option>
+                <option value="Commercial Licence (Non-AGPLv3)">Licence Enterprise / commerciale (hors AGPLv3 / OEM / MSSP)</option>
                 <option value="Support (by arrangement)">Support (sur mesure)</option>
                 <option value="Custom Detection Packs">Packs de détection personnalisés (sur mesure)</option>
                 <option value="General Inquiry">Question générale</option>
