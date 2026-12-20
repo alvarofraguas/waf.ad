@@ -2038,7 +2038,7 @@
             <article class="cap-card">
               <span class="cap-num">04 / SALVAGUARDAS Y AUDITORÍA</span>
               <h3>Protección anti-auto-DoS y log SIEM de bloqueos</h3>
-              <p>Umbral de flota (5 en 15m por defecto, o 1 en contención), expiración automática de 1h, tope de 4.096 entradas, protección obligatoria RFC1918/loopback más <code>allowlist</code> del operador y log ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Leer manuales de integración por marca &rarr;</a></p>
+              <p>Umbral de flota (5 en 15m por defecto, o 1 en contención), expiración automática de 1h, tope <code>max_bans</code> ajustable al firewall (4.096 por defecto, hasta 500.000 + <code>?limit=N</code> por feed), protección obligatoria RFC1918/loopback más <code>allowlist</code> del operador y log ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Leer manuales de integración por marca &rarr;</a></p>
               <div class="cap-tags">
                 <span class="tag-mono">allowlist</span>
                 <span class="tag-mono">expiración TTL</span>

@@ -2038,7 +2038,7 @@
             <article class="cap-card">
               <span class="cap-num">04 / GUARDRAILS &amp; AUDIT</span>
               <h3>Self-DoS protection &amp; SIEM ban log</h3>
-              <p>Fleet hit threshold (default 5 in 15m, or 1 on containment), automatic 1h TTL expiry, 4,096-entry cap, mandatory RFC1918/loopback protection plus operator <code>allowlist</code> CIDRs, and ECS <code>wafad.ban</code> logging. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Read all brand integration manuals &rarr;</a></p>
+              <p>Fleet hit threshold (default 5 in 15m, or 1 on containment), automatic 1h TTL expiry, firewall-sized <code>max_bans</code> cap (default 4,096, up to 500,000 + per-feed <code>?limit=N</code>), mandatory RFC1918/loopback protection plus operator <code>allowlist</code> CIDRs, and ECS <code>wafad.ban</code> logging. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Read all brand integration manuals &rarr;</a></p>
               <div class="cap-tags">
                 <span class="tag-mono">allowlist</span>
                 <span class="tag-mono">TTL decay</span>

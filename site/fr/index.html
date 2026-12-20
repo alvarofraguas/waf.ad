@@ -2038,7 +2038,7 @@
             <article class="cap-card">
               <span class="cap-num">04 / GARDE-FOUS ET AUDIT</span>
               <h3>Protection anti-auto-DoS et journal SIEM</h3>
-              <p>Seuil de flotte (5 en 15m par défaut, ou 1 en confinement), expiration automatique 1h, plafond de 4 096 entrées, protection obligatoire RFC1918/loopback plus <code>allowlist</code> opérateur et journal ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Lire les guides d'intégration par marque &rarr;</a></p>
+              <p>Seuil de flotte (5 en 15m par défaut, ou 1 en confinement), expiration automatique 1h, plafond <code>max_bans</code> adapté au pare-feu (4 096 par défaut, jusqu'à 500 000 + <code>?limit=N</code> par flux), protection obligatoire RFC1918/loopback plus <code>allowlist</code> opérateur et journal ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Lire les guides d'intégration par marque &rarr;</a></p>
               <div class="cap-tags">
                 <span class="tag-mono">allowlist</span>
                 <span class="tag-mono">expiration TTL</span>

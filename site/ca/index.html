@@ -2038,7 +2038,7 @@
             <article class="cap-card">
               <span class="cap-num">04 / BARANES I AUDITORIA</span>
               <h3>Protecció anti-auto-DoS i registre SIEM</h3>
-              <p>Llindar de flota (5 en 15m per defecte, o 1 en contenció), caducitat automàtica d'1h, límit de 4.096 entrades, protecció obligatòria RFC1918/loopback més <code>allowlist</code> d'operador i registre ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Llegir els manuals d'integració per marca &rarr;</a></p>
+              <p>Llindar de flota (5 en 15m per defecte, o 1 en contenció), caducitat automàtica d'1h, límit <code>max_bans</code> ajustable al tallafoc (4.096 per defecte, fins a 500.000 + <code>?limit=N</code> per font), protecció obligatòria RFC1918/loopback més <code>allowlist</code> d'operador i registre ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Llegir els manuals d'integració per marca &rarr;</a></p>
               <div class="cap-tags">
                 <span class="tag-mono">allowlist</span>
                 <span class="tag-mono">caducitat TTL</span>
