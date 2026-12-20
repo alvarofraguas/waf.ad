@@ -111,10 +111,10 @@ type SourceSignal struct {
 // firewall synchronization. The host is not a field of the report: the
 // watcher takes it from the client certificate.
 type Report struct {
-	Type         string         `json:"type"`
-	V            int            `json:"v"`
-	Heartbeat    *Heartbeat     `json:"heartbeat,omitempty"`
-	PollConflict bool           `json:"poll_conflict"`
+	Type         string     `json:"type"`
+	V            int        `json:"v"`
+	Heartbeat    *Heartbeat `json:"heartbeat,omitempty"`
+	PollConflict bool       `json:"poll_conflict"`
 	// Bot is empty while Telegram takes the host's messages, and else
 	// BotTokenRejected or BotChatRefused.
 	Bot string `json:"bot,omitempty"`

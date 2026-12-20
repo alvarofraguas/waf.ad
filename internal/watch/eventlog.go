@@ -15,16 +15,16 @@ const (
 )
 
 type watchConditionEvent struct {
-	Timestamp  string `json:"@timestamp"`
-	Kind       string `json:"event.kind"`
-	Dataset    string `json:"event.dataset"`
-	Product    string `json:"observer.product"`
-	Type       string `json:"observer.type"`
-	Host       string `json:"host.name"`
-	Action     string `json:"event.action"`
-	Outcome    string `json:"event.outcome"`
-	Condition  string `json:"wafad.watch.condition"`
-	Active     bool   `json:"wafad.watch.active"`
+	Timestamp string `json:"@timestamp"`
+	Kind      string `json:"event.kind"`
+	Dataset   string `json:"event.dataset"`
+	Product   string `json:"observer.product"`
+	Type      string `json:"observer.type"`
+	Host      string `json:"host.name"`
+	Action    string `json:"event.action"`
+	Outcome   string `json:"event.outcome"`
+	Condition string `json:"wafad.watch.condition"`
+	Active    bool   `json:"wafad.watch.active"`
 }
 
 type banAuditEvent struct {
