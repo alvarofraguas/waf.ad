@@ -16,14 +16,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
 	"web-edge-agent/internal/agent/wire"
+	cases "web-edge-agent/internal/case"
 )
 
 // The notifier is the fleet watcher's client (SPEC.md section 13.1). It
@@ -61,6 +64,168 @@ type watchLink struct {
 	// failing is true after a report failed, so the log has one line per
 	// outage and not one per minute.
 	failing bool
+	// sources holds attacker IP signals waiting for the next report to the
+	// watcher, keyed by canonical IP.
+	sources map[string]wire.SourceSignal
+	// lastFastReport rate-limits immediate out-of-band severe reports.
+	lastFastReport time.Time
+	// sourcesUnsupportedUntil backs off sending sources when talking to an
+	// older watcher that rejects the field with HTTP 400.
+	sourcesUnsupportedUntil time.Time
+	sourcesWarned           bool
+}
+
+const (
+	// fastReportGap limits how often severe notices wake an immediate report.
+	fastReportGap = 5 * time.Second
+	// sourcesBackoff is how long sources are held back after an older watcher
+	// refuses them with HTTP 400.
+	sourcesBackoff = 10 * time.Minute
+)
+
+// canonicalSourceIP validates and normalizes a source IP for watcher ban
+// reporting. Loopback, link-local, multicast, and unspecified addresses are
+// never reported; private/RFC1918 filtering is enforced by the watcher policy
+// (refused by default, opt-in for private labs).
+func canonicalSourceIP(raw string) (string, bool) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+	if err != nil || addr.Zone() != "" {
+		return "", false
+	}
+	addr = addr.Unmap()
+	if !addr.IsValid() || addr.IsUnspecified() || addr.IsLoopback() || addr.IsMulticast() ||
+		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() {
+		return "", false
+	}
+	return addr.String(), true
+}
+
+// noteWatchNotice queues an attacker IP signal from a notice for the fleet
+// watcher when a watcher is configured. Observe-only and resolved notices are
+// ignored. Severe containment actions trigger a rate-limited immediate report.
+func (n *Notifier) noteWatchNotice(ctx context.Context, m wire.Notice) {
+	if n.watch == nil || m.Source == "" || m.Status == string(cases.Resolved) {
+		return
+	}
+	var severe bool
+	switch cases.Action(m.Action) {
+	case cases.BlockIP, cases.Quarantine, cases.KillChild, cases.HoldService:
+		severe = true
+	case cases.Reject, cases.RejectAuth:
+		severe = false
+	default:
+		return
+	}
+	hits := m.Count
+	if hits == 0 {
+		hits = 1
+	}
+	n.queueWatchSource(ctx, m.Source, m.Rule, hits, severe)
+}
+
+// noteWatchDigest queues an attacker IP signal from a rejected-hits digest.
+func (n *Notifier) noteWatchDigest(ctx context.Context, d wire.Digest) {
+	if n.watch == nil || d.Source == "" || d.Requests == 0 {
+		return
+	}
+	n.queueWatchSource(ctx, d.Source, "digest", d.Requests, false)
+}
+
+func (n *Notifier) queueWatchSource(ctx context.Context, rawIP, rule string, hits uint64, severe bool) {
+	ip, ok := canonicalSourceIP(rawIP)
+	if !ok || rule == "" || hits == 0 {
+		return
+	}
+	now := n.cfg.Now()
+	fast := false
+	n.watchMu.Lock()
+	w := n.watch
+	if w != nil {
+		if w.sources == nil {
+			w.sources = map[string]wire.SourceSignal{}
+		}
+		if prev, exists := w.sources[ip]; exists {
+			prev.Hits += hits
+			if severe && !prev.Severe {
+				prev.Severe = true
+				prev.Rule = rule
+			}
+			w.sources[ip] = prev
+		} else if len(w.sources) < wire.MaxSources {
+			w.sources[ip] = wire.SourceSignal{IP: ip, Rule: rule, Hits: hits, Severe: severe}
+		} else if severe {
+			// Evict one non-severe entry so a containment event is not dropped.
+			for k, v := range w.sources {
+				if !v.Severe {
+					delete(w.sources, k)
+					w.sources[ip] = wire.SourceSignal{IP: ip, Rule: rule, Hits: hits, Severe: true}
+					break
+				}
+			}
+		}
+		if severe && now.After(w.sourcesUnsupportedUntil) && now.Sub(w.lastFastReport) >= fastReportGap {
+			w.lastFastReport = now
+			fast = true
+		}
+	}
+	n.watchMu.Unlock()
+	if fast {
+		go n.report(ctx, nil)
+	}
+}
+
+// snapshotWatchSources returns a deterministic copy of queued source signals
+// that fit within wire.MaxReport. Returns nil when backed off or empty.
+func (n *Notifier) snapshotWatchSources(now time.Time) []wire.SourceSignal {
+	n.watchMu.Lock()
+	defer n.watchMu.Unlock()
+	w := n.watch
+	if w == nil || len(w.sources) == 0 || now.Before(w.sourcesUnsupportedUntil) {
+		return nil
+	}
+	out := make([]wire.SourceSignal, 0, len(w.sources))
+	for _, s := range w.sources {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Severe != out[j].Severe {
+			return out[i].Severe
+		}
+		if out[i].Hits != out[j].Hits {
+			return out[i].Hits > out[j].Hits
+		}
+		return out[i].IP < out[j].IP
+	})
+	return out
+}
+
+// drainWatchSources removes or decrements signals that were accepted by the
+// watcher, preserving any new hits that arrived while the request was in flight.
+func (n *Notifier) drainWatchSources(sent []wire.SourceSignal) {
+	if len(sent) == 0 {
+		return
+	}
+	n.watchMu.Lock()
+	defer n.watchMu.Unlock()
+	w := n.watch
+	if w == nil || len(w.sources) == 0 {
+		return
+	}
+	for _, s := range sent {
+		cur, ok := w.sources[s.IP]
+		if !ok {
+			continue
+		}
+		if cur.Hits <= s.Hits {
+			delete(w.sources, s.IP)
+		} else {
+			cur.Hits -= s.Hits
+			if s.Severe {
+				cur.Severe = false
+			}
+			w.sources[s.IP] = cur
+		}
+	}
 }
 
 func readOnePEM(path, kind string) ([]byte, error) {
@@ -454,27 +619,54 @@ func (n *Notifier) report(ctx context.Context, hb *wire.Heartbeat) bool {
 }
 
 func (n *Notifier) reportOnce(ctx context.Context, hb *wire.Heartbeat) error {
-	body, err := wire.EncodeReport(wire.Report{Heartbeat: hb, PollConflict: n.conflicted(), Bot: n.BotState()})
+	now := n.cfg.Now()
+	sources := n.snapshotWatchSources(now)
+	report := wire.Report{Heartbeat: hb, PollConflict: n.conflicted(), Bot: n.BotState(), Sources: sources}
+	body, err := wire.EncodeReport(report)
+	if err != nil && len(sources) > 0 {
+		// Trim sources to fit MaxReport while keeping highest-priority entries.
+		for len(sources) > 0 {
+			sources = sources[:len(sources)/2]
+			report.Sources = sources
+			if body, err = wire.EncodeReport(report); err == nil {
+				break
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}
-	client, err := n.watchClient(ctx)
+	status, err := n.postReport(ctx, body)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, watchTime)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.watch.base+"/v1/checkin", bytes.NewReader(body))
-	if err != nil {
-		return errors.New("watcher: request could not be built")
+	if status == http.StatusBadRequest && len(sources) > 0 {
+		// An older watcher with strict JSON decoding does not yet recognize
+		// "sources". Back off sources and immediately resend the heartbeat so
+		// liveness monitoring is never interrupted during rolling upgrades.
+		n.watchMu.Lock()
+		n.watch.sourcesUnsupportedUntil = now.Add(sourcesBackoff)
+		warn := !n.watch.sourcesWarned
+		n.watch.sourcesWarned = true
+		n.watchMu.Unlock()
+		if warn {
+			n.logf("fleet watcher rejected source signals (HTTP 400); upgrade wea-watch to enable perimeter firewall sync")
+		}
+		if hb == nil {
+			return nil
+		}
+		report.Sources = nil
+		body, err = wire.EncodeReport(report)
+		if err != nil {
+			return err
+		}
+		status, err = n.postReport(ctx, body)
+		if err != nil {
+			return err
+		}
+		sources = nil
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("watcher: call failed: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode == http.StatusForbidden {
+	if status == http.StatusForbidden {
 		// The watcher no longer takes this certificate (enrolled again
 		// elsewhere, revoked): build the client again, enrolling when a
 		// token is set.
@@ -482,10 +674,31 @@ func (n *Notifier) reportOnce(ctx context.Context, hb *wire.Heartbeat) error {
 		n.watch.refused = true
 		n.watchMu.Unlock()
 	}
-	if resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("watcher: status %d", resp.StatusCode)
+	if status != http.StatusNoContent {
+		return fmt.Errorf("watcher: status %d", status)
 	}
+	n.drainWatchSources(sources)
 	return nil
+}
+
+func (n *Notifier) postReport(ctx context.Context, body []byte) (int, error) {
+	client, err := n.watchClient(ctx)
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, watchTime)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.watch.base+"/v1/checkin", bytes.NewReader(body))
+	if err != nil {
+		return 0, errors.New("watcher: request could not be built")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("watcher: call failed: %v", err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode, nil
 }
 
 // watchBase checks the watcher's address: https, a host, and nothing else.

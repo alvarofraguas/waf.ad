@@ -505,3 +505,39 @@ func TestWatcherCertificateRenewal(t *testing.T) {
 		t.Fatal("the certificate the renewal replaced still speaks for the host")
 	}
 }
+
+// End-to-end: the notifier queues blocking/containment notices and digests,
+// ignores observe-only and loopback addresses, and delivers source signals over
+// mTLS to the watcher's perimeter ban store.
+func TestWatcherSourceSignalsEndToEnd(t *testing.T) {
+	f := newFleet(t)
+	if err := f.w.EnableFirewalls(&watch.FirewallConfig{Threshold: 3, TTL: "1h"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	defer f.w.Close()
+
+	n, _, log := f.watched(t, t.TempDir(), f.token(fleetHost), nil)
+	ctx := context.Background()
+
+	// Observe-only, resolved, and loopback notices are ignored.
+	n.noteWatchNotice(ctx, wire.Notice{CaseID: 1, Host: fleetHost, Rule: "sqli.union", Action: "alert_only", Status: "open", Source: "203.0.113.10", Count: 10})
+	n.noteWatchNotice(ctx, wire.Notice{CaseID: 2, Host: fleetHost, Rule: "sqli.union", Action: "reject", Status: "resolved", Source: "203.0.113.11", Count: 10})
+	n.noteWatchNotice(ctx, wire.Notice{CaseID: 3, Host: fleetHost, Rule: "sqli.union", Action: "reject", Status: "open", Source: "127.0.0.1", Count: 10})
+
+	// Reject + digest for 203.0.113.50 reach threshold 3 and get banned on next report.
+	n.noteWatchNotice(ctx, wire.Notice{CaseID: 4, Host: fleetHost, Rule: "ssti.jinja", Action: "reject", Status: "open", Source: "203.0.113.50", Count: 2})
+	n.noteWatchDigest(ctx, wire.Digest{ID: 1, Host: fleetHost, Source: "203.0.113.50", Cases: 1, Requests: 2})
+
+	hb := wiretest.Heartbeat(fleetHost)
+	if !n.report(ctx, &hb) {
+		t.Fatalf("report failed; log:\n%s", log)
+	}
+	active := f.w.Bans.Active(time.Now())
+	if len(active) != 1 || active[0].IP != "203.0.113.50" || active[0].Hits != 4 {
+		t.Fatalf("active bans=%+v", active)
+	}
+	// Signals were drained after successful delivery.
+	if got := n.snapshotWatchSources(time.Now()); len(got) != 0 {
+		t.Fatalf("sources not drained: %+v", got)
+	}
+}

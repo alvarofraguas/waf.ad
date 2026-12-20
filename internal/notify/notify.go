@@ -1214,6 +1214,10 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 				continue
 			case wire.Notice:
 				n.sawHost(m.Host)
+				n.noteWatchNotice(ctx, m)
+			case wire.Digest:
+				n.sawHost(m.Host)
+				n.noteWatchDigest(ctx, m)
 			case wire.Fix:
 				n.sawHost(m.Host)
 			case wire.Tapped:

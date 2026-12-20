@@ -14,7 +14,14 @@
   <link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
   <link rel="alternate" hreflang="fr" href="https://waf.ad/fr/" />
   <link rel="alternate" hreflang="x-default" href="https://waf.ad/" />
-  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-light-48x48.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" media="(prefers-color-scheme: dark)" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
 
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://waf.ad/es/" />
@@ -49,7 +56,9 @@
         "url": "https://waf.ad/",
         "logo": {
           "@type": "ImageObject",
-          "url": "https://waf.ad/favicon.svg"
+          "url": "https://waf.ad/favicon-192x192.png",
+          "width": 192,
+          "height": 192
         },
         "sameAs": [
           "https://github.com/alvarofraguas/waf.ad"
@@ -103,7 +112,8 @@
           "Borradores opcionales de corrección de código de un solo archivo con Ollama bajo guardarraíles estrictos, listas de denegación estáticas, comprobación nativa de sintaxis, repetición benigna y reversión en 10 minutos",
           "Aprobaciones mediante botones de Telegram en lista permitida (Modo 0 Aprobación / Modo 1 Automático con reversión) y supervisor independiente fail-closed o fail-open",
           "Intercambio de claves híbrido poscuántico TLS 1.3 (X25519MLKEM768) y telemetría sellada con ML-KEM-768 + X25519, imposición de tls-min desde paquete firmado (solo TLS 1.2 AEAD+PFS o solo TLS 1.3) y compilaciones opcionales FIPS 140-3 en Go puro",
-          "Controles para PCI DSS v4.0.1 y entornos regulados: enmascarado integrado de PAN por algoritmo de Luhn, modo de anillo sin carga útil (ring-payload: 0), detección en streaming de alteraciones de scripts y cabeceras de seguridad en páginas de pago (response.payment-tamper), y retención quirúrgica de rutas correlacionada con el anillo o parada estricta fail-closed"
+          "Controles para PCI DSS v4.0.1 y entornos regulados: enmascarado integrado de PAN por algoritmo de Luhn, modo de anillo sin carga útil (ring-payload: 0), detección en streaming de alteraciones de scripts y cabeceras de seguridad en páginas de pago (response.payment-tamper), y retención quirúrgica de rutas correlacionada con el anillo o parada estricta fail-closed",
+          "Bloqueo perimetral multifirewall mediante wea-watch: feeds HTTPS autenticados (/v1/feed/ips.txt) para FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco Firepower, Sophos y Check Point, además de empuje REST en segundos (FortiGate, OPNsense, MikroTik) y webhooks firmados HMAC-SHA256"
         ]
       },
       {
@@ -133,6 +143,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "Sí en intercambio de claves y confidencialidad de telemetría: Go 1.26 habilita por defecto TLS 1.3 híbrido poscuántico (X25519MLKEM768), exigible en cada negociación con tls-min: 13, y la telemetría se sella con HPKE ML-KEM-768 + X25519 + AES-256-GCM. Las firmas de paquetes usan ed25519 y los certificados del sitio siguen tu CA X.509."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Con qué firewalls perimetrales se integra WAF.ad?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Mediante wea-watch, WAF.ad agrega las IP atacantes confirmadas de toda la flota y publica feeds HTTPS autenticados (/v1/feed/ips.txt, ipv4.txt, ipv6.txt) consumidos de forma nativa sin plugins por FortiGate, Palo Alto (EDL), OPNsense, pfSense (URL Table y pfBlockerNG), MikroTik RouterOS v7, Cisco Firepower (FTD/FMC), Sophos y Check Point. Para bloqueo en menos de un segundo, incluye drivers REST integrados para FortiGate, OPNsense, MikroTik y webhooks firmados HMAC-SHA256 para Cloudflare, AWS WAF, nftables y SOAR."
             }
           },
           {
@@ -1969,6 +1987,66 @@
             </div>
           </article>
         </div>
+
+        <div class="rules-block" id="firewalls">
+          <div class="sec-head">
+            <div class="sec-kicker">Firewalls perimetrales · wea-watch</div>
+            <h3>Descarta atacantes reincidentes en tu firewall — en todas las marcas principales.</h3>
+            <p class="sec-desc">Cuando tus servidores están inscritos en <code>wea-watch</code>, las IP atacantes confirmadas se agregan por mTLS y se sincronizan con tus firewalls perimetrales mediante feeds HTTPS nativos o push REST en segundos, mientras los logs SIEM completos siguen saliendo directo desde cada servidor.</p>
+          </div>
+
+          <div class="cap-grid cols-2">
+            <article class="cap-card">
+              <span class="cap-num">01 / CÓMO FUNCIONA</span>
+              <h3>Cero llamadas salientes desde los binarios web</h3>
+              <p><code>wea-frontdoor</code> y el agente root <code>wea-agent</code> siguen completamente aislados. El notificador sin privilegios <code>wea-notify</code> reenvía solo señales compactas <code>(ip, rule, hits, severe)</code> por su enlace mTLS existente; las reglas en modo observación nunca disparan bloqueos.</p>
+              <div class="cap-tags">
+                <span class="tag-mono">wea-watch</span>
+                <span class="tag-mono">mTLS</span>
+                <span class="tag-mono">sin plugins en el firewall</span>
+              </div>
+            </article>
+
+            <article class="cap-card">
+              <span class="cap-num">02 / FEEDS PULL UNIVERSALES</span>
+              <h3>Feeds IP HTTPS nativos para 8 plataformas</h3>
+              <p>Endpoints autenticados <code>/v1/feed/ips.txt</code>, <code>ipv4.txt</code>, <code>ipv6.txt</code> y <code>bans.json</code> (Basic Auth o Bearer, <code>ETag</code>/<code>304</code>, listener TLS 1.2+ opcional) compatibles de serie con <strong>FortiGate, Palo Alto (EDL), OPNsense, pfSense, MikroTik, Cisco Firepower, Sophos y Check Point</strong>.</p>
+              <div class="cap-tags">
+                <span class="tag-mono">FortiGate</span>
+                <span class="tag-mono">Palo Alto</span>
+                <span class="tag-mono">OPNsense</span>
+                <span class="tag-mono">pfSense</span>
+                <span class="tag-mono">MikroTik</span>
+                <span class="tag-mono">Cisco FTD</span>
+                <span class="tag-mono">Sophos</span>
+                <span class="tag-mono">Check Point</span>
+              </div>
+            </article>
+
+            <article class="cap-card">
+              <span class="cap-num">03 / PUSH EN SUBSEGUNDOS</span>
+              <h3>Drivers REST integrados y webhooks firmados</h3>
+              <p>Los eventos de contención despiertan un envío inmediato por API REST nativa a <strong>FortiGate</strong> (cuarentena), <strong>OPNsense</strong> (tabla <code>pf</code> en vivo) y <strong>MikroTik RouterOS v7</strong> (<code>address-list</code> + TTL), más <strong>webhooks HMAC-SHA256</strong> para Cloudflare, AWS WAF, <code>nftables</code> y SOAR.</p>
+              <div class="cap-tags">
+                <span class="tag-mono">FortiOS REST</span>
+                <span class="tag-mono">OPNsense API</span>
+                <span class="tag-mono">RouterOS v7</span>
+                <span class="tag-mono">HMAC Webhook</span>
+              </div>
+            </article>
+
+            <article class="cap-card">
+              <span class="cap-num">04 / SALVAGUARDAS Y AUDITORÍA</span>
+              <h3>Protección anti-auto-DoS y log SIEM de bloqueos</h3>
+              <p>Umbral de flota (5 en 15m por defecto, o 1 en contención), expiración automática de 1h, tope de 4.096 entradas, protección obligatoria RFC1918/loopback más <code>allowlist</code> del operador y log ECS <code>wafad.ban</code>. <a href="/manual/#ch-11" style="color:var(--indigo);text-decoration:underline">Leer manuales de integración por marca &rarr;</a></p>
+              <div class="cap-tags">
+                <span class="tag-mono">allowlist</span>
+                <span class="tag-mono">expiración TTL</span>
+                <span class="tag-mono">wafad.ban</span>
+              </div>
+            </article>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1992,7 +2070,7 @@
               <li><strong>Política firmada offline:</strong> todos los patrones, umbrales, niveles de postura e instantáneas de parches se firman offline con <code>packsign</code> y se verifican antes de analizarlos.</li>
               <li><strong>Acciones reversibles en el host:</strong> cuarentena, correcciones de permisos, reglas de borde, actualizaciones de paquetes y arreglos de código registran el estado previo para deshacer en un toque y revertir bajo supervisión.</li>
               <li><strong>Ventana de observación por defecto:</strong> los sitios nuevos y las reglas recién añadidas empiezan en modo observación durante 7 días antes de bloquear (los rechazos de entramado y límites de conexión se aplican siempre).</li>
-              <li><strong>Supervisión de flota opcional:</strong> el binario independiente <code>wea-watch</code> recibe latidos mTLS 1/min y avisa a través de su propio bot de Telegram si un host deja de responder.</li>
+              <li><strong>Vigilante de flota y sincronización multifirewall:</strong> el binario independiente <code>wea-watch</code> supervisa latidos mTLS 1/min, avisa si un host calla y alimenta IP atacantes confirmadas a FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point y webhooks firmados.</li>
             </ul>
           </div>
 

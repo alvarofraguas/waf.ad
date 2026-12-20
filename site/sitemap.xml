@@ -3,7 +3,7 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://waf.ad/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
     <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
     <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
@@ -12,7 +12,7 @@
   </url>
   <url>
     <loc>https://waf.ad/ca/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
     <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
     <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
@@ -21,7 +21,7 @@
   </url>
   <url>
     <loc>https://waf.ad/es/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
     <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
     <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
@@ -30,7 +30,7 @@
   </url>
   <url>
     <loc>https://waf.ad/fr/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://waf.ad/" />
     <xhtml:link rel="alternate" hreflang="ca" href="https://waf.ad/ca/" />
     <xhtml:link rel="alternate" hreflang="es" href="https://waf.ad/es/" />
@@ -39,6 +39,6 @@
   </url>
   <url>
     <loc>https://waf.ad/manual/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
 </urlset>

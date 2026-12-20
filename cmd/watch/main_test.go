@@ -173,3 +173,30 @@ func TestServeAndRoster(t *testing.T) {
 		t.Fatalf("watch hosts after the revoke:\n%s", out)
 	}
 }
+
+func TestBanCLICommands(t *testing.T) {
+	dir := t.TempDir()
+	out, _ := watch1(t, 0, "bans", "-dir", dir)
+	if !strings.Contains(out, "no active perimeter bans") {
+		t.Fatalf("empty bans: %s", out)
+	}
+	// Protected loopback IP is refused.
+	watch1(t, 1, "ban", "-dir", dir, "-ip", "127.0.0.1")
+
+	out, _ = watch1(t, 0, "ban", "-dir", dir, "-ip", "203.0.113.44", "-ttl", "30m", "-reason", "probe")
+	if !strings.Contains(out, "banned 203.0.113.44") {
+		t.Fatalf("ban: %s", out)
+	}
+	out, _ = watch1(t, 0, "bans", "-dir", dir)
+	if !strings.Contains(out, "203.0.113.44") || !strings.Contains(out, "probe") {
+		t.Fatalf("bans list:\n%s", out)
+	}
+	out, _ = watch1(t, 0, "unban", "-dir", dir, "-ip", "203.0.113.44")
+	if !strings.Contains(out, "unbanned 203.0.113.44") {
+		t.Fatalf("unban: %s", out)
+	}
+	out, _ = watch1(t, 0, "bans", "-dir", dir)
+	if !strings.Contains(out, "no active perimeter bans") {
+		t.Fatalf("bans after unban:\n%s", out)
+	}
+}

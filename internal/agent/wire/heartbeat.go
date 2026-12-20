@@ -2,6 +2,7 @@ package wire
 
 import (
 	"encoding/json"
+	"net/netip"
 
 	cases "web-edge-agent/internal/case"
 )
@@ -20,6 +21,10 @@ const (
 
 	// MaxReport is the longest report body the watcher reads, in bytes.
 	MaxReport = 2 * MaxLine
+
+	// MaxSources bounds how many attacker source signals one watcher report
+	// may carry.
+	MaxSources = 64
 
 	// maxVersion bounds the binary version text.
 	maxVersion = 64
@@ -87,19 +92,35 @@ const (
 	BotChatRefused = "chat_refused"
 )
 
+// SourceSignal is one attacker IP observed on a host since the previous
+// watcher report (SPEC.md section 13.1). It carries only a canonical IP
+// address, the rule identifier, a hit count, and whether the host had to
+// contain an attack from that source (block_ip, kill_child, quarantine, or
+// hold_service). No path, query, header, or body is ever carried.
+type SourceSignal struct {
+	IP     string `json:"ip"`
+	Rule   string `json:"rule"`
+	Hits   uint64 `json:"hits"`
+	Severe bool   `json:"severe,omitempty"`
+}
+
 // Report is what the notifier sends to the fleet watcher: the agent's last
-// heartbeat, when one just arrived, and the notifier's own findings about
-// its bot: that another poller holds it (HTTP 409 from getUpdates), and
-// that Telegram rejects its token or refuses its chat. The host is not a
-// field of the report: the watcher takes it from the client certificate.
+// heartbeat, when one just arrived, the notifier's own findings about its
+// bot (that another poller holds it, or that Telegram rejects its token or
+// refuses its chat), and any attacker source signals for fleet perimeter
+// firewall synchronization. The host is not a field of the report: the
+// watcher takes it from the client certificate.
 type Report struct {
-	Type         string     `json:"type"`
-	V            int        `json:"v"`
-	Heartbeat    *Heartbeat `json:"heartbeat,omitempty"`
-	PollConflict bool       `json:"poll_conflict"`
+	Type         string         `json:"type"`
+	V            int            `json:"v"`
+	Heartbeat    *Heartbeat     `json:"heartbeat,omitempty"`
+	PollConflict bool           `json:"poll_conflict"`
 	// Bot is empty while Telegram takes the host's messages, and else
 	// BotTokenRejected or BotChatRefused.
 	Bot string `json:"bot,omitempty"`
+	// Sources carries deduplicated attacker source IPs observed on this host
+	// since the previous report, for perimeter firewall ban aggregation.
+	Sources []SourceSignal `json:"sources,omitempty"`
 }
 
 func oneOf(v string, list ...string) bool {
@@ -193,6 +214,26 @@ func (r Report) check() error {
 	}
 	if !oneOf(r.Bot, "", BotTokenRejected, BotChatRefused) {
 		return drop("unknown bot state")
+	}
+	if len(r.Sources) > MaxSources {
+		return drop("too many source signals")
+	}
+	seenIP := map[string]bool{}
+	for _, s := range r.Sources {
+		addr, err := netip.ParseAddr(s.IP)
+		if err != nil || addr.Zone() != "" || addr.Is4In6() || addr.String() != s.IP {
+			return drop("invalid source IP")
+		}
+		if s.Rule == "" || !plain(s.Rule, maxField) {
+			return drop("source signal without a valid rule")
+		}
+		if s.Hits == 0 {
+			return drop("source signal with zero hits")
+		}
+		if seenIP[s.IP] {
+			return drop("repeated source IP")
+		}
+		seenIP[s.IP] = true
 	}
 	if r.Heartbeat != nil {
 		return r.Heartbeat.check()
