@@ -70,7 +70,7 @@
         "name": "WAF.ad",
         "url": "https://waf.ad/fr/",
         "inLanguage": "fr",
-        "description": "Pare-feu applicatif web (WAF) autonome natif sur l'hôte avec confinement, analyse de posture et correctifs pour serveurs web Linux et Windows. Sans proxy cloud, sans module de serveur web, packs de politiques signés hors ligne en ed25519 et restauration en un geste sur Telegram.",
+        "description": "Pare-feu applicatif web (WAF) autonome natif sur l'hôte avec confinement, analyse de posture et correctifs pour serveurs web Linux et Windows. Sans proxy cloud, sans module de serveur web, packs de politiques et mises à jour de règles signés en ed25519, et restauration en un geste sur Telegram.",
         "publisher": {
           "@id": "https://waf.ad/#organization"
         }
@@ -84,7 +84,7 @@
         "name": "WAF.ad",
         "url": "https://waf.ad/fr/",
         "inLanguage": "fr",
-        "description": "Pare-feu applicatif web (WAF) autonome natif sur l'hôte avec confinement, analyse de posture et correctifs pour serveurs web Linux et Windows. Sans proxy cloud, sans module de serveur web, packs de politiques signés hors ligne en ed25519 et restauration en un geste sur Telegram.",
+        "description": "Pare-feu applicatif web (WAF) autonome natif sur l'hôte avec confinement, analyse de posture et correctifs pour serveurs web Linux et Windows. Sans proxy cloud, sans module de serveur web, packs de politiques et mises à jour de règles signés en ed25519, et restauration en un geste sur Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
         "softwareVersion": "1.0.0-beta.13",
@@ -106,7 +106,7 @@
           "Proxy inverse transparent HTTP/1.1 et HTTP/2 à analyseur unique intégrant un pack de règles signé dans 16 catégories d'attaques",
           "Sans proxy cloud ni module de serveur web grâce à la redirection nftables sous Linux ou au déplacement de liaison IIS/HTTP.sys sous Windows",
           "Corrélation HTTP-vers-OS sur 10 secondes avec auditd, Sysmon et 6 lecteurs locaux en lecture seule de journaux d'audit de bases de données (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
-          "Packs de politiques signés hors ligne en ed25519 et vérifiés avant analyse, sans interface web de configuration et sans accès réseau sortant depuis l'agent privilégié",
+          "Vérification locale de signature ed25519 avant analyse pour les packs de site comme pour les mises à jour de règles signées, sans panneau d'administration exposé et sans accès réseau sortant depuis l'agent privilégié",
           "Mises à jour de sécurité simulées depuis le gestionnaire de paquets de l'hôte et Windows Update (apt, dnf, winget, .msu signés) avec retour arrière, et redémarrage uniquement sur autorisation",
           "Analyse de posture en lecture seule sur 10 types de constats avec correctifs réversibles et opérations de fichiers ancrées à la racine du site",
           "Brouillons optionnels de correctif de code sur un seul fichier avec Ollama sous garde-fous stricts, listes de refus statiques, vérification syntaxique native, rejeu bénin et retour arrière sur 10 minutes",
@@ -158,7 +158,7 @@
             "name": "Un modèle d'IA contrôle-t-il le blocage ou exécute-t-il des commandes ?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Non. La détection, le blocage, le confinement et les correctifs sont 100 % déterministes à partir de packs signés hors ligne en ed25519. Ollama est optionnel, s'exécute uniquement dans le notifieur non privilégié sans aucun outil, ne reçoit jamais les données des visiteurs et ne rédige que des notes de cas ou des correctifs sur un fichier vérifiés avec retour arrière en 10 minutes."
+              "text": "Non. La détection, le blocage, le confinement et les correctifs sont 100 % déterministes à partir de packs et mises à jour de règles signés en ed25519. Ollama est optionnel, s'exécute uniquement dans le notifieur non privilégié sans aucun outil, ne reçoit jamais les données des visiteurs et ne rédige que des notes de cas ou des correctifs sur un fichier vérifiés avec retour arrière en 10 minutes."
             }
           }
         ]
@@ -1704,7 +1704,7 @@
                 <text x="73" y="246" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink-strong)" font-family="var(--font-sans)">Poste opérateur</text>
                 <text x="73" y="264" text-anchor="middle" font-size="10" fill="var(--indigo)" font-family="var(--font-mono)">packsign</text>
                 <text x="73" y="280" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-mono)">packsnap</text>
-                <text x="73" y="297" text-anchor="middle" font-size="9.5" fill="var(--emerald)" font-family="var(--font-mono)">ed25519 hors ligne</text>
+                <text x="73" y="297" text-anchor="middle" font-size="9.5" fill="var(--emerald)" font-family="var(--font-mono)">ed25519 signé</text>
               </g>
 
               <!-- frontdoor -->

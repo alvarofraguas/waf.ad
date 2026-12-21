@@ -70,7 +70,7 @@
         "name": "WAF.ad",
         "url": "https://waf.ad/es/",
         "inLanguage": "es",
-        "description": "Cortafuegos de aplicaciones web (WAF) autónomo nativo del servidor con contención, análisis de postura y parcheo para servidores web Linux y Windows. Sin proxy en la nube, sin módulos de servidor web, paquetes de políticas firmados sin conexión con ed25519 y reversión con un toque en Telegram.",
+        "description": "Cortafuegos de aplicaciones web (WAF) autónomo nativo del servidor con contención, análisis de postura y parcheo para servidores web Linux y Windows. Sin proxy en la nube, sin módulos de servidor web, paquetes de políticas y actualizaciones de reglas firmados con ed25519, y reversión con un toque en Telegram.",
         "publisher": {
           "@id": "https://waf.ad/#organization"
         }
@@ -84,7 +84,7 @@
         "name": "WAF.ad",
         "url": "https://waf.ad/es/",
         "inLanguage": "es",
-        "description": "Cortafuegos de aplicaciones web (WAF) autónomo nativo del servidor con contención, análisis de postura y parcheo para servidores web Linux y Windows. Sin proxy en la nube, sin módulos de servidor web, paquetes de políticas firmados sin conexión con ed25519 y reversión con un toque en Telegram.",
+        "description": "Cortafuegos de aplicaciones web (WAF) autónomo nativo del servidor con contención, análisis de postura y parcheo para servidores web Linux y Windows. Sin proxy en la nube, sin módulos de servidor web, paquetes de políticas y actualizaciones de reglas firmados con ed25519, y reversión con un toque en Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
         "softwareVersion": "1.0.0-beta.13",
@@ -106,7 +106,7 @@
           "Proxy inverso transparente HTTP/1.1 y HTTP/2 de un solo analizador con un paquete firmado de reglas integradas en 16 categorías de ataque",
           "Sin proxy en la nube ni módulos de servidor web mediante redirección nftables en Linux o reubicación de enlaces IIS/HTTP.sys en Windows",
           "Correlación HTTP-a-SO de 10 segundos con auditd, Sysmon y 6 lectores locales de solo lectura de registros de auditoría de bases de datos (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
-          "Paquetes de políticas firmados sin conexión con ed25519 y verificados antes de analizarse, sin interfaz web de configuración ni acceso saliente a internet desde el agente privilegiado",
+          "Verificación local de firma ed25519 antes de analizar tanto paquetes de sitio como actualizaciones de reglas firmadas, sin panel de administración expuesto ni acceso saliente a internet desde el agente privilegiado",
           "Actualizaciones de seguridad simuladas desde el gestor de paquetes del propio host y Windows Update (apt, dnf, winget, .msu firmados) con vuelta atrás, y reinicios solo con permiso",
           "Escaneo de postura de solo lectura en 10 tipos de hallazgos con correcciones reversibles y operaciones de archivos fijadas a la raíz del sitio",
           "Borradores opcionales de corrección de código de un solo archivo con Ollama bajo guardarraíles estrictos, listas de denegación estáticas, comprobación nativa de sintaxis, repetición benigna y reversión en 10 minutos",
@@ -158,7 +158,7 @@
             "name": "¿Controla un modelo de IA el bloqueo o ejecuta comandos en el servidor?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. La detección, el bloqueo, la contención y el parcheo son 100% deterministas desde paquetes firmados sin conexión con ed25519. Ollama es opcional, corre solo en el notificador sin privilegios y sin herramientas, nunca recibe contenido de visitantes y solo redacta notas o borradores de un archivo verificados con reversión en 10 minutos."
+              "text": "No. La detección, el bloqueo, la contención y el parcheo son 100% deterministas desde paquetes y actualizaciones de reglas firmados con ed25519. Ollama es opcional, corre solo en el notificador sin privilegios y sin herramientas, nunca recibe contenido de visitantes y solo redacta notas o borradores de un archivo verificados con reversión en 10 minutos."
             }
           }
         ]
@@ -1704,7 +1704,7 @@
                 <text x="73" y="246" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink-strong)" font-family="var(--font-sans)">Estación</text>
                 <text x="73" y="264" text-anchor="middle" font-size="10" fill="var(--indigo)" font-family="var(--font-mono)">packsign</text>
                 <text x="73" y="280" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-mono)">packsnap</text>
-                <text x="73" y="297" text-anchor="middle" font-size="9.5" fill="var(--emerald)" font-family="var(--font-mono)">ed25519 offline</text>
+                <text x="73" y="297" text-anchor="middle" font-size="9.5" fill="var(--emerald)" font-family="var(--font-mono)">ed25519 firmado</text>
               </g>
 
               <!-- frontdoor -->
