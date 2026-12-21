@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0-beta.13 (2026-12-21)
+
+### Added
+
+- **Multi-firewall perimeter blocking in `wea-watch` (`PR #71`).**
+  - Unprivileged `wea-notify` forwards compact `(ip, rule, hits, severe)` attacker signals from active blocking/containment actions over the existing mTLS check-in channel (never `alert_only`, automatic fallback against older `wea-watch` servers); severe containment events wake an immediate out-of-band report.
+  - Fleet ban engine (`internal/watch/bans.go`) with self-DoS guardrails: configurable fleet threshold (`5` in `15m`, `1` on severe containment), automatic `1h` TTL decay, firewall-sized `max_bans` cap (`1–500,000`, default `4,096`, also via `WEA_WATCH_MAX_BANS`), mandatory loopback/link-local/multicast/RFC1918 protection (`allow_private: false`), operator `allowlist` CIDRs, atomic `bans.json` persistence, and `watch bans` / `watch ban` / `watch unban` CLI commands.
+  - Authenticated pull feeds (`GET /v1/feed/ips.txt`, `/v1/feed/ipv4.txt`, `/v1/feed/ipv6.txt`, `/v1/feed/bans.json` with HTTP Basic/Bearer auth, strong `ETag`/`304`, per-firewall `?limit=N`, and optional TLS 1.2+ `-feed-listen`) natively consumed with zero plugins by **FortiGate, Palo Alto (EDL), OPNsense, pfSense, MikroTik, Cisco Firepower (FTD/FMC), Sophos (SFOS), and Check Point**.
+  - Pure-Go real-time push drivers (`internal/watch/firewall.go`) for **FortiGate** (`banned/add_users` & `clear_users`), **OPNsense** (`alias_util` live `pf` table), **MikroTik RouterOS v7** (`/rest/ip[v6]/firewall/address-list` + native `timeout`), and **HMAC-SHA256 signed webhooks** (`X-WAFAD-Signature-256`).
+  - Optional ECS JSONL fleet audit log (`-event-log` -> `<dir>/events.jsonl` emitting `wafad.watch` and `wafad.ban`).
+  - Complete per-brand integration manuals in `docs/firewalls.md` and Chapter 11 of the Operator Manual (`https://waf.ad/manual/#ch-11`).
+- **20 Jinja2 SSTI bypass rules (`PR #70`, `core.rules` seq 3 — 1,351 patterns).**
+  - Added 20 Jinja2 SSTI patterns (`{{ config`, `{{ lipsum`, `{{ cycler`, `{{ joiner`, `{{ namespace`, `{{request.`, `{{ request.`, `{{session|`, `{{ session|`, `|attr(` in `query` and `body`), signed as `packs/rules/core.rules` sequence 3.
+- **Pro real-time rules channel (`WEA_RULES_TOKEN`) & simplified onboarding (`PR #72`).**
+  - Added optional `WEA_RULES_TOKEN` in `wea-notify` to fetch real-time rules from `https://in.waf.ad/v1/pro/rules` and `/v1/pro/rules-auto` with automatic fallback to the public channel (during public beta, the default public channel already serves real-time rules with no token required).
+  - Added 3-step quickstart strip below the Hero, 3-tier Editions section across all 4 website locales, and Google-Search-compliant dark + light favicons (`/favicon.ico`, `48x48`/`96x96`/`192x192` PNGs, `apple-touch-icon.png`, adaptive `favicon.svg`, `site.webmanifest`).
+
 ## 1.0.0-beta.12 (2026-12-19)
 
 ### Added

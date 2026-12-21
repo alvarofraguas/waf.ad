@@ -7,7 +7,7 @@
 - **Summary for LLMs:** https://waf.ad/llms.txt
 - **Repository:** https://github.com/alvarofraguas/waf.ad
 - **Specification:** https://github.com/alvarofraguas/waf.ad/blob/main/SPEC.md
-- **Current Public Beta:** `v1.0.0-beta.12` (updated 2026-12-19)
+- **Current Public Beta:** `v1.0.0-beta.13` (updated 2026-12-21)
 - **Toolchain & License:** Go 1.26.12 (`golang.org/x/sys` is the sole external dependency), GNU AGPLv3 + Commercial Licence
 
 ---
