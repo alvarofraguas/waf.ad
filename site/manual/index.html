@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WAF.ad Operator Manual — Installation, Signed Packs, PCI DSS v4.0.1, Firewalls &amp; Operations</title>
-  <meta name="description" content="Complete operator manual for WAF.ad: architecture, Linux and Windows installation, load balancers, offline ed25519 packs, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, multi-firewall perimeter integration (FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point), telemetry, and day-2 operations." />
+  <meta name="description" content="Complete operator manual for WAF.ad: architecture, Linux and Windows installation, load balancers, ed25519-signed policy packs and live rule updates, post-quantum TLS, PCI DSS v4.0.1 controls, containment, patching, SIEM forwarding, multi-firewall perimeter integration (FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point), telemetry, and day-2 operations." />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/manual/" />
@@ -699,7 +699,7 @@ msiexec /i web-edge-agent-&lt;version&gt;-x64.msi /qn
       <section class="chapter" id="ch-4">
         <div class="ch-num">Chapter 04</div>
         <h2>Offline Policy Packs, Signing Keys &amp; Dual-Control Co-Signing</h2>
-        <p>WAF.ad has no web administration UI. Every rule, threshold, allowlist, path mark, unit map, and posture policy lives in a two-part offline-signed pack verified before parsing.</p>
+        <p>WAF.ad exposes no remote web administration panel. Every site action, threshold, allowlist, path mark, unit map, and posture policy lives in a two-part <code>ed25519</code>-signed pack verified before parsing, while pattern-only rule updates arrive signed from <code>in.waf.ad</code> (or air-gapped).</p>
         <ul>
           <li><strong>Rule part (<code>packs/rules/core.json</code>):</strong> Patterns, permission profiles, and vulnerability snapshots.</li>
           <li><strong>Site part (<code>site.json</code>):</strong> Host-specific arming, thresholds, allowlists, <code>trusted_hops</code>, <code>trusted_networks</code>, <code>path_marks</code>, <code>unit_map</code>, and published deploy hashes.</li>

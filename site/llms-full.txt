@@ -1,6 +1,6 @@
 # WAF.ad — Complete Technical Reference (`llms-full.txt`)
 
-> Host-native autonomous Web Application Firewall (WAF), HTTP-to-OS correlation, containment, posture scanner, and simulated patching agent for Linux and Windows Server. Zero cloud proxy, zero web-server modules, offline `ed25519`-signed policy packs, hybrid post-quantum TLS 1.3 (`X25519MLKEM768`), PCI DSS v4.0.1 controls, and one-tap rollback in Telegram.
+> Host-native autonomous Web Application Firewall (WAF), HTTP-to-OS correlation, containment, posture scanner, and simulated patching agent for Linux and Windows Server. Zero cloud proxy, zero web-server modules, `ed25519`-signed policy packs & optional live rule updates, hybrid post-quantum TLS 1.3 (`X25519MLKEM768`), PCI DSS v4.0.1 controls, and one-tap rollback in Telegram.
 
 - **Website:** https://waf.ad/ (also `/ca/`, `/es/`, `/fr/`)
 - **Operator Manual:** https://waf.ad/manual/

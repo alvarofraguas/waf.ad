@@ -70,7 +70,7 @@
         "name": "WAF.ad",
         "url": "https://waf.ad/ca/",
         "inLanguage": "ca",
-        "description": "Tallafocs d'aplicacions web (WAF) autònom natiu de l'amfitrió amb contenció, anàlisi de postura i pedaços per a servidors web Linux i Windows. Sense proxy al núvol, sense mòduls de servidor web, paquets de polítiques signats fora de línia amb ed25519 i reversió amb un sol toc a Telegram.",
+        "description": "Tallafocs d'aplicacions web (WAF) autònom natiu de l'amfitrió amb contenció, anàlisi de postura i pedaços per a servidors web Linux i Windows. Sense proxy al núvol, sense mòduls de servidor web, paquets de polítiques i actualitzacions de regles signats amb ed25519, i reversió amb un sol toc a Telegram.",
         "publisher": {
           "@id": "https://waf.ad/#organization"
         }
@@ -84,7 +84,7 @@
         "name": "WAF.ad",
         "url": "https://waf.ad/ca/",
         "inLanguage": "ca",
-        "description": "Tallafocs d'aplicacions web (WAF) autònom natiu de l'amfitrió amb contenció, anàlisi de postura i pedaços per a servidors web Linux i Windows. Sense proxy al núvol, sense mòduls de servidor web, paquets de polítiques signats fora de línia amb ed25519 i reversió amb un sol toc a Telegram.",
+        "description": "Tallafocs d'aplicacions web (WAF) autònom natiu de l'amfitrió amb contenció, anàlisi de postura i pedaços per a servidors web Linux i Windows. Sense proxy al núvol, sense mòduls de servidor web, paquets de polítiques i actualitzacions de regles signats amb ed25519, i reversió amb un sol toc a Telegram.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, Windows Server",
         "softwareVersion": "1.0.0-beta.13",
@@ -106,7 +106,7 @@
           "Proxy invers transparent HTTP/1.1 i HTTP/2 d'un sol analitzador amb un paquet signat de regles integrades en 16 categories d'atac",
           "Sense proxy al núvol ni mòduls de servidor web mitjançant redirecció nftables a Linux o vinculació IIS/HTTP.sys a Windows",
           "Correlació HTTP-a-SO de 10 segons amb auditd, Sysmon i 6 lectors locals només de lectura de registres d'auditoria de bases de dades (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle)",
-          "Paquets de polítiques signats fora de línia amb ed25519 i verificats abans d'analitzar-se, sense interfície web de configuració ni sortida de xarxa des de l'agent privilegiat",
+          "Verificació local de signatura ed25519 abans d'analitzar tant paquets de lloc com actualitzacions de regles signades, sense panell d'administració exposat ni sortida de xarxa des de l'agent privilegiat",
           "Actualitzacions de seguretat simulades des del gestor de paquets del mateix servidor i Windows Update (apt, dnf, winget, .msu signats) amb marxa enrere, i reinicis només amb permís",
           "Escaneig de postura només de lectura en 10 tipus de troballes amb correccions reversibles i operacions de fitxers ancorades a l'arrel del lloc",
           "Esborranys opcionals de correcció de codi d'un sol fitxer amb Ollama sota baranes estrictes, llistes de denegació estàtiques, comprovació nativa de sintaxi, reproducció benigna i reversió de 10 minuts",
@@ -158,7 +158,7 @@
             "name": "Un model d'IA controla el bloqueig o executa ordres al servidor?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. La detecció, el bloqueig, la contenció i els pedaços són 100% deterministes a partir de paquets signats fora de línia amb ed25519. Ollama és opcional, s'executa només al notificador sense privilegis i sense eines, no rep mai dades dels visitants i només redacta notes de cas o esborranys verificats d'un sol fitxer amb reversió de 10 minuts."
+              "text": "No. La detecció, el bloqueig, la contenció i els pedaços són 100% deterministes a partir de paquets i actualitzacions de regles signats amb ed25519. Ollama és opcional, s'executa només al notificador sense privilegis i sense eines, no rep mai dades dels visitants i només redacta notes de cas o esborranys verificats d'un sol fitxer amb reversió de 10 minuts."
             }
           }
         ]
@@ -1704,7 +1704,7 @@
                 <text x="73" y="246" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink-strong)" font-family="var(--font-sans)">Estació local</text>
                 <text x="73" y="264" text-anchor="middle" font-size="10" fill="var(--indigo)" font-family="var(--font-mono)">packsign</text>
                 <text x="73" y="280" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-mono)">packsnap</text>
-                <text x="73" y="297" text-anchor="middle" font-size="9.5" fill="var(--emerald)" font-family="var(--font-mono)">ed25519 fora línia</text>
+                <text x="73" y="297" text-anchor="middle" font-size="9.5" fill="var(--emerald)" font-family="var(--font-mono)">ed25519 signat</text>
               </g>
 
               <!-- frontdoor -->
