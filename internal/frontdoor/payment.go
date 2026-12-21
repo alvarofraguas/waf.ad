@@ -243,6 +243,35 @@ func (s *paymentScriptScanner) Digest() string {
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
+// ExtractPaymentScripts scans an HTML document using the exact same streaming
+// <script> extractor as frontdoor and returns the deduplicated, sorted
+// payment-script-hashes allowlist entries:
+//   - inline <script> bodies: "sha256-<base64>"
+//   - external <script src="..."> with SRI integrity: "src:<url>|integrity:<sri>"
+//   - external <script src="..."> without integrity: "<url>"
+func ExtractPaymentScripts(html []byte) []string {
+	var sc paymentScriptScanner
+	sc.Write(html, nil, nil)
+	if len(sc.entries) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(sc.entries))
+	out := make([]string, 0, len(sc.entries))
+	for _, e := range sc.entries {
+		item := e
+		if strings.HasPrefix(e, "src:") && !strings.Contains(e, "|integrity:") {
+			item = strings.TrimPrefix(e, "src:")
+		}
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func scriptAttrValue(tag []byte, attr string) string {
 	lower := lowerASCII(nil, tag)
 	want := []byte(attr)
