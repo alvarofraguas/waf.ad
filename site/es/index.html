@@ -1540,8 +1540,8 @@
               <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
-              <div class="fact-num">0<span> nube</span></div>
-              <div class="fact-lbl">Paquetes <code>ed25519</code> offline; sin interfaz web</div>
+              <div class="fact-num">0<span> proxy nube</span></div>
+              <div class="fact-lbl">Tráfico y TLS en tu servidor; reglas firmadas opcionales</div>
             </div>
           </div>
         </div>
@@ -2118,7 +2118,7 @@
             </div>
             <ul class="scope-list">
               <li><strong>Acoplamiento transparente:</strong> redirección de puertos en Linux mediante <code>nftables</code> (sin editar el servidor web) y en Windows vía IIS/HTTP.sys o traslado de directiva listen con desacoplamiento idéntico byte a byte.</li>
-              <li><strong>Política firmada offline:</strong> todos los patrones, umbrales, niveles de postura e instantáneas de parches se firman offline con <code>packsign</code> y se verifican antes de analizarlos.</li>
+              <li><strong>Política y reglas firmadas:</strong> los paquetes de sitio (acciones, umbrales, postura) se firman con <code>packsign</code>, mientras que las actualizaciones diarias de reglas llegan firmadas desde <code>in.waf.ad</code> (o en entorno aislado) y se verifican localmente con <code>ed25519</code> antes de analizarlas.</li>
               <li><strong>Acciones reversibles en el host:</strong> cuarentena, correcciones de permisos, reglas de borde, actualizaciones de paquetes y arreglos de código registran el estado previo para deshacer en un toque y revertir bajo supervisión.</li>
               <li><strong>Ventana de observación por defecto:</strong> los sitios nuevos y las reglas recién añadidas empiezan en modo observación durante 7 días antes de bloquear (los rechazos de entramado y límites de conexión se aplican siempre).</li>
               <li><strong>Vigilante de flota y sincronización multifirewall:</strong> el binario independiente <code>wea-watch</code> supervisa latidos mTLS 1/min, avisa si un host calla y alimenta IP atacantes confirmadas a FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point y webhooks firmados.</li>
@@ -2199,8 +2199,8 @@
                 <td>Varía según el producto</td>
               </tr>
               <tr>
-                <td>Política firmada offline (sin consola en la nube)</td>
-                <td class="col-waf">Verificación offline <code>ed25519</code> antes de parsear</td>
+                <td>Política y reglas firmadas (sin consola en la nube)</td>
+                <td class="col-waf">Verificación local <code>ed25519</code> antes de parsear</td>
                 <td>Archivos de reglas locales</td>
                 <td>Consola del proveedor</td>
                 <td>Normalmente una consola del fabricante</td>
@@ -2316,7 +2316,7 @@
               <ul class="ed-list">
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Actualizaciones en tiempo real incluidas de serie</strong> durante los primeros 6–12 meses en beta (cero configuración)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Soporte integrado para <code>WEA_RULES_TOKEN</code> (<code>/v1/pro/rules</code>) listo para post-beta con respaldo automático a Community</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Misma verificación offline <code>ed25519</code> + plantillas de packs verticales (PCI DSS / Banca, CMS, APIs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Misma verificación local <code>ed25519</code> + plantillas de packs verticales (PCI DSS / Banca, CMS, APIs)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>La suscripción de pago solo se introducirá tras salir de beta si el volumen lo justifica</li>
               </ul>
             </div>

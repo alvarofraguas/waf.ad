@@ -1540,8 +1540,8 @@
               <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
-              <div class="fact-num">0<span> cloud</span></div>
-              <div class="fact-lbl">Offline <code>ed25519</code> packs; no web UI</div>
+              <div class="fact-num">0<span> cloud proxy</span></div>
+              <div class="fact-lbl">Traffic &amp; TLS stay on-host; signed rule updates optional</div>
             </div>
           </div>
         </div>
@@ -2118,7 +2118,7 @@
             </div>
             <ul class="scope-list">
               <li><strong>Transparent attachment:</strong> Linux <code>nftables</code> port redirect (no web-server edits) and Windows IIS/HTTP.sys or listen-line moves with byte-identical detach.</li>
-              <li><strong>Offline signed policy:</strong> All patterns, thresholds, posture tiers, and patch snapshots are signed offline with <code>packsign</code> and verified before parsing.</li>
+              <li><strong>Signed policy &amp; rule updates:</strong> Site packs (actions, thresholds, posture tiers) are signed with <code>packsign</code>, while daily rule updates arrive signed from <code>in.waf.ad</code> (or air-gapped) and verify via pinned <code>ed25519</code> keys before parsing.</li>
               <li><strong>Reversible host actions:</strong> Quarantine, permission fixes, edge rules, package updates, and code fixes record prior state for one-tap Undo and monitored rollback.</li>
               <li><strong>Observe window by default:</strong> New sites and newly added rules start in a 7-day observe mode before blocking (framing rejects and connection caps always enforce).</li>
               <li><strong>Optional fleet watcher &amp; perimeter firewall sync:</strong> Standalone <code>wea-watch</code> monitors 1/min mTLS heartbeats, alerts on host silence, and feeds confirmed attacker IPs to FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point, and signed webhooks.</li>
@@ -2199,8 +2199,8 @@
                 <td>Varies by product</td>
               </tr>
               <tr>
-                <td>Offline signed policy (no cloud console)</td>
-                <td class="col-waf">Offline <code>ed25519</code> verify-before-parse</td>
+                <td>Signed policy &amp; rule updates (no cloud console)</td>
+                <td class="col-waf">Local <code>ed25519</code> verify-before-parse</td>
                 <td>Local rule files</td>
                 <td>Provider console</td>
                 <td>Usually a vendor console</td>
@@ -2316,7 +2316,7 @@
               <ul class="ed-list">
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Real-time rule updates included by default</strong> for the first 6–12 months while in beta (zero setup)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Built-in <code>WEA_RULES_TOKEN</code> (<code>/v1/pro/rules</code>) ready for post-beta with automatic Community fallback</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Same offline <code>ed25519</code> signature verification + vertical policy pack templates (PCI DSS / Banking, CMS, APIs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Same local <code>ed25519</code> signature verification + vertical policy pack templates (PCI DSS / Banking, CMS, APIs)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Paid subscription will only be introduced after beta if fleet volume warrants it</li>
               </ul>
             </div>
