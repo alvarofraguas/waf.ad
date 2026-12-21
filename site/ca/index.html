@@ -1540,8 +1540,8 @@
               <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
-              <div class="fact-num">0<span> núvol</span></div>
-              <div class="fact-lbl">Paquets <code>ed25519</code> fora de línia; sense IU web</div>
+              <div class="fact-num">0<span> proxy núvol</span></div>
+              <div class="fact-lbl">Trànsit i TLS al servidor; actualitzacions de regles opcionals</div>
             </div>
           </div>
         </div>
@@ -2118,7 +2118,7 @@
             </div>
             <ul class="scope-list">
               <li><strong>Acoblament transparent:</strong> redirecció de ports amb <code>nftables</code> a Linux (sense editar el servidor web) i ajustos d'IIS/HTTP.sys o de la línia d'escolta a Windows amb desacoblament idèntic byte a byte.</li>
-              <li><strong>Política signada fora de línia:</strong> tots els patrons, llindars, nivells de postura i instantànies de pegats se signen fora de línia amb <code>packsign</code> i es verifiquen abans d'analitzar-los.</li>
+              <li><strong>Política i regles signades:</strong> els paquets de lloc (accions, llindars, postura) se signen amb <code>packsign</code>, mentre que les actualitzacions diàries de regles arriben signades des d'<code>in.waf.ad</code> (o en entorn aïllat) i es verifiquen localment amb <code>ed25519</code> abans d'analitzar-les.</li>
               <li><strong>Accions reversibles al servidor:</strong> la quarantena, les correccions de permisos, les regles perimetrals, les actualitzacions de paquets i les correccions de codi enregistren l'estat anterior per desfer-les en un toc i fer reversió supervisada.</li>
               <li><strong>Finestra d'observació per defecte:</strong> els llocs nous i les regles afegides recentment comencen en mode d'observació durant 7 dies abans de bloquejar (els rebutjos d'emmarcat i els límits de connexions sempre s'apliquen).</li>
               <li><strong>Vigilant de flota i sincronització de tallafocs perimetrals:</strong> el servei independent <code>wea-watch</code> rep batecs mTLS d'1/min, alerta si un servidor calla i envia les IP atacants confirmades a FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point i webhooks signats.</li>
@@ -2199,8 +2199,8 @@
                 <td>Varia segons el producte</td>
               </tr>
               <tr>
-                <td>Política signada fora de línia (sense consola al núvol)</td>
-                <td class="col-waf">Verificació <code>ed25519</code> fora de línia abans d'analitzar</td>
+                <td>Política i regles signades (sense consola al núvol)</td>
+                <td class="col-waf">Verificació local <code>ed25519</code> abans d'analitzar</td>
                 <td>Fitxers de regles locals</td>
                 <td>Consola del proveïdor</td>
                 <td>Normalment una consola del fabricant</td>
@@ -2316,7 +2316,7 @@
               <ul class="ed-list">
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Actualitzacions en temps real incloses per defecte</strong> durant els primers 6–12 mesos en beta (zero configuració)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Suport integrat de <code>WEA_RULES_TOKEN</code> (<code>/v1/pro/rules</code>) preparat per post-beta amb retorn automàtic a Community</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Mateixa verificació <code>ed25519</code> fora de línia + plantilles de paquets verticals (PCI DSS / Banca, CMS, APIs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Mateixa verificació local <code>ed25519</code> + plantilles de paquets verticals (PCI DSS / Banca, CMS, APIs)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>La subscripció de pagament només s'introduirà després de la beta si el volum ho justifica</li>
               </ul>
             </div>

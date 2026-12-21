@@ -1540,8 +1540,8 @@
               <div class="fact-lbl">Go 1.26 + <code>golang.org/x/sys</code> · PQ TLS 1.3</div>
             </div>
             <div>
-              <div class="fact-num">0<span> cloud</span></div>
-              <div class="fact-lbl">Packs <code>ed25519</code> hors ligne ; pas d'UI web</div>
+              <div class="fact-num">0<span> proxy cloud</span></div>
+              <div class="fact-lbl">Trafic et TLS sur l'hôte ; mises à jour de règles optionnelles</div>
             </div>
           </div>
         </div>
@@ -2118,7 +2118,7 @@
             </div>
             <ul class="scope-list">
               <li><strong>Rattachement transparent :</strong> redirection de ports Linux via <code>nftables</code> (sans modifier le serveur web) et bascule Windows IIS/HTTP.sys ou directives d'écoute avec détachement identique à l'octet près.</li>
-              <li><strong>Politique signée hors ligne :</strong> tous les motifs, seuils, niveaux de posture et instantanés de correctifs sont signés hors ligne avec <code>packsign</code> et vérifiés avant analyse.</li>
+              <li><strong>Politique et règles signées :</strong> les packs de site (actions, seuils, posture) sont signés avec <code>packsign</code>, tandis que les mises à jour quotidiennes de règles arrivent signées depuis <code>in.waf.ad</code> (ou hors ligne) et sont vérifiées localement par <code>ed25519</code> avant analyse.</li>
               <li><strong>Actions réversibles sur l'hôte :</strong> quarantaine, corrections de permissions, règles en bordure, mises à jour de paquets et correctifs de code enregistrent l'état antérieur pour annulation en un clic et rollback surveillé.</li>
               <li><strong>Fenêtre d'observation par défaut :</strong> les nouveaux sites et nouvelles règles démarrent en mode observation pendant 7 jours avant de bloquer (les rejets de cadrage et plafonds de connexions s'appliquent toujours).</li>
               <li><strong>Supervision de flotte et synchronisation multi-pare-feu :</strong> le service autonome <code>wea-watch</code> surveille les battements mTLS 1/min, alerte en cas de silence et transmet les IP attaquantes confirmées à FortiGate, Palo Alto, OPNsense, pfSense, MikroTik, Cisco, Sophos, Check Point et webhooks signés.</li>
@@ -2199,8 +2199,8 @@
                 <td>Variable selon les produits</td>
               </tr>
               <tr>
-                <td>Politique signée hors ligne (sans console cloud)</td>
-                <td class="col-waf">Vérification <code>ed25519</code> hors ligne avant analyse</td>
+                <td>Politique et règles signées (sans console cloud)</td>
+                <td class="col-waf">Vérification locale <code>ed25519</code> avant analyse</td>
                 <td>Fichiers de règles locaux</td>
                 <td>Console fournisseur</td>
                 <td>Généralement une console éditeur</td>
@@ -2316,7 +2316,7 @@
               <ul class="ed-list">
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Mises à jour temps réel incluses par défaut</strong> durant les 6 à 12 premiers mois de bêta (zéro configuration)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Support intégré <code>WEA_RULES_TOKEN</code> (<code>/v1/pro/rules</code>) prêt pour l'après-bêta avec repli automatique vers Community</li>
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Même vérification hors ligne <code>ed25519</code> + modèles de packs sectoriels (PCI DSS / Banque, CMS, APIs)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Même vérification locale <code>ed25519</code> + modèles de packs sectoriels (PCI DSS / Banque, CMS, APIs)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Un abonnement payant ne sera introduit qu'après la bêta si le volume le justifie</li>
               </ul>
             </div>
