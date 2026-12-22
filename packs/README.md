@@ -1,6 +1,6 @@
 # Detection rule pack
 
-`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1351 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
+`rules/core.json` is the detection content for the front door: an unsigned rule part (`pack.RulePart`) holding 1397 patterns in sixteen categories from SPEC section 18. It is content only. Nothing reaches a host until an operator signs it with `packsign` together with that host's site part.
 
 Each pattern is a short indicator: a literal byte string that ordinary requests do not carry and hostile ones commonly do. The file holds no request that does anything on its own, and the test corpus holds inert strings only.
 
@@ -132,6 +132,15 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `sqli.dquote-or-false` | query, body | `" or false` |
 | `sqli.dquote-and-true` | query, body | `" and true` |
 | `sqli.dquote-and-false` | query, body | `" and false` |
+| `sqli.quote-semi-select` | query, body | `';select ` |
+| `sqli.quote-semi-sp-select` | query, body | `'; select ` |
+| `sqli.quote-semi-drop` | query, body | `';drop ` |
+| `sqli.quote-semi-sp-drop` | query, body | `'; drop ` |
+| `sqli.quote-semi-insert` | query, body | `';insert ` |
+| `sqli.quote-semi-update` | query, body | `';update ` |
+| `sqli.quote-semi-delete` | query, body | `';delete ` |
+| `sqli.quote-semi-exec` | query, body | `';exec ` |
+| `sqli.and-sleep-eq` | query, body | `and sleep=` |
 
 ### `traversal`
 
@@ -288,6 +297,20 @@ In the tables, `␣` marks a space in a pattern that starts or ends with one, an
 | `traversal.dotdot-space-segment-backslash` | query, body | `\.. \` |
 | `traversal.dotdot-space-segment-slash-backslash` | query, body | `/.. \` |
 | `traversal.dotdot-space-segment-backslash-slash` | query, body | `\.. /` |
+| `traversal.dotdot-etc` | query, body | `../etc/` |
+| `traversal.dotdot-proc` | query, body | `../proc/` |
+| `traversal.dotdot-var` | query, body | `../var/` |
+| `traversal.dotdot-root` | query, body | `../root/` |
+| `traversal.dotdot-sys` | query, body | `../sys/` |
+| `traversal.dotdot-dotenv` | query, body | `../.env` |
+| `traversal.dotdot-dotgit` | query, body | `../.git` |
+| `traversal.dotdot-webconfig` | query, body | `../web.config` |
+| `traversal.dotdot-backslash-etc` | query, body | `..\etc\` |
+| `traversal.dotdot-backslash-windows` | query, body | `..\windows\` |
+| `traversal.dotdot-backslash-inetpub` | query, body | `..\inetpub\` |
+| `traversal.dotdot-backslash-dotenv` | query, body | `..\.env` |
+| `traversal.dotdot-backslash-webconfig` | query, body | `..\web.config` |
+| `traversal.dotslash-etc` | query, body | `./etc/` |
 
 ### `ssi`
 

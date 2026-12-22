@@ -267,6 +267,11 @@ func TestAddressChainAndQuoteOperatorRules(t *testing.T) {
 	want(t, s.do(srcB, post("/search", form, []byte("q=name%27%7C%7Cfn%282%29%7C%7C%27"))), 403)
 	want(t, s.do(srcB, post("/search", "application/json", []byte(`{"q":"name' /**/ && fn(2)"}`))), 403)
 	want(t, s.do(srcB, get("/search?q=name%27%7C%7C%27")), 403)
+	// Pentest SQLi bypass variants: stacked ';SELECT 1-- and boolean blind ' AND <col>=1--
+	want(t, s.do(srcB, post("/rowhouse/login", form, []byte("username=admin%27%3BSELECT+1--&password=x"))), 403)
+	want(t, s.do(srcB, post("/rowhouse/login", form, []byte("username=admin%27+AND+zzzz%3D1--&password=x"))), 403)
+	want(t, s.do(srcB, post("/rowhouse/login", form, []byte("username=admin%27+AND+sleep%3D1--&password=x"))), 403)
+	want(t, s.do(srcB, post("/rowhouse/login", form, []byte("username=admin%27+OR+x%3Ex--&password=x"))), 403)
 	if ev, ok := s.event(RuleQuoteOperator); !ok || ev.Action != cases.Reject {
 		t.Fatalf("sqli.quote-operator = %+v, %v", ev, ok)
 	}
@@ -281,6 +286,9 @@ func TestAddressChainAndQuoteOperatorRules(t *testing.T) {
 		"next=page.example%26tab%3D2",
 		"code=a%3D%3D%27x%27%7C%7Cb%3D%3D%27y%27",
 		"note=don%27t+stop",
+		"note=O%27Brien+and+Smith",
+		"note=don%27t+and+x%3D1",
+		"note=%27quoted%27+and+x%3D1",
 	} {
 		want(t, s.do(srcC, post("/form", form, []byte(body))), 200)
 	}

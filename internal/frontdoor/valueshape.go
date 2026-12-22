@@ -330,18 +330,16 @@ func addressChain(v []byte) bool {
 }
 
 // quoteOperator reports a single quote that opens no string of the value's
-// own (the first, the third, ...) followed by "||" or "&&", with only
-// spaces and comments between them.
+// own (the first, the third, ...) followed by:
+//   - "||" or "&&",
+//   - ";" and a SQL statement verb (stacked query, e.g. admin';SELECT 1--), or
+//   - whitespace/comment + AND/OR + identifier/number comparison (boolean blind
+//     SQLi, e.g. admin' AND sleep=1-- or admin' OR x=x).
+//
+// Contractions (don't, O'Brien) and balanced quoted strings ('foo' and x=1)
+// never match.
 func quoteOperator(v []byte) bool {
-	odd := false
-	for i := 0; i < len(v); i++ {
-		if v[i] != '\'' {
-			continue
-		}
-		if odd = !odd; !odd {
-			continue
-		}
-		j := i + 1
+	skipWSComment := func(j int) int {
 		for j < len(v) {
 			if blank(v[j]) || v[j] == '\r' || v[j] == '\n' {
 				j++
@@ -357,11 +355,128 @@ func quoteOperator(v []byte) bool {
 			}
 			break
 		}
+		return j
+	}
+	odd := false
+	for i := 0; i < len(v); i++ {
+		if v[i] != '\'' {
+			continue
+		}
+		if odd = !odd; !odd {
+			continue
+		}
+		j := skipWSComment(i + 1)
+		if j >= len(v) {
+			continue
+		}
+		// 1. Concatenation / boolean operator: || or &&
 		if j+1 < len(v) && (v[j] == '|' || v[j] == '&') && v[j+1] == v[j] {
+			return true
+		}
+		// 2. Stacked SQL statement after unclosed quote: ';SELECT ...
+		if v[j] == ';' {
+			k := skipWSComment(j + 1)
+			if matchSQLVerb(v[k:]) {
+				return true
+			}
+		}
+		// 3. Boolean blind comparison after unclosed quote + separator:
+		//    ' AND <ident>=<val>  or  ' OR <ident>><val>
+		if j > i+1 {
+			if rest, ok := matchSQLConj(v[j:]); ok {
+				k := skipWSComment(j + (len(v[j:]) - len(rest)))
+				if k > j+2 && matchSQLComparison(v[k:], skipWSComment, k) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+var sqlStackedVerbs = [][]byte{
+	[]byte("select"), []byte("insert"), []byte("update"), []byte("delete"),
+	[]byte("drop"), []byte("alter"), []byte("create"), []byte("exec"),
+	[]byte("execute"), []byte("union"), []byte("call"), []byte("copy"),
+	[]byte("with"), []byte("declare"), []byte("truncate"), []byte("waitfor"),
+}
+
+func matchSQLVerb(rest []byte) bool {
+	for _, verb := range sqlStackedVerbs {
+		n := len(verb)
+		if len(rest) <= n || !bytes.EqualFold(rest[:n], verb) {
+			continue
+		}
+		c := rest[n]
+		if blank(c) || c == '\r' || c == '\n' || c == '(' || c == '*' || c == '/' || c == ';' {
 			return true
 		}
 	}
 	return false
+}
+
+func matchSQLConj(rest []byte) ([]byte, bool) {
+	for _, conj := range [][]byte{[]byte("and"), []byte("or")} {
+		n := len(conj)
+		if len(rest) > n && bytes.EqualFold(rest[:n], conj) {
+			c := rest[n]
+			if blank(c) || c == '\r' || c == '\n' || c == '(' || c == '/' {
+				return rest[n:], true
+			}
+		}
+	}
+	return nil, false
+}
+
+func matchSQLComparison(rest []byte, skipWSComment func(int) int, base int) bool {
+	// Skip optional leading '(' or '!' or '~'
+	p := 0
+	for p < len(rest) && (rest[p] == '(' || rest[p] == '!' || rest[p] == '~') {
+		p++
+	}
+	// Left-hand operand: identifier / number / dotted column (e.g. zzzz, sleep, 1, t.col)
+	start := p
+	for p < len(rest) && (alnum(rest[p]) || rest[p] == '_' || rest[p] == '.' || rest[p] == '$') {
+		p++
+	}
+	if p == start {
+		return false
+	}
+	// Optional function call parens e.g. length(x)
+	if p < len(rest) && rest[p] == '(' {
+		closeIdx := bytes.IndexByte(rest[p:], ')')
+		if closeIdx < 0 || closeIdx > 64 {
+			return false
+		}
+		p += closeIdx + 1
+	}
+	p = skipWSComment(base+p) - base
+	if p >= len(rest) {
+		return false
+	}
+	// Comparison operator: =, !=, <>, <=, >=, <, >
+	opLen := 0
+	switch rest[p] {
+	case '=':
+		opLen = 1
+	case '!', '<', '>':
+		opLen = 1
+		if p+1 < len(rest) && (rest[p+1] == '=' || (rest[p] == '<' && rest[p+1] == '>')) {
+			opLen = 2
+		}
+	default:
+		return false
+	}
+	if rest[p] == '!' && opLen == 1 {
+		return false
+	}
+	p = skipWSComment(base+p+opLen) - base
+	if p >= len(rest) {
+		return false
+	}
+	// Right-hand operand must start with an expression token.
+	c := rest[p]
+	return alnum(c) || c == '\'' || c == '"' || c == '-' || c == '+' || c == '(' || c == '_'
 }
 
 // pathShapeRule reports a rule of the front door that reads the shape of a

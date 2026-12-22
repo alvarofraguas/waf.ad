@@ -508,6 +508,7 @@ func (a *Agent) blockIP(ctx context.Context, s Signal, now time.Time) {
 	if p == nil || !ok || !blockable(p, addr) {
 		return
 	}
+	a.noteWatchSource(addr, s.Rule, 1, true)
 	key := blockKey(site.Name, addr)
 	if b, ok := a.st.Blocks[key]; ok && now.Before(b.Until) {
 		return

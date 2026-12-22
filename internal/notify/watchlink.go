@@ -123,6 +123,52 @@ func (n *Notifier) noteWatchNotice(ctx context.Context, m wire.Notice) {
 	n.queueWatchSource(ctx, m.Source, m.Rule, hits, severe)
 }
 
+// noteWatchHeartbeat merges attacker IP signals carried on an agent heartbeat
+// into the watcher queue and strips them from hb so Report carries them only
+// in Report.Sources (preserving rolling-upgrade compatibility with older watchers).
+func (n *Notifier) noteWatchHeartbeat(hb *wire.Heartbeat) {
+	if hb == nil || len(hb.Sources) == 0 {
+		return
+	}
+	sources := hb.Sources
+	hb.Sources = nil
+	if n.watch == nil {
+		return
+	}
+	n.watchMu.Lock()
+	w := n.watch
+	if w != nil {
+		if w.sources == nil {
+			w.sources = map[string]wire.SourceSignal{}
+		}
+		for _, s := range sources {
+			ip, ok := canonicalSourceIP(s.IP)
+			if !ok || s.Rule == "" || s.Hits == 0 {
+				continue
+			}
+			if prev, exists := w.sources[ip]; exists {
+				prev.Hits += s.Hits
+				if s.Severe && !prev.Severe {
+					prev.Severe = true
+					prev.Rule = s.Rule
+				}
+				w.sources[ip] = prev
+			} else if len(w.sources) < wire.MaxSources {
+				w.sources[ip] = wire.SourceSignal{IP: ip, Rule: s.Rule, Hits: s.Hits, Severe: s.Severe}
+			} else if s.Severe {
+				for k, v := range w.sources {
+					if !v.Severe {
+						delete(w.sources, k)
+						w.sources[ip] = wire.SourceSignal{IP: ip, Rule: s.Rule, Hits: s.Hits, Severe: true}
+						break
+					}
+				}
+			}
+		}
+	}
+	n.watchMu.Unlock()
+}
+
 // noteWatchDigest queues an attacker IP signal from a rejected-hits digest.
 func (n *Notifier) noteWatchDigest(ctx context.Context, d wire.Digest) {
 	if n.watch == nil || d.Source == "" || d.Requests == 0 {

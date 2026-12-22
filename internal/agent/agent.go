@@ -338,6 +338,10 @@ type Agent struct {
 	greeted  bool
 	lastBeat time.Time
 	beatLink uint64
+	// watchSources buffers attacker IP signals observed since the last
+	// heartbeat sent to the notifier, independent of Telegram summaries.
+	watchSources map[string]wire.SourceSignal
+	watchUrgent  bool
 	// egressSeen is the egress table as the host listed it right after the
 	// agent loaded it; egressRules are its Windows rule names.
 	egressSeen    string
@@ -849,6 +853,9 @@ func (a *Agent) fileHit(site Site, rec *frontdoor.Record) {
 		source = rec.Source.String()
 	}
 	count := uint64(max(rec.Count, 1))
+	if rec.Source.IsValid() && (action == cases.Reject || action == cases.RejectAuth) {
+		a.noteWatchSource(rec.Source, rec.Rule, count, false)
+	}
 	key := hitKey(site.Name, rec.Rule, action, source)
 	if w, ok := a.st.Windows[key]; ok {
 		if c, found := a.book.Get(w.CaseID); found && c.State != cases.Resolved {

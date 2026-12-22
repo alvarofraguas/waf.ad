@@ -1218,14 +1218,20 @@ func (n *Notifier) Run(ctx context.Context, conn io.ReadWriter) error {
 				// Status for the watcher. It is not acknowledged, not
 				// sent to Telegram and not kept.
 				n.sawHost(m.Host)
+				n.noteWatchHeartbeat(&m)
 				n.report(ctx, &m)
 				continue
 			case wire.Notice:
 				n.sawHost(m.Host)
-				n.noteWatchNotice(ctx, m)
+				// Reject/reject_auth/block_ip signals arrive directly via
+				// Heartbeat.Sources (independent of notice-summary-minutes);
+				// only forward host-containment notices that carry a source IP.
+				switch cases.Action(m.Action) {
+				case cases.Quarantine, cases.KillChild, cases.HoldService:
+					n.noteWatchNotice(ctx, m)
+				}
 			case wire.Digest:
 				n.sawHost(m.Host)
-				n.noteWatchDigest(ctx, m)
 			case wire.Fix:
 				n.sawHost(m.Host)
 			case wire.Tapped:

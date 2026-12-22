@@ -79,6 +79,9 @@ type Heartbeat struct {
 	Integrity string  `json:"integrity"`
 	// At is the agent's clock, in seconds since the epoch.
 	At int64 `json:"at"`
+	// Sources carries deduplicated attacker source IPs observed by the agent
+	// since the previous heartbeat, independent of Telegram notice summaries.
+	Sources []SourceSignal `json:"sources,omitempty"`
 }
 
 // What Telegram says of the host's bot, as the notifier found it.
@@ -178,6 +181,30 @@ func (h Heartbeat) check() error {
 		}
 		seen[c.Name] = true
 	}
+	return checkSources(h.Sources)
+}
+
+func checkSources(list []SourceSignal) error {
+	if len(list) > MaxSources {
+		return drop("too many source signals")
+	}
+	seenIP := map[string]bool{}
+	for _, s := range list {
+		addr, err := netip.ParseAddr(s.IP)
+		if err != nil || addr.Zone() != "" || addr.Is4In6() || addr.String() != s.IP {
+			return drop("invalid source IP")
+		}
+		if s.Rule == "" || !plain(s.Rule, maxField) {
+			return drop("source signal without a valid rule")
+		}
+		if s.Hits == 0 {
+			return drop("source signal with zero hits")
+		}
+		if seenIP[s.IP] {
+			return drop("repeated source IP")
+		}
+		seenIP[s.IP] = true
+	}
 	return nil
 }
 
@@ -215,25 +242,8 @@ func (r Report) check() error {
 	if !oneOf(r.Bot, "", BotTokenRejected, BotChatRefused) {
 		return drop("unknown bot state")
 	}
-	if len(r.Sources) > MaxSources {
-		return drop("too many source signals")
-	}
-	seenIP := map[string]bool{}
-	for _, s := range r.Sources {
-		addr, err := netip.ParseAddr(s.IP)
-		if err != nil || addr.Zone() != "" || addr.Is4In6() || addr.String() != s.IP {
-			return drop("invalid source IP")
-		}
-		if s.Rule == "" || !plain(s.Rule, maxField) {
-			return drop("source signal without a valid rule")
-		}
-		if s.Hits == 0 {
-			return drop("source signal with zero hits")
-		}
-		if seenIP[s.IP] {
-			return drop("repeated source IP")
-		}
-		seenIP[s.IP] = true
+	if err := checkSources(r.Sources); err != nil {
+		return err
 	}
 	if r.Heartbeat != nil {
 		return r.Heartbeat.check()
