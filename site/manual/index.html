@@ -864,10 +864,33 @@ sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
           </table>
         </div>
 
+        <h3>One-Command PCI DSS v4.0.1 Onboarding (<code>packsign pci</code>)</h3>
+        <p>Use <code>packsign pci</code> on the operator workstation to harden an existing <code>site.json</code> (or signed <code>host.pack</code>) or create a fresh banking policy, scan your live checkout URL or local HTML templates for authorized <code>&lt;script&gt;</code> sources and inline SHA-256 hashes, and validate everything before signing:</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>Generate, review &amp; dual-sign a PCI DSS v4.0.1 pack</span><button class="copy-btn" type="button">Copy</button></div>
+<pre># 1. Generate a hardened site config &amp; extract payment script hashes from your checkout page
+packsign pci \
+  -host bank-web-01 \
+  -site-hosts pay.bank.example,checkout.bank.example \
+  -scan-url https://pay.bank.example/checkout \
+  -payment-path /payments/confirm \
+  -out site-banking.json
+
+# Or harden an existing host.pack in place (preserves unit_map, allowlists, trusted_hops):
+packsign pci -in host.pack -scan-url https://pay.bank.example/checkout -out site-banking.json
+
+# 2. Review the printed authorized script inventory, then sign &amp; co-sign (M-of-N dual control)
+packsign sign -key op1.key -rule packs/rules/core.json -site site-banking.json \
+  -sequence 1 -expires 2027-06-01T00:00:00Z -out bank-web-01.pack
+packsign cosign -key op2.key -pub op1.pub -host bank-web-01 \
+  -pack bank-web-01.pack -out bank-web-01-cosigned.pack</pre>
+        </div>
+
         <h3>Reference Banking / PCI DSS v4.0.1 <code>site.json</code> Excerpt</h3>
         <div class="code-wrap">
           <div class="code-head"><span>site-banking.json (sign with packsign + cosign)</span><button class="copy-btn" type="button">Copy</button></div>
 <pre>{
+  "host": "bank-web-01",
   "thresholds": {
     "tls-min": 13,
     "ring-payload": 0,
@@ -879,23 +902,20 @@ sudo wea-agent addpack -dir /var/lib/wea-agent web-01-cosigned.pack</pre>
     "event-log-megabytes": 128
   },
   "path_marks": {
-    "payment": ["/checkout", "/payments/confirm"],
-    "login": ["/auth/login"]
+    "/checkout": ["payment"],
+    "/payments/confirm": ["payment"],
+    "/auth/login": ["login"]
   },
   "allowlists": {
+    "site-hosts": ["pay.bank.example", "checkout.bank.example"],
+    "front-door-changes": ["banner-prod", "error-generic", "frame-deny", "hsts", "nosniff", "csp-strict"],
     "payment-script-hashes": [
-      "https://js.payments.example/v3/checkout.js#sha384-...",
+      "src:https://js.payments.example/v3/checkout.js|integrity:sha384-...",
       "sha256-AbCdEf0123456789..."
     ]
   },
   "arming": {
-    "response.payment-tamper": "alert_only",
-    "hsts": "apply",
-    "frame-deny": "apply",
-    "nosniff": "apply",
-    "csp-strict": "apply",
-    "error-generic": "apply",
-    "banner-prod": "apply"
+    "response.payment-tamper": "reject"
   }
 }</pre>
         </div>

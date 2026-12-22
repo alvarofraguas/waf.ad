@@ -105,3 +105,39 @@ func TestRingPayloadZeroStoresNoRequestBytes(t *testing.T) {
 		t.Fatal("ring stored request payload bytes with ring-payload=0")
 	}
 }
+
+func TestExtractPaymentScriptsMatchesRuntimeAllowlist(t *testing.T) {
+	page := `<!doctype html><html><head>
+<script src="/static/pay.js"></script>
+<script src="https://js.pay.example/v3/sdk.js" integrity="sha384-abc123"></script>
+<script>initPay();</script>
+<script>initPay();</script>
+</head><body>ok</body></html>`
+
+	entries := ExtractPaymentScripts([]byte(page))
+	if len(entries) != 3 {
+		t.Fatalf("ExtractPaymentScripts returned %d entries (%v), want 3", len(entries), entries)
+	}
+	allow := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		allow[e] = true
+	}
+	var sc paymentScriptScanner
+	var unauth []string
+	sc.Write([]byte(page), allow, func(item string) {
+		unauth = append(unauth, item)
+	})
+	if len(unauth) != 0 {
+		t.Fatalf("extracted allowlist rejected original page scripts: %v (allow=%v)", unauth, entries)
+	}
+
+	// Tampered SRI integrity on external script must be rejected.
+	tampered := strings.Replace(page, "sha384-abc123", "sha384-EVIL", 1)
+	var sc2 paymentScriptScanner
+	sc2.Write([]byte(tampered), allow, func(item string) {
+		unauth = append(unauth, item)
+	})
+	if len(unauth) != 1 || unauth[0] != "https://js.pay.example/v3/sdk.js" {
+		t.Fatalf("expected tampered SRI script to be rejected, got: %v", unauth)
+	}
+}

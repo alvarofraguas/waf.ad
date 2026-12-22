@@ -105,6 +105,9 @@ const usage = `usage:
   packsign sign              -key FILE -rule FILE -site FILE -sequence N -expires RFC3339 -out FILE
   packsign cosign            -key FILE -pub FILE -host NAME -pack FILE -out FILE
   packsign verify            -pub FILE [-pub FILE ...] [-threshold N] -host NAME -pack FILE
+  packsign pci               -host NAME [-site-hosts H1,H2] [-in FILE] [-payment-path /checkout ...]
+                             [-scan-html FILE ...] [-scan-url URL ...] [-insecure]
+                             [-tls-min 13] [-event-log 1] [-observe] [-out FILE]
   packsign sign-release      -key FILE -sha256 HEX -version STAMP -arch OS/ARCH -out FILE
   packsign verify-release    -pub FILE -sha256 HEX -version STAMP -arch OS/ARCH -sig FILE
   packsign sign-manifest     -key FILE -manifest FILE -sig FILE
@@ -126,6 +129,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cosign(args[1:], stdout, stderr, time.Now())
 	case "verify":
 		err = verify(args[1:], stdout, stderr, time.Now())
+	case "pci":
+		err = pciInit(args[1:], stdout, stderr)
 	case "sign-release":
 		err = signRelease(args[1:], stdout, stderr)
 	case "sign-rules":
