@@ -6,7 +6,7 @@
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
   <title>WAF.ad — WAF autònom que bloqueja, conté i repara els teus servidors web</title>
-  <meta name="description" content="WAF autònom natiu per a Linux i Windows Server sense proxy al núvol. 1.351 regles signades, TLS 1.3 postquàntic (X25519MLKEM768), controls PCI DSS v4.0.1, correlació SO, pedaços simulats i reversió en un toc a Telegram. GNU AGPLv3." />
+  <meta name="description" content="WAF autònom natiu per a Linux i Windows Server sense proxy al núvol. 1.397 regles signades, TLS 1.3 postquàntic (X25519MLKEM768), controls PCI DSS v4.0.1, correlació SO, pedaços simulats i reversió en un toc a Telegram. GNU AGPLv3." />
   <meta name="theme-color" content="#09071a" />
   <link rel="canonical" href="https://waf.ad/ca/" />
   <link rel="alternate" hreflang="en" href="https://waf.ad/" />
@@ -1532,7 +1532,7 @@
           </div>
           <div class="facts-row">
             <div>
-              <div class="fact-num">1351<span> regles</span></div>
+              <div class="fact-num">1397<span> regles</span></div>
               <div class="fact-lbl">patrons signats en 16 famílies a <code>core.json</code></div>
             </div>
             <div>
@@ -1887,13 +1887,13 @@
         <div class="rules-block" id="rules">
           <div class="sec-head">
             <div class="sec-kicker">Cobertura de regles</div>
-            <h3>1351 patrons signats en 16 famílies d'atac.</h3>
+            <h3>1397 patrons signats en 16 famílies d'atac.</h3>
             <p class="sec-desc">Cada versió inclou un únic fitxer de regles signat. WAF.ad hi comprova la cadena de consulta, el cos, la ruta i les capçaleres de cada petició.</p>
           </div>
           <ul class="fam-grid">
             <li class="fam" data-family="cmdi" data-count="348"><code>cmdi</code><span class="fam-name">Injecció d'ordres</span><span class="fam-count">348</span></li>
-            <li class="fam" data-family="traversal" data-count="302"><code>traversal</code><span class="fam-name">Salt de directori</span><span class="fam-count">302</span></li>
-            <li class="fam" data-family="sqli" data-count="121"><code>sqli</code><span class="fam-name">Injecció SQL</span><span class="fam-count">121</span></li>
+            <li class="fam" data-family="traversal" data-count="330"><code>traversal</code><span class="fam-name">Salt de directori</span><span class="fam-count">330</span></li>
+            <li class="fam" data-family="sqli" data-count="139"><code>sqli</code><span class="fam-name">Injecció SQL</span><span class="fam-count">139</span></li>
             <li class="fam" data-family="deser" data-count="55"><code>deser</code><span class="fam-name">Deserialització insegura</span><span class="fam-count">55</span></li>
             <li class="fam" data-family="ssti" data-count="135"><code>ssti</code><span class="fam-name">Injecció de plantilles (SSTI)</span><span class="fam-count">135</span></li>
             <li class="fam" data-family="webshell" data-count="50"><code>webshell</code><span class="fam-name">Web shells</span><span class="fam-count">50</span></li>
@@ -2299,7 +2299,7 @@
               <h3>Community</h3>
               <p class="ed-sub">WAF complet al servidor, motor de contenció, escàner de postura, logs SIEM i sincronització de tallafocs — gratuït i auditable.</p>
               <ul class="ed-list">
-                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Frontdoor transparent per a Linux i Windows Server + paquet de regles signat integrat (1.351 patrons)</li>
+                <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Frontdoor transparent per a Linux i Windows Server + paquet de regles signat integrat (1.397 patrons)</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg><strong>Inclou regles Pro en temps real durant la beta</strong> (sense token); després de la beta, les noves regles passen a Community al cap de 30 dies</li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Correlació de SO, postura, pegats simulats, botons Telegram i sincronització <code>wea-watch</code></li>
                 <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Compilacions reproduïbles, SBOM CycloneDX 1.5 i versions Windows signades amb Authenticode</li>

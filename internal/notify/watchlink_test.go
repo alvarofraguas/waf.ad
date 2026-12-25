@@ -541,3 +541,30 @@ func TestWatcherSourceSignalsEndToEnd(t *testing.T) {
 		t.Fatalf("sources not drained: %+v", got)
 	}
 }
+
+func TestWatcherHeartbeatSourcesEndToEnd(t *testing.T) {
+	f := newFleet(t)
+	if err := f.w.EnableFirewalls(&watch.FirewallConfig{Threshold: 3, TTL: "1h"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	defer f.w.Close()
+
+	n, _, log := f.watched(t, t.TempDir(), f.token(fleetHost), nil)
+	ctx := context.Background()
+
+	hb := wiretest.Heartbeat(fleetHost)
+	hb.Sources = []wire.SourceSignal{
+		{IP: "203.0.113.77", Rule: "sqli.quote-operator", Hits: 4},
+	}
+	n.noteWatchHeartbeat(&hb)
+	if len(hb.Sources) != 0 {
+		t.Fatalf("noteWatchHeartbeat did not strip hb.Sources: %+v", hb.Sources)
+	}
+	if !n.report(ctx, &hb) {
+		t.Fatalf("report failed; log:\n%s", log)
+	}
+	active := f.w.Bans.Active(time.Now())
+	if len(active) != 1 || active[0].IP != "203.0.113.77" || active[0].Hits != 4 {
+		t.Fatalf("active bans=%+v", active)
+	}
+}
