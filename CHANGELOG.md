@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0-beta.14 (2026-12-26)
+
+### Added
+
+- **One-command PCI DSS v4.0.1 onboarding (`packsign pci`, `PR #75`).**
+  - Added `packsign pci` subcommand to harden an existing `site.json` or signed `host.pack` (`-in`) in place, or generate a fresh banking `site.json` (`-host`, `-site-hosts`) enforcing `tls-min: 13` (or `12`), `ring-payload: 0`, `page-hold: 0`, `host-settings: 0`, `event-log >= 1`, baseline `front-door-changes`, and `response.payment-tamper: reject` (or `alert_only` via `-observe`).
+  - Exported `frontdoor.ExtractPaymentScripts` so `-scan-html` and `-scan-url` produce byte-for-byte identical `payment-script-hashes` allowlist entries (`src:<url>|integrity:<sri>`, `<url>`, inline `sha256-<base64>`) as `frontdoor` enforces at runtime.
+  - Documented the `packsign pci` workflow and fixed the Chapter 07 banking reference excerpt in the Operator Manual (`site/manual/index.html`).
+- **Pentest hardening: structural SQLi upgrade + 46 new rules (`PR #76`, `core.rules` seq 4 — 1,397 patterns).**
+  - Extended structural `sqli.quote-operator` (`internal/frontdoor/valueshape.go`) to reject stacked queries after an unclosed single quote (`admin';SELECT 1--`) and boolean blind comparisons (`admin' AND <ident>=1--`, `admin' OR x>x--`) with zero false positives on contractions or balanced quotes.
+  - Added 18 stacked/sleep SQLi patterns (`';select `, `';drop `, `';insert `, `';update `, `';delete `, `';exec `, `and sleep=`) and 28 single-hop relative traversal patterns (`../etc/`, `../proc/`, `../var/`, `../root/`, `../sys/`, `../.env`, `../.git`, `../web.config`, `..\etc\`, `..\windows\`, `..\inetpub\`, `..\.env`, `..\web.config`, `./etc/`) to `packs/rules/core.json` (1,397 patterns total), signed as `packs/rules/core.rules` sequence 4.
+
+### Fixed
+
+- **Decoupled `wea-watch` perimeter ban signals from Telegram notice summaries (`PR #76`).**
+  - `wea-agent` now records attacker `SourceSignal`s directly on `fileHit` (`reject` / `reject_auth`, including repeat hits on already-open cases) and `blockIP` (`Severe: true` with 5 s fast-beat), shipping them on `wire.Heartbeat.Sources`.
+  - `wea-notify` merges `Heartbeat.Sources` into its watcher queue (`noteWatchHeartbeat`) and strips `Heartbeat.Sources` before encoding `wire.Report`, so perimeter firewall banning works reliably even with `notice-summary-minutes: 60` enabled or Telegram disabled.
+- **Website & documentation wording (`PR #73`, `PR #74`).**
+  - Replaced outdated `"0 cloud"` / `"offline-only"` wording with `"0 cloud proxy"` and accurate local `ed25519` verification of signed policy packs + optional live rule updates across all 4 website locales, architecture SVG, JSON-LD, Operator Manual, and `llms*.txt`.
+
 ## 1.0.0-beta.13 (2026-12-21)
 
 ### Added
